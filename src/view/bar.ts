@@ -35,6 +35,8 @@ export class Bar {
     this.since = performance.now() - HOLD
   }
 
+  latest() { return this.current }
+
   update(w: World, now: number) {
     const fresh = w.news.filter((n) => n.t > this.seen)
     if (fresh.length) {

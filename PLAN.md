@@ -47,7 +47,7 @@ One on the second evening of each season: the planting feast, the midsummer fire
 |---|---|---|---|
 | How often | About every two months | About every four months | As rare as the volcano |
 | Warning | None: spring's melt never drains | A day and a half of smoke | Three days while the land dries, tile by tile |
-| At its worst | A year of high water, with fishing from boats | Eleven hours of lava, which **always reaches the main house** | The lake shrinks to an oasis, and sand covers the valley |
+| At its worst | A year of high water, with fishing from boats | Eleven hours of lava, which **always reaches the main house** | The lake shrinks to an oasis, and sand covers the valley, and every house is patched with mud |
 | Aftermath | A year of rich soil | A year of ash, a year of thin harvests, then a rich one | One day of rain, then a week of bloom |
 | The family | Shelters in any dry house | Flees, then sleeps around the fire until a new house is built, usually for a night or two | Farms and fishes at the oasis, and explores the ruins |
 | Leaves behind | Ruined houses | Cooled lava that lasts about 90 days | Mud brick houses. The wind uncovers a **buried pyramid**, then buries it again. Once everyone who saw it has died, it is forgotten |
@@ -64,7 +64,7 @@ One on the second evening of each season: the planting feast, the midsummer fire
 - Portraits are 16x16 pixel art at 7x (112 px), with an activity icon and 15 dots, each worth two days of life.
 - Tapping can show information. It never changes the world.
 - **When someone is in the news,** their portrait opens large beside the message for 15 seconds. The dead are shown one last time.
-- **When news has a place,** the map slowly moves in to twice its size for 45 seconds, then back out. Tapping the map returns early. Everyday news never moves the view.
+- **When news has a place,** the map slowly moves in to twice its size for 45 seconds, then back out. It moves aside while a portrait is open, and drifts back to center when the portrait closes. If the screen was asleep, big news from the last 12 hours still gets its moment. Tapping the map returns early. Everyday news never moves the view.
 
 ### Message bar
 - Shows the latest event in one line, such as "JONES ABDUCTED BY ALIEN!"

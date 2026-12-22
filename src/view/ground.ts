@@ -10,11 +10,13 @@ import { sun } from './sky'
 type RGB = [number, number, number]
 const COLORS: Record<string, RGB> = {
   spring: [44, 66, 36], summer: [34, 54, 33], autumn: [66, 43, 27], winter: [24, 25, 42],
-  soil: [56, 37, 28], sand: [104, 73, 43], bed: [70, 48, 36], water: [27, 40, 76], fire: [74, 47, 26],
+  soil: [56, 37, 28], sand: [168, 122, 70], bed: [70, 48, 36], water: [27, 40, 76], fire: [74, 47, 26],
 }
 const BLACK: RGB = [4, 3, 3]
 /** Four flat shades. Black is the land asleep, or empty. */
 const SHADES = [0, 0.38, 0.68, 0.95]
+/** Sand is bright all over, with only gentle dunes. */
+const DUNES = [0, 0.4, 0.82, 0.92]
 const shade = (d: number) => (d > 0.62 ? 3 : d > 0.4 ? 2 : d > 0.2 ? 1 : 0)
 const DEPTH = { spring: 1, summer: 1, autumn: 0.95, winter: 0.3 }
 
@@ -66,12 +68,14 @@ export class Ground {
       } else {
         const s = localSeason(w, i)
         const dry = isDry(w, i)
-        const under = kind(w, i) === 'f' ? 'soil' : height[i] < 8 && height[i] >= waterLevel(w) ? 'bed' : dry ? 'sand' : s
+        const bare = height[i] < 8 && height[i] >= waterLevel(w)
+        // In a drought the lake bed turns to sand too, but for a damp edge.
+        const under = kind(w, i) === 'f' ? 'soil' : bare && (!dry || shore(w, i)) ? 'bed' : dry ? 'sand' : s
         color = under
         // Sand covers everything, in long low dunes.
-        let d = dry ? 0.56 + 0.3 * noise('dune', Math.floor((x + y * 2) / 5), y >> 1) : average(alive, x, y) * DEPTH[s]
+        let d = dry ? 0.5 + 0.3 * noise('dune', Math.floor((x + y * 2) / 5), y >> 1) : average(alive, x, y) * DEPTH[s]
         if (under === 'soil') d = Math.max(d, 0.5)
-        if (y < 4) d *= y < 3 && !dry ? 0 : 0.7
+        if (y < 4 && !dry) d *= y < 3 ? 0 : 0.7
         n = shade(d * light + wild)
         if (isAshy(w, i)) n = 0
       }
@@ -80,22 +84,33 @@ export class Ground {
       const key = color + n
       if (key === this.keys[i]) continue
       this.keys[i] = key
-      this.tile(x, y, i, COLORS[color], SHADES[n])
+      this.tile(x, y, i, COLORS[color], (color === 'sand' ? DUNES : SHADES)[n], color === 'sand')
     }
   }
-  private tile(x: number, y: number, i: number, c: RGB, m: number) {
+  private tile(x: number, y: number, i: number, c: RGB, m: number, sand: boolean) {
     const css = (t: number) => `rgb(${c.map((v, j) => Math.round(BLACK[j] + (v * t - BLACK[j]) * m)).join()})`
     const g = this.g
     g.fillStyle = css(1)
     g.fillRect(x * 16, y * 16, 16, 16)
     if (!m) return
-    for (let n = 0; n < 8; n++) {
+    if (sand) {
+      // Wind ripples run on from tile to tile.
+      for (let b = y * 16; b < y * 16 + 16; b++) for (let a = x * 16; a < x * 16 + 16; a++) {
+        const v = (((b + Math.floor(a * 0.28 + Math.sin(a / 23 + b / 31) * 3)) % 9) + 9) % 9
+        if (v > 1) continue
+        g.fillStyle = css(v ? 1.1 : 0.84)
+        g.fillRect(a, b, 1, 1)
+      }
+    }
+    for (let n = 0; n < (sand ? 3 : 8); n++) {
       const h = hash('speck', i, n)
       g.fillStyle = css(n < 5 ? 1.2 : 0.82)
       g.fillRect(x * 16 + (h % 8) * 2, y * 16 + ((h >> 4) % 8) * 2, 2, 2)
     }
   }
 }
+/** Beside the water. */
+const shore = (w: World, i: number) => [i - 1, i + 1, i - W, i + W].some((o) => o >= 0 && o < W * H && isWater(w, o))
 /** Smooths over the neighbors, so patches of color have good shapes. */
 function average(v: Float32Array, x: number, y: number): number {
   let sum = 0

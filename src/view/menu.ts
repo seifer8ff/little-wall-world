@@ -1,8 +1,11 @@
+import { tick } from '../core/index'
 import { events } from '../core/registry'
+import { rng } from '../core/rng'
 import { DAY, HOUR } from '../core/time'
 import type { World } from '../core/types'
 import { SEASONS } from '../core/time'
 import { yearOf } from '../core/world'
+import { birth } from '../systems/family'
 import { newsColor } from './bar'
 
 export interface MenuActions {
@@ -69,7 +72,11 @@ export function showMenu(panel: HTMLElement, a: MenuActions) {
       button('Back to the real valley', () => { a.stopTest(); done() }),
     ),
     // Every event appears here by itself.
-    row(...events.all().map((e) => button(`Start: ${e.id}`, () => { a.test((w) => startSoon(w, e.id), 1); done() }))),
+    row(
+      ...events.all().map((e) => button(`Start: ${e.id}`, () => { a.test((w) => startSoon(w, e.id), 1); done() })),
+      button('A birth', () => { a.test((w) => { birth(w, rng(w, 'menu'), true) }, 1); done() }),
+      button('Skip to the next part', () => { a.test(nextPart, 1); done() }),
+    ),
     el('h3', 'Backup'),
     row(
       button('Show save', () => { box.value = a.save(); box.select(); note.textContent = 'Copy this text and keep it somewhere safe.' }),
@@ -84,6 +91,15 @@ export function showMenu(panel: HTMLElement, a: MenuActions) {
 }
 let startSoon: (w: World, id: string) => void = () => {}
 export const setStarter = (f: typeof startSoon) => (startSoon = f)
+
+/** Runs ahead to the next part of a long event, such as the desert after the rains fail. */
+function nextPart(w: World) {
+  const major = () => w.events.active.filter((e) => events.get(e.id)?.scale === 'major').map((e) => e.id + e.phase).join()
+  const before = major()
+  if (before) for (let n = 0; n < 12 * DAY && major() === before; n++) tick(w)
+  // Let the land catch up with the change.
+  if (major()) for (let n = 0; n < 6 * HOUR; n++) tick(w)
+}
 
 function confirming(text: string, run: () => void) {
   const b = el('button', text)

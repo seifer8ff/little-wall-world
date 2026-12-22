@@ -3,6 +3,7 @@ import { noise } from '../core/rng'
 import type { World } from '../core/types'
 import { H, W, cellOf, daylight, hour, isIce, isWater, season, stock } from '../core/world'
 import { canvas, css, type Pic } from './art'
+import { isDry } from './land'
 import { dryness, overcast, raining, sun } from './sky'
 
 const PW = W * 16
@@ -44,6 +45,7 @@ export class Air {
     }
     if (gray && low > 0) { g.fillStyle = `rgba(40,46,66,${0.16 * low})`; g.fillRect(0, 0, PW, PH) }
     if (raining(w)) this.rain(g, now)
+    else if (dryness(w) > 0.7) this.dust(g, now, low)
   }
 
   /** Over the darkness: things that shine. */
@@ -83,7 +85,7 @@ export class Air {
     const cooking = (h > 6 && h < 8.5) || (h > 17 && h < 21)
     if (!cooking && season(w) !== 'winter') return
     for (const o of w.houses) {
-      if (!standing(o) || underWater(w, o) || !members(w, o.id).length || o.style === 9 || o.style === 1) continue
+      if (!standing(o) || underWater(w, o) || !members(w, o.id).length || o.style === 9 || o.style === 1 || isDry(w, o.y * W + o.x)) continue
       const x0 = (o.x + (o.flip ? 2 : 0)) * 16 + 18
       for (let n = 0; n < 5; n++) {
         const t = (now / 5200 + n / 5 + o.id * 0.37) % 1
@@ -103,6 +105,19 @@ export class Air {
       if (!isWater(w, Math.min(H - 1, y >> 4) * W + Math.min(W - 1, x >> 4))) continue
       g.fillRect(x, y, 32 + (n % 4) * 16, BLOCK)
       g.fillRect(x + 8, y - BLOCK, 16 + (n % 3) * 12, BLOCK)
+    }
+  }
+  /** Heat, and thin trails of sand blowing low over the ground. */
+  private dust(g: CanvasRenderingContext2D, now: number, light: number) {
+    g.fillStyle = `rgba(255,170,80,${0.06 * light})`
+    g.fillRect(0, 0, PW, PH)
+    g.fillStyle = `rgba(240,212,150,${0.1 + 0.16 * light})`
+    for (let n = 0; n < 26; n++) {
+      const len = 10 + (n % 5) * 6
+      const x = Math.floor(((now / 1000) * (14 + (n % 4) * 5) + noise('dust', n) * 900) % (PW + 80)) - 60
+      const y = 66 + Math.floor(noise('dusty', n) * (PH - 70) + Math.sin(now / 2400 + n) * 3)
+      g.fillRect(x, y, len, 1)
+      g.fillRect(x + 6, y + 2, len >> 1, 1)
     }
   }
   private rain(g: CanvasRenderingContext2D, now: number) {

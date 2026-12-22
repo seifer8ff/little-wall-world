@@ -107,11 +107,11 @@ export function marry(w: World, a: Person, b: Person) {
   b.household = a.household = [a, b].find((p) => p.household === w.mainHouse)?.household ?? a.household
 }
 
-function birth(w: World, r: Rng): boolean {
+export function birth(w: World, r: Rng, now = false): boolean {
   const couples = w.people
     .filter((p) => p.spouse !== null && p.id < p.spouse && p.status === 'present')
     .map((p) => [p, alive(w, p.spouse)!])
-    .filter(([a, b]) => b && fertile(a, w) && fertile(b, w) && w.time - (a.memories.wed ?? -1e9) > days(1.5))
+    .filter(([a, b]) => b && (now || (fertile(a, w) && fertile(b, w) && w.time - (a.memories.wed ?? -1e9) > days(1.5))))
     .map((c) => ({ c, n: w.people.filter((p) => p.kin.slice(0, 1).includes(c[0].id) || p.kin.includes(c[1].id)).length }))
     .sort((x, y) => x.n - y.n)
   if (!couples.length) return false

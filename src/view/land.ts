@@ -67,16 +67,18 @@ function desert(w: World, i: number): string | null {
   if (isWater(w, i)) return null
   // Palms crowd around what water is left.
   const shore = [i - 1, i + 1, i - W, i + W, i - W - 1, i + W + 1].some((o) => o >= 0 && o < W * H && isWater(w, o))
-  if ((k === '.' || k === 'T' || k === '~') && shore && n < 0.42) return 'T0,18'
+  if ((k === '.' || k === 'T' || k === '~') && shore && n < 0.5) return 'T0,18'
   switch (k) {
     case 'T': return n < 0.3 ? 'T6,3' : n < 0.55 ? 'T0,20' : n < 0.75 ? 'T1,20' : 'T4,18'
     case 't': return 'T7,3'
     case 's': return 'T1,20'
     case '#': return 'T8,30'
-    case 'u': return 'T8,29'
+    case 'u': return n < 0.3 ? 'T8,29' : ''
+    case 'l': case 'g': return ''
+    case '=': { const l = clean(w, i); return l && `${l}@BObR` }
     case 'f': return w.crops[i] === undefined ? 'T8,29' : null
-    case '~': return n < 0.45 ? 'T7,29' : n < 0.7 ? 'T8,30@rk' : ''
-    case '.': return y < 4 ? '' : n < 0.045 ? 'T7,3' : n < 0.06 ? 'T6,5' : n < 0.1 ? 'A0,3' : n < 0.35 ? 'T6,29' : ''
+    case '~': return n < 0.05 ? 'T6,5' : shore && n < 0.8 ? 'T7,29' : ''
+    case '.': return y < 4 ? '' : n < 0.04 ? 'T7,3' : n < 0.065 ? 'T6,3' : n < 0.085 ? 'T6,5' : ''
   }
   return null
 }
@@ -95,7 +97,7 @@ function clean(w: World, i: number): string {
   }
   if (k === 'V') {
     // The range carries on behind the volcano's peak.
-    const behind = y === 1 ? `T${(snow ? 5 : 7) + (x % 2)},${(snow ? 24 : 26) + 1} ` : ''
+    const behind = y === 1 ? `T${(snow && !isDry(w, i) ? 5 : 7) + (x % 2)},${(isDry(w, i) ? 24 : snow ? 24 : 26) + 1} ` : ''
     return `${behind}${erupting(w) ? 'E' : 'Q7,22,'}${x - 26},${y - 1}`
   }
 
@@ -176,7 +178,8 @@ function building(w: World, i: number, k: string): string {
   const dy = y - h.y
   const wing = h.w === 4 && (h.flip ? dx < 2 : dx > 1)
   const n = noise('rubble', i)
-  const style = STYLES[h.style] ?? STYLES[0]
+  // Without rain, every roof is patched with mud. Real mud brick outlasts the drought.
+  const style = (isDry(w, h.y * W + h.x) ? STYLES[9] : STYLES[h.style]) ?? STYLES[0]
   const paint = style.paint ? `@${style.paint}` : ''
   const part = wing ? style.wing : style.main
   if (k === 'B') {
@@ -188,7 +191,7 @@ function building(w: World, i: number, k: string): string {
   }
   if (k === 'R') return dy ? `Q${wing ? '7,2' : '6,2'},${dx % 2},1${n < 0.4 ? ' T0,29' : ''}` : n < 0.5 ? 'T6,29' : 'T8,28@Rr'
   const dark = h.emptySince !== null || h.condition < 0.22
-  if (dark) return h.style === 9 ? `Q${part},${dx % 2},${dy}@YrOrRk` : `Q${wing ? '7,2' : '6,2'},${dx % 2},${dy}`
+  if (dark) return style === STYLES[9] ? `Q${part},${dx % 2},${dy}@YrOrRk` : `Q${wing ? '7,2' : '6,2'},${dx % 2},${dy}`
   // A worn house loses the light in its roof.
   return `Q${part},${dx % 2},${dy}${paint}${h.condition < 0.45 ? '@ORYOBbGk' : ''}`
 }

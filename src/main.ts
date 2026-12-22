@@ -53,11 +53,12 @@ const bar = new Bar()
 $('bar').append(bar.pic)
 const family = new FamilyView($('family'), showCard)
 const spotlight = new Spotlight($('card'), map.pic)
-// In a fast test copy, everything is news, so the view stays put.
-bar.onNews = (n) => { if (!test || test.rate <= 2) spotlight.news(n, shown(), performance.now()) }
+// In a fast test copy, everything is news, so only births, deaths and the like move the view.
+bar.onNews = (n) => { if (!test || test.rate <= 2 || n.importance > 2) spotlight.news(n, shown(), performance.now()) }
 
 /** Runs the real valley up to the present, a slice at a time so the screen never freezes. */
 let behind = true
+let seen = first.seen
 function catchUp(limit: number): boolean {
   const target = nowMinute() - real.startMinute
   if (real.time >= target) { behind = false; return false }
@@ -66,7 +67,13 @@ function catchUp(limit: number): boolean {
   while (real.time < target && performance.now() < stop) tick(real)
   if (real.time >= target) {
     const caughtUp = behind || target - before > 5
-    if (caughtUp) bar.reset(real, first.seen)
+    if (caughtUp) {
+      bar.reset(real, seen)
+      // Big news from while the screen was asleep still gets its moment.
+      const missed = bar.latest()
+      if (!test && missed && missed.importance > 2 && missed.t > Math.max(seen, real.time - 720)) { refresh(); spotlight.news(missed, real, performance.now()) }
+    }
+    seen = real.time
     behind = false
     if (caughtUp || real.time % 5 === 0) save()
   } else behind = true
