@@ -23,6 +23,10 @@ export const DRAWN: Record<string, string> = {
   moon: '................ ................ ......SSSS...... ....SSSS........ ...SSSS......... ...SSS.......... ..SSSS.......... ..SSSS.......... ..SSSS.......... ..SSSSS......... ...SSSSS....S... ...SSSSSSSSSS... ....SSSSSSSS.... ......SSSS...... ................ ................',
   fish: '................ ................ ................ ................ .....BBBBB...... B...BBBBBBBB.... BB.BBBbBBBBBB... .BBBBbBBBBB.BB.. .BBBBbBBBBBBBB.. BB.BBBbBBBBBB... B...BBBBBBBB.... .....BBBBB...... ................ ................ ................ ................',
   book: '................ ................ ................ ..WWWWW.WWWWWW.. ..WbbbWWWbbbbW.. ..WWWWWWWWWWWW.. ..WbbbbWWbbbWW.. ..WWWWWWWWWWWW.. ..WbbbWWWbbbbW.. ..WWWWWWWWWWWW.. ..WWWWWWWWWWWW.. ..RRRRRRRRRRRR.. ................ ................ ................ ................',
+  hammer: '................ ................ ....BBBBBBBB.... ...BBBBBBBBBB... ...BBBBBBBBBB... ....bbbObbbb.... .......OO....... .......OO....... .......OO....... .......OO....... .......OO....... .......OO....... .......OO....... .......rr....... ................ ................',
+  heart: '................ ................ ................ ...RRR..RRR..... ..RRRRRRRRRRR... ..ROORRRRRRRR... ..RORRRRRRRRR... ..RRRRRRRRRRR... ...RRRRRRRRR.... ....RRRRRRR..... .....RRRRR...... ......RRR....... .......R........ ................ ................ ................',
+  basket: '................ ................ ................ .....OOOOOO..... ....OO....OO.... ....O......O.... ...RRbRRbRRbR... ..OOOOOOOOOOOO.. ..OrOOrOOrOOrO.. ..OOOOOOOOOOOO.. ...OrOOrOOrOO... ...OOOOOOOOOO... ....rrrrrrrr.... ................ ................ ................',
+  cup: '................ ................ ................ ...WWWWWWWW..... ...YYYYYYYYOOO.. ...OYYYYYYO..O.. ...OYYYYYYO..O.. ...OOYYYYOO..O.. ...OOOOOOOOOO... ...OOOOOOOO..... ....OOOOOO...... .....rrrr....... ................ ................ ................ ................',
   star: '................ .......YY....... .......YY....... ......YYYY...... ......YYYY...... .YYYYYYYYYYYYYY. ..YYYYYYYYYYYY.. ....YYYYYYYY.... ....YYYYYYYY.... ....YYYYYYYY.... ...YYYY..YYYY... ...YYY....YYY... ...Y........Y... ................ ................ ................',
   boot: '................ ................ ....OOOOO....... ....OOOOO....... ....ROOOO....... ....ROOOO....... ....ROOOO....... ....ROOOO....... ....ROOOOOO..... ....ROOOOOOOO... ....RROOOOOOOO.. ....rrrrrrrrrr.. ....rr...rrrrr.. ................ ................ ................',
   seedling: '................ ................ ................ ................ ................ ................ ................ ....G......G.... .....G.G..G..... ......G....G.G.. ...........G.... ................ ..G......G...... ...G.G....G.G... ....G......G.... ................',
@@ -102,5 +106,6 @@ export function pic(name: string): Pic {
 
 export const ICONS: Record<string, string> = {
   moon: '=moon', home: 'T1,3', wheat: 'A0,2@OY', sprout: 'A0,1', log: 'T8,28', fish: '=fish',
+  hammer: '=hammer', heart: '=heart', basket: '=basket', cup: '=cup',
   book: '=book', cross: 'T3,2', star: '=star', fire: 'A0,18', boot: '=boot', away: 'A0,22',
 }

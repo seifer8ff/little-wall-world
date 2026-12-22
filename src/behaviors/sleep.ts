@@ -22,6 +22,6 @@ defineBehavior({
     const h = hour(w)
     const night = h >= BED[s] || h < UP[s]
     const left = night ? (UP[s] - h + 24) % 24 : 1
-    return [...enterHome(), work(left * 60 + rng(w, 'wake', me.id).int(40), 'sleep')]
+    return [...enterHome(me, w), work(left * 60 + rng(w, 'wake', me.id).int(40), 'sleep')]
   },
 })

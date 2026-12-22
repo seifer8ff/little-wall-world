@@ -16,7 +16,7 @@ import { act, goToTile, store, work } from '../core/steps'
 import { claimed, nearest, situation, tilesOf } from '../core/world'
 
 defineBehavior({
-  id: 'forage',
+  id: 'glean',
   tags: ['work', 'outdoors', 'food'],
   stages: ['teen', 'adult', 'mature', 'elder'],
   icon: 'sprout',
@@ -29,7 +29,7 @@ defineBehavior({
 })
 ```
 
-- **Scores:** rest is about 0.26, everyday work 0.4 to 0.7, sleep at night 0.95. A task is dropped only for one that scores 0.25 higher.
+- **Scores:** rest is about 0.26, everyday work 0.4 to 0.7, sleep at night 0.95. Gathering is 0.9. A task is dropped only for one that scores 0.25 higher.
 - **Tags:** `outdoors` fades with the daylight. Traits lean on tags and ids, so good tags make traits work for free.
 - **Plans** are saved as JSON, so steps hold data and never functions. Effects go in `acts`.
 - **Memories:** set `me.memories.something = w.time`, and other behaviors can respond to it.
@@ -56,7 +56,8 @@ defineEvent({
 })
 ```
 
-- `modify` multiplies a value and `add` adds to it. Both end with the phase. Values so far: `cropGrowth`, `woodUse`, `ice`, `waterLevel` (8 is normal, and each step is half a tile of height).
+- `modify` multiplies a value and `add` adds to it. Both end with the phase. Values so far: `cropGrowth`, `fishing`, `woodUse`, `light`, `ice`, `waterLevel` (8 is normal, and each step is half a tile of height).
+- Situations that people already answer: `gathering` (everyone comes to the fire), `danger` (everyone goes indoors) and `hardship` (feasts are cancelled).
 - `enter`, `tick` and `exit` run your own code. `next` chooses a different following phase.
 - To kill someone, use `die(w, person, 'MESSAGE')` from `systems/family`, which handles the grave, the grief and the replacement. To take someone away, set `status` to `'away'`.
 - Try it from the hidden menu, where it appears by itself, or run `npm run sim -- --event blight --years 3 --log`.
@@ -69,9 +70,17 @@ defineEvent({
 
 `defineSystem({ id, order, init, tick })` runs every minute. Keep its data in `w.modules[id]`, created in `init` only if it's missing, so older families gain the new system safely.
 
+## Houses
+
+`core/houses.ts` has what you need: `shelter(w, person)` for where someone sleeps, `members(w, house)`, `ruin(w, house)` to destroy one, and `standing(house)`. Behaviors go home with `...enterHome(me, w)`.
+
+## Changing what is saved
+
+Add to `w.modules[id]` and nothing else is needed. If you change `core/types.ts`, raise `VERSION` in `core/save.ts` and add an upgrade, so living families carry on. `test/saves` holds real old saves that must keep loading.
+
 ## Messages
 
-`announce(w, { text, short, kind, importance })`. Messages must fit about 26 characters, and `short` is used when `text` is too wide. Importance 1 fades after a few minutes, 2 is notable, 3 is a birth, a death or a disaster.
+`announce(w, { text, short, kind, importance })`. Messages must fit about 26 characters, and `short` is used when `text` is too wide. Importance 1 gives way to bigger news after 15 minutes and 2 after an hour. 3 stays: births, weddings, deaths and disasters.
 
 ## The land
 

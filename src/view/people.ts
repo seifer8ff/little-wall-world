@@ -1,6 +1,7 @@
 import { hash } from '../core/rng'
 import type { Person, World } from '../core/types'
 import { season, stage } from '../core/world'
+import { ashfall } from './land'
 import { canvas, paint, readDrawn, readTile, recolor, type Grid, type Pic } from './art'
 
 const swap = (g: Grid, c: string, to: (x: number, y: number) => string) => g.map((r, y) => r.map((k, x) => (k === c ? to(x, y) : k)))
@@ -9,7 +10,7 @@ const nose = (x: number, y: number) => y === 10 && (x === 7 || x === 8)
 /** What changes a portrait. It is only redrawn when this does. */
 export function faceKey(p: Person, w: World): string {
   const asleep = p.behavior === 'sleep' && p.inside
-  return [p.id, stage(p, w), asleep, season(w) === 'winter', p.hunger > 2, p.status].join()
+  return [p.id, stage(p, w), asleep, season(w) === 'winter', p.hunger > 2, p.status, ashfall(w) > 0.6].join()
 }
 
 /** A portrait: pack art or our own, with inherited colors, age, season and sleep. */
@@ -43,6 +44,12 @@ export function drawFace(p: Person, w: World): Pic {
   if (season(w) === 'winter' && s !== 'baby') {
     for (let x = 4; x < 12; x++) g[14][x] = scarf
     g[15][9] = g[15][10] = scarf
+  }
+  // Soot, while the ash is falling.
+  if (ashfall(w) > 0.6) for (let n = 0; n < 11; n++) {
+    const x = 3 + (hash(p.id, 'x', n) % 10)
+    const y = 6 + (hash(p.id, 'y', n) % 8)
+    if ('SOW'.includes(g[y][x])) g[y][x] = 'r'
   }
   if (p.hunger > 2 && s !== 'baby') for (const x of [5, 10]) if (g[10][x] === 'S') g[10][x] = 'B'
   return paint(g, true)

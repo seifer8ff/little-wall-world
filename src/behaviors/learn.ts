@@ -5,7 +5,7 @@ import { learn, present, since, skill, stage } from '../core/world'
 import { hours } from '../core/time'
 
 /** Behaviors worth watching, and the skill each one teaches. */
-const TEACHES: Record<string, string> = { harvest: 'farm', sow: 'farm', tend: 'farm', chop: 'chop', fish: 'fish' }
+const TEACHES: Record<string, string> = { harvest: 'farm', sow: 'farm', tend: 'farm', chop: 'chop', fish: 'fish', build: 'build', repair: 'build', forage: 'forage' }
 
 const teacher = (me: Person, w: World) =>
   present(w)

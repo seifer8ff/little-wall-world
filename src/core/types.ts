@@ -12,8 +12,18 @@ export interface Look { hair: string; cloth: string; scarf: string; beard: boole
 
 export interface Person {
   id: number
-  slot: number
+  /** The house they belong to. */
   household: number
+  /** Parents and grandparents, so close family never marry. */
+  kin: number[]
+  spouse: number | null
+  /** Someone they are courting, and how warmly, from 0 to 1. */
+  bond: { who: number; warmth: number } | null
+  /** The highest water they have lived through. They build with it in mind. */
+  highWater: number
+  /** The last stage of life and skill levels that were noticed. */
+  grown: Stage
+  levels: Record<string, number>
   name: string
   sex: 'f' | 'm'
   born: number
@@ -39,8 +49,26 @@ export interface Person {
   last: Record<string, number>
 }
 
-/** A place in the family. It outlives the people who fill it. */
-export interface Slot { id: number; person: number | null; vacantUntil: number; arrival: 'baby' | 'stranger'; arrivalAge: number; diesAt: number }
+/** A picture frame on the wall. After a death it holds a flame until `until`. */
+export interface Frame { person: number | null; until: number }
+export interface House {
+  id: number
+  /** Top-left tile. Houses are two tiles high, and the door is below the second tile. */
+  x: number
+  y: number
+  w: 2 | 4
+  /** Building work done, 0 to 1. */
+  built: number
+  begun: number
+  finished: number
+  /** 1 is sound, 0 falls down. */
+  condition: number
+  ruined: boolean
+  emptySince: number | null
+  flooded: boolean
+  style: number
+  path: number[]
+}
 export interface Grave { tile: number; name: string; born: number; died: number; style: number }
 export interface Actor { id: number; kind: string; event: string; x: number; y: number; from: Cell; leaving: boolean; data: Record<string, any> }
 export interface Modifier { key: string; mul: number; add: number; until: number; source: string }
@@ -59,7 +87,10 @@ export interface World {
   time: number
   nextId: number
   people: Person[]
-  slots: Slot[]
+  frames: Frame[]
+  houses: House[]
+  /** The house whose family is on the wall. */
+  mainHouse: number
   goods: Record<string, number>
   /** Growth from 0 to 1 for each planted field tile. */
   crops: Record<string, number>

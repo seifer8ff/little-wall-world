@@ -32,7 +32,7 @@ const SUN = { spring: [6, 19.5], summer: [5, 21], autumn: [6.5, 18.5], winter: [
 export function daylight(w: World): number {
   const [up, down] = SUN[season(w)]
   const h = hour(w)
-  return Math.max(0, Math.min(1, Math.min(h - up, down - h) + 0.5))
+  return Math.max(0, Math.min(1, Math.min(h - up, down - h) + 0.5)) * modified(w, 'light')
 }
 
 /* ---- the land ---- */
@@ -52,7 +52,7 @@ export const waterLevel = (w: World): number => w.modules.water?.level ?? 8
 export const isWater = (w: World, i: number) => height[i] < waterLevel(w) && baseKind[i] !== 'd'
 /** Water freezes from the edges, a little differently on each tile. */
 export const isIce = (w: World, i: number) =>
-  isWater(w, i) && (w.modules.water?.ice ?? 0) > 0.15 + 0.55 * noise('ice', i) + 0.3 * (1 - height[i] / 8)
+  isWater(w, i) && (w.modules.water?.ice ?? 0) > 0.15 + 0.55 * noise('ice', i) + 0.3 * Math.max(0, 1 - height[i] / 8)
 
 /* ---- people ---- */
 export const LIFE = days(30)
@@ -62,8 +62,9 @@ export const stageAt = (minutes: number): Stage => STAGES.find(([d]) => minutes 
 export const stage = (p: Person, w: World): Stage => stageAt(age(p, w))
 export const present = (w: World) => w.people.filter((p) => p.status === 'present')
 export const skill = (p: Person, id: string) => p.skills[id] ?? 0
-export const learn = (p: Person, id: string, amount: number) => { p.skills[id] = Math.min(1, skill(p, id) + amount) }
+export const learn = (p: Person, id: string, amount: number) => { p.skills[id] = Math.min(1, skill(p, id) + amount * (1.1 - 0.75 * skill(p, id))) }
 export const speed = (p: Person, id: string) => 1.35 - 0.6 * skill(p, id)
+export const alive = (w: World, id: number | null) => (id === null ? undefined : w.people.find((p) => p.id === id))
 export const since = (p: Person, id: string, w: World) => w.time - (p.last[id] ?? -1e9)
 
 /** Tiles that people are already heading for, so two never pick the same one. */
@@ -97,6 +98,15 @@ export function modified(w: World, key: string, base = 1): number {
 /** The urgency of a situation, or 0 if it isn't happening. */
 export const situation = (w: World, id: string) =>
   w.situations.reduce((u, s) => (s.id === id && s.until > w.time ? Math.max(u, s.urgency) : u), 0)
+
+/* ---- skills ---- */
+/** What each skill makes you. */
+export const TRADES: Record<string, string> = { farm: 'farmer', chop: 'woodcutter', fish: 'fisher', build: 'builder', forage: 'forager' }
+const LEVELS = [0.25, 0.55, 0.88]
+/** 0 to 3: learning, capable, skilled, master. */
+export const levelOf = (n: number) => LEVELS.filter((l) => n >= l).length
+/** How much more a skilled person brings home. */
+export const bounty = (p: Person, id: string) => 1 + 0.12 * levelOf(skill(p, id))
 
 /* ---- news ---- */
 export function announce(w: World, a: Announcement) {

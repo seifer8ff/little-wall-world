@@ -16,12 +16,33 @@ A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). One
 | Volcano aftermath | 16 days |
 
 ### Family
-- Six people, with births spaced about five days apart, so nearly every stage of life is always present.
-- When an elder dies, a baby is born. When someone dies young, a stranger of about the same age arrives, which repairs the spacing.
-- With no adults left, a grown stranger arrives instead of a baby, so the valley is always settled again.
-- After a death, the portrait frame holds only a flame for a while before the next person appears.
-- Accidental deaths are rare: about one every month or two.
+- The valley holds about nine people, and never more than eleven, in up to four houses. **The wall shows the main house.**
+- **Marriage:** single adults court someone unrelated, often a visitor who comes down the road. After a few days there is a wedding by the fire.
+- **Births** go to married couples. The gap between births stretches as the valley fills, which keeps ages staggered.
+- **Settlers** arrive if the valley is nearly empty, so it always recovers.
+- After a death in the main house, the portrait frame holds a flame for 20 hours. Then the next person takes the place, if there is one.
+- **Skills** have named levels: capable, good, master. Better workers are faster and bring home more. Masters are rare.
 - Old graves crumble and become trees.
+
+### Festivals
+One on the second evening of each season: the planting feast, the midsummer fire, the harvest supper, and lanterns for the dead. A hungry valley goes without.
+
+### Houses
+- Built in visible stages from wood that is also needed for the fire.
+- They wear out, faster when empty and fastest under water. Repairs help, but even a good house lasts only about 75 days.
+- An empty house goes dark. If nobody claims it, it falls down and the forest covers it.
+- When the main house is crowded, a young couple moves out. When it is too quiet, relatives come home.
+- Once in a while the family builds a great house and moves in, leaving the old one for someone else.
+- **People build above the highest water that anyone alive remembers,** and as near the river as that allows. A great flood is forgotten within a lifetime.
+
+### Disasters
+| | Great flood | Volcano |
+|---|---|---|
+| How often | About every two months | About every four months |
+| Warning | None: spring's melt never drains | A day and a half of smoke |
+| At its worst | A year of high water, with fishing from boats | Eleven hours of lava and falling ash |
+| Aftermath | A year of rich soil | A year of ash, a year of thin harvests, then a rich one |
+| Leaves behind | Ruined houses | Cooled lava that lasts about 90 days |
 
 ### Screen
 - 1280x800. Portraits on the left (160 px), map on the right (35x22 tiles, 16 px tiles at 2x), message bar below the map (1120x96).
@@ -79,7 +100,7 @@ Modules never call each other. They share four things:
 
 - **Situations:** facts with an urgency and a place, such as `flood.rising` or `crop.blight`. Events and systems raise them, and behaviors respond.
 - **Modifiers:** temporary, named changes such as "crop growth x0.2 until day 40". Base values are never overwritten, so an event always cleans up after itself, even when several overlap.
-- **Jobs** *(step 3)*: shared work that several people can join, such as shoring up a levee or raising a house.
+- **Jobs** *(with levees)*: shared work that several people can join, such as shoring up a levee or raising a house.
 - **Memories:** things a person lived through, such as `survived:flood`. They can fade, or be passed on to children.
 
 So a new flood response only has to listen for `flood.rising`. The flood never needs to know it exists.
@@ -165,8 +186,8 @@ announce({
 
 | Idea | Module | What it uses |
 |---|---|---|
-| Foraging | Behavior | Berry and mushroom spots, existing steps |
-| Village building | Behavior + content | Building plans as data, shared jobs, map edits |
+| Foraging | Behavior | *Built* |
+| Village building | System + behaviors | *Built* |
 | Unique flood responses | Behaviors | `flood.*` situations, traits, memories |
 | Social systems | System + behaviors | Relationship scores that adjust other choices |
 | Farm blight | Event | Crop modifiers, `crop.blight` situation |
@@ -209,16 +230,16 @@ This needs the same save to give the same future on every device: seeded randomn
 
 ## 5. Build order
 
-**Status: steps 1 and 2 are built. Step 1 still needs its check on the real tablet.**
+**Status: steps 1 to 3 are built, except thin ice and levees. Step 1 still needs its check on the real tablet.**
 
 1. **Tablet test.** Static map, portraits and message bar. Check scaling, sharpness and frame rate on the Fire.
 2. **Living valley.** Module system, seasons, day and night, food and wood, six aging people, the message bar, saving. The first behaviors are farm, chop wood, eat, sleep, teach and visit a grave. The first event is a **flock of birds**, because it tests the event system with nothing at stake.
-3. **Danger.** Spring floods, thin ice, the great flood and the volcano, all as ordinary event modules.
+3. **Life and danger.** Marriage, births, festivals, skills and houses, then the great flood and the volcano as ordinary event modules. *Still to come: thin ice, and levees as a shared job.*
 4. **Memory.** Inherited skills and memories, and graves becoming trees.
 5. **Shared family.** Snapshots in the repo.
-6. **Growing the world.** Foraging, traders, blight, social systems, village building, aliens.
+6. **Growing the world.** Traders, blight, friendships and feuds, aliens.
 
-**Test of the design:** if step 3 needs changes to `core` to make the volcano work, the event system isn't finished.
+**Test of the design:** the volcano and the flood needed no changes to how events run. New kinds of land (lava, burning trees) did need an entry each in the path costs and the picture list.
 
 ## 6. Risks to check early
 - The Fire may report a smaller page than 1280x800, which would blur the pixels.

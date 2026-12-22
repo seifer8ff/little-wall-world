@@ -2,9 +2,11 @@
 //
 //   M m  mountains        ~  lake and river     T  tree
 //   V    volcano          .  open ground        #  path
-//   H    house            S  shed   W  well     F  hearth
+//   S    shed             W  well   F  hearth
 //   f    field            g  grave plot         =  fence
 //   o    wood pile        d  dock
+//
+// Houses aren't on the map. The family builds them, and they fall down again.
 export const KINDS = [
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMVVVVMMMMM',
@@ -16,8 +18,8 @@ export const KINDS = [
   '.TT...T..~~~TTT..........TTTT.T....',
   'TTTTT....~~TTTT.........T..T.T.....',
   'TTTT.....~~.TTTT..........T........',
-  '..T.......~..TTTT..HH.====......TT.',
-  'TTT........~..TToo.HH............TT',
+  '..T.......~..TTTT.....====......TT.',
+  'TTT........~..TToo...............TT',
   'TT..........~~.T..W.#FS..........TT',
   '......~~~...~~#######......ggggg...',
   '...~~~~~~~~..~~.....#######ggggg...',

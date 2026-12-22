@@ -1,5 +1,5 @@
 import { defineSystem } from '../core/registry'
-import { hours, years } from '../core/time'
+import { days, hours, years } from '../core/time'
 import { announce, isWater, modified, season, seasonProgress, setTile, tilesOf, yearOf } from '../core/world'
 
 /** Minutes from sowing to harvest in ordinary conditions. */
@@ -26,7 +26,9 @@ defineSystem({
     if (w.time % 60 === 0) {
       for (const key in w.tiles) {
         const t = w.tiles[key]
-        if (t.kind === 's' && w.time - t.since > years(0.5)) setTile(w, Number(key), 't')
+        if (t.kind === 'R' && w.time - t.since > days(7) + (Number(key) % 5) * 300) setTile(w, Number(key), 't')
+        else if (t.kind === 'l' && w.time - t.since > days(90)) setTile(w, Number(key), '.')
+        else if (t.kind === 's' && w.time - t.since > years(0.5)) setTile(w, Number(key), 't')
         else if (t.kind === 't' && w.time - t.since > years(0.6)) setTile(w, Number(key), 'T')
       }
     }

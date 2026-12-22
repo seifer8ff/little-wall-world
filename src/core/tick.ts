@@ -1,5 +1,5 @@
 import { rng } from './rng'
-import { actorKinds, behaviors, steps, systems, traits, type BehaviorDef } from './registry'
+import { actorKinds, behaviors, steps, systemsInOrder, traits, type BehaviorDef } from './registry'
 import type { Person, World } from './types'
 import { daylight, stage } from './world'
 
@@ -11,7 +11,7 @@ export function tick(w: World) {
   w.time++
   w.modifiers = w.modifiers.filter((m) => m.until > w.time)
   w.situations = w.situations.filter((s) => s.until > w.time)
-  for (const s of systems.all().sort((a, b) => a.order - b.order)) s.tick(w)
+  for (const s of systemsInOrder()) s.tick(w)
   for (const p of w.people) {
     p.walked = []
     if (p.status === 'present') live(p, w)

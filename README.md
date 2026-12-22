@@ -1,6 +1,6 @@
 # Living Valley
 
-A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). One family farms, fishes, grows old and is replaced, while the seasons change around them. A season lasts two real days, and a life lasts about a month.
+A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). One family farms, fishes, marries, builds and grows old, while the seasons change around them and, now and then, the river or the volcano takes something back. A season lasts two real days, and a life lasts about a month.
 
 See [PLAN.md](PLAN.md) for the full design and [docs/ADDING.md](docs/ADDING.md) for adding behaviors and events.
 
@@ -33,6 +33,7 @@ The tiles are from [Roguelike Asset Series: Overworld](https://iknowkingrabbit.i
 
 ## On the wall
 
+- **The portraits** show whoever lives in the main house. People who move out leave the wall, but stay in the valley and in the news.
 - **Tap a portrait** to see who it is.
 - **Tap the message bar** for recent history.
 - **Hold the message bar** for the hidden menu: a fast-forward test copy, event triggers, backups, and screen and speed readings.

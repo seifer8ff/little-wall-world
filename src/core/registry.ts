@@ -73,16 +73,18 @@ export interface TraitDef {
 
 function table<T extends { id: string }>(what: string) {
   const items = new Map<string, T>()
+  let sorted: T[] | null = null
   return {
     define(item: T): T {
       if (items.has(item.id)) throw new Error(`Two ${what}s are called "${item.id}"`)
       items.set(item.id, item)
+      sorted = null
       return item
     },
     get: (id: string) => items.get(id),
     has: (id: string) => items.has(id),
     /** Sorted by id, so load order never matters. */
-    all: () => [...items.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    all: (): readonly T[] => (sorted ??= [...items.values()].sort((a, b) => (a.id < b.id ? -1 : 1))),
   }
 }
 
@@ -92,6 +94,14 @@ export const events = table<EventDef>('event')
 export const steps = table<StepDef>('step')
 export const actorKinds = table<ActorDef>('actor')
 export const traits = table<TraitDef>('trait')
+
+/** Systems in the order they run. */
+let running: SystemDef[] = []
+export const systemsInOrder = () => {
+  const all = systems.all()
+  if (running.length !== all.length) running = [...all].sort((a, b) => a.order - b.order)
+  return running
+}
 
 export const defineSystem = systems.define
 export const defineBehavior = behaviors.define

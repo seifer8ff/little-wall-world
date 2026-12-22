@@ -61,9 +61,10 @@ function catchUp(limit: number): boolean {
   const before = real.time
   while (real.time < target && performance.now() < stop) tick(real)
   if (real.time >= target) {
-    if (behind || target - before > 5) bar.reset(real, first.seen)
+    const caughtUp = behind || target - before > 5
+    if (caughtUp) bar.reset(real, first.seen)
     behind = false
-    if (real.time % 5 === 0) save()
+    if (caughtUp || real.time % 5 === 0) save()
   } else behind = true
   return true
 }
@@ -131,12 +132,12 @@ fit()
 let cardTimer = 0
 function showCard(slot: number) {
   const w = shown()
-  const p = w.people.find((o) => o.slot === slot)
+  const p = w.people.find((o) => o.id === w.frames[slot]?.person)
   if (!p) return
   const [name, ...lines] = describe(p, w)
   const card = $('card')
   card.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ...lines.map((t) => Object.assign(document.createElement('div'), { textContent: t })))
-  card.style.top = `${Math.min(610, slot * 133 + 4)}px`
+  card.style.top = `${Math.min(560, slot * 133 + 4)}px`
   card.hidden = false
   clearTimeout(cardTimer)
   cardTimer = window.setTimeout(() => (card.hidden = true), 8000)

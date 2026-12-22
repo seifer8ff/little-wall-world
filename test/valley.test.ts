@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { NAMES } from '../src/content/names'
 import { fits } from '../src/core/font'
@@ -5,9 +6,10 @@ import { createWorld, fromText, tick, toText } from '../src/core/index'
 import { behaviors, events, systems } from '../src/core/registry'
 import { days, YEAR } from '../src/core/time'
 import type { World } from '../src/core/types'
-import { H, W, addGoods, announce, at, modified, present, stage } from '../src/core/world'
+import { door, finish, houseAt, mainHouse, members, ruin, standing } from '../src/core/houses'
+import { H, W, addGoods, announce, at, kind, modified, present, stage, waterLevel } from '../src/core/world'
 import { startEvent } from '../src/systems/director'
-import { die } from '../src/systems/family'
+import { die, marry } from '../src/systems/family'
 
 const START = 29_800_000
 const run = (w: World, minutes: number, each?: (w: World) => void) => {
@@ -53,16 +55,29 @@ describe('family life', () => {
     expect(varied / samples).toBeGreaterThan(0.85)
     expect(deaths).toBeGreaterThan(10)
   }, 120_000)
-  it('answers an early death with a stranger of the same age', () => {
-    const w = run(fresh(), 100)
-    const p = w.people.find((o) => stage(o, w) === 'adult')!
-    die(w, p)
-    expect(w.people).toHaveLength(5)
-    run(w, days(1.5))
-    const next = w.people.find((o) => o.slot === p.slot)!
-    expect(next.id).not.toBe(p.id)
-    expect(w.news.some((n) => n.text.includes('JOINS') || n.text.includes('ARRIVES'))).toBe(true)
-    expect(Math.abs(next.born - p.born)).toBeLessThan(days(2))
+  it('has weddings, and children born to the couple', () => {
+    const w = run(fresh(3), 3 * YEAR)
+    expect(w.news.some((n) => /WED!|WEDDING/.test(n.text))).toBe(true)
+    const child = w.people.find((p) => p.kin.length > 0 && p.born > fresh(3).time)
+    expect(child).toBeDefined()
+  })
+  it('never marries close family', () => {
+    const w = fresh(6)
+    run(w, 8 * YEAR, (v) => {
+      for (const p of v.people) {
+        const s = v.people.find((o) => o.id === p.spouse)
+        if (s) { expect(p.kin).not.toContain(s.id); expect(s.spouse).toBe(p.id) }
+      }
+    })
+  }, 60_000)
+  it('frees a widow to grieve and remarry', () => {
+    const w = run(fresh(), 60)
+    const a = w.people.find((p) => p.spouse !== null)!
+    die(w, w.people.find((p) => p.id === a.spouse)!)
+    expect(a.spouse).toBe(null)
+    const b = w.people.find((p) => p !== a)!
+    marry(w, a, b)
+    expect(b.spouse).toBe(a.id)
   })
   it('feels real hunger when there is no food', () => {
     const w = fresh()
@@ -72,9 +87,9 @@ describe('family life', () => {
   it('the valley is settled again even if everyone dies', () => {
     const w = run(fresh(), 60)
     for (const p of [...w.people]) die(w, p)
-    run(w, days(2))
-    expect(present(w)).toHaveLength(6)
-    expect(present(w).some((p) => ['adult', 'mature'].includes(stage(p, w)))).toBe(true)
+    run(w, days(6))
+    expect(present(w).length).toBeGreaterThanOrEqual(3)
+    expect(members(w, w.mainHouse).length).toBeGreaterThan(0)
   })
   it('nobody ever freezes in place or leaves the map', () => {
     const w = fresh(8)
@@ -86,6 +101,70 @@ describe('family life', () => {
         expect(still.get(p.id)).toBeLessThan(5)
       }
     })
+  }, 60_000)
+})
+
+describe('houses', () => {
+  it('are built, lived in and lost, and the wall always shows a living household', () => {
+    const w = fresh(4)
+    const seen = { sites: 0, ruins: 0, moved: 0 }
+    run(w, 12 * YEAR, (v) => {
+      if (v.time % 240) return
+      seen.sites += v.houses.some((h) => h.built < 1) ? 1 : 0
+      seen.ruins += v.houses.some((h) => h.ruined) ? 1 : 0
+      seen.moved += v.people.some((p) => p.household !== v.mainHouse) ? 1 : 0
+      for (const f of v.frames) if (f.person !== null) expect(v.people.find((p) => p.id === f.person)?.household).toBe(v.mainHouse)
+      for (const h of v.houses) if (standing(h)) expect(kind(v, at(h.x, h.y))).toBe('H')
+    })
+    expect(Math.min(seen.sites, seen.ruins, seen.moved)).toBeGreaterThan(0)
+  }, 60_000)
+  it('losing every house is survivable', () => {
+    const w = run(fresh(2), days(4))
+    for (const h of w.houses) ruin(w, h)
+    run(w, days(8))
+    expect(present(w).length).toBeGreaterThan(3)
+    expect(standing(mainHouse(w))).toBe(true)
+  })
+  it('doors can be reached', () => {
+    const w = fresh()
+    const h = mainHouse(w)!
+    finish(w, h)
+    expect(houseAt(w, at(h.x, h.y))).toBe(h)
+    expect(door(h).y).toBe(h.y + 2)
+  })
+})
+
+describe('disasters', () => {
+  it('the great flood rises and falls, and the family lives', () => {
+    const w = run(fresh(5), days(4.3))
+    startEvent(w, 'flood')
+    let top = 0
+    run(w, days(9), (v) => { top = Math.max(top, waterLevel(v)) })
+    expect(top).toBeGreaterThan(15)
+    expect(waterLevel(w)).toBeLessThan(12)
+    expect(present(w).length).toBeGreaterThan(4)
+  }, 60_000)
+  it('lava changes the land, then cools', () => {
+    const w = run(fresh(5), days(4))
+    startEvent(w, 'volcano')
+    run(w, days(2))
+    expect(Object.values(w.tiles).filter((t) => t.kind === 'L').length).toBeGreaterThan(8)
+    run(w, days(5))
+    expect(Object.values(w.tiles).some((t) => t.kind === 'L')).toBe(false)
+    expect(Object.values(w.tiles).filter((t) => t.kind === 'l').length).toBeGreaterThan(8)
+    expect(present(w).length).toBeGreaterThan(4)
+  }, 60_000)
+})
+
+describe('old saves', () => {
+  it('a family from the first version carries on', () => {
+    const text = readFileSync(new URL('./saves/v1.json', import.meta.url), 'utf8')
+    const old = JSON.parse(text)
+    const w = fromText(text)
+    expect(w.people.map((p) => p.name).sort()).toEqual(old.people.map((p: any) => p.name).sort())
+    expect(standing(mainHouse(w))).toBe(true)
+    run(w, days(20))
+    expect(present(w).length).toBeGreaterThan(4)
   }, 60_000)
 })
 
@@ -101,7 +180,7 @@ describe('modules', () => {
       w.actors = []
       startEvent(w, e.id)
       const longest = e.phases.reduce((n, p) => n + p.lasts, 0)
-      run(w, longest * 2 + 30, (v) => { v.events.nextCheck = Infinity })
+      run(w, longest + 40, (v) => { v.events.nextCheck = Infinity })
       expect(w.events.active.filter((a) => a.id === e.id), e.id).toHaveLength(0)
       expect(w.modifiers.filter((m) => m.source === e.id), e.id).toHaveLength(0)
       expect(w.actors.filter((a) => a.event === e.id), e.id).toHaveLength(0)
@@ -122,7 +201,7 @@ describe('messages', () => {
   it('fit the bar even with the widest names', () => {
     for (const name of [...NAMES.f, ...NAMES.m]) {
       expect(name.length).toBeLessThanOrEqual(8)
-      for (const t of [`Old ${name} has died`, `${name} is born!`, `${name} died of hunger`, `${name} arrives`, `${name} is gone`]) expect(fits(t.toUpperCase()), t).toBe(true)
+      for (const t of [`Old ${name} has died`, `${name} is born!`, `${name} died of hunger`, `${name} arrives`, `${name} is gone`, `${name} has drowned`, `${name} is lost to lava`, `${name} comes home`, `${name} moves out`]) expect(fits(t.toUpperCase()), t).toBe(true)
     }
   })
   it('use the short wording when the long one is too wide', () => {

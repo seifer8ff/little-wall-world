@@ -9,7 +9,7 @@ const START = 2 * SEASON
 export function createWorld(seed: number, minute: number, utcOffset: number): World {
   return prepare({
     version: VERSION, seed, startMinute: minute - START, utcOffset, time: START, nextId: 1,
-    people: [], slots: [], goods: {}, crops: {}, tiles: {}, graves: [], actors: [],
+    people: [], frames: [], houses: [], mainHouse: 0, goods: {}, crops: {}, tiles: {}, graves: [], actors: [],
     modifiers: [], situations: [], news: [],
     events: { active: [], last: {}, nextCheck: START + 240 }, modules: {},
   })

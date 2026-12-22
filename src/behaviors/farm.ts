@@ -1,7 +1,7 @@
 import { defineBehavior } from '../core/registry'
 import type { Person, Step, World } from '../core/types'
 import { act, goToTile, store, work } from '../core/steps'
-import { cellOf, claimed, isWater, learn, nearest, season, seasonProgress, speed, stock, tilesOf } from '../core/world'
+import { bounty, cellOf, claimed, isWater, learn, nearest, season, seasonProgress, speed, stock, tilesOf } from '../core/world'
 
 const field = (w: World) => tilesOf(w, 'f').filter((i) => !isWater(w, i))
 const ripe = (w: World) => field(w).filter((i) => w.crops[i] >= 1)
@@ -34,7 +34,7 @@ defineBehavior({
     reap(me, w, i: number) {
       if (!(w.crops[i] >= 1)) return
       delete w.crops[i]
-      me.carry.grain = (me.carry.grain ?? 0) + 1.55
+      me.carry.grain = (me.carry.grain ?? 0) + 2.1 * bounty(me, 'farm')
       w.modules.fields.reaped++
       learn(me, 'farm', 0.012)
     },
@@ -44,7 +44,7 @@ defineBehavior({
 defineBehavior({
   id: 'sow', ...work_, stages: [...work_.stages], icon: 'sprout',
   // With a full barn, there's no hurry.
-  score: (_me, w) => (sowing(w) && bare(w).length ? (stock(w, 'grain') > 60 ? 0.35 : 0.7) : 0),
+  score: (_me, w) => (sowing(w) && bare(w).length ? (stock(w, 'grain') > 90 ? 0.35 : 0.7) : 0),
   plan: (me, w) => row(me, w, bare(w), 4, 45, 'sow'),
   acts: { sow(me, w, i: number) { w.crops[i] ??= 0; learn(me, 'farm', 0.008) } },
 })

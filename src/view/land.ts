@@ -1,6 +1,7 @@
 import { noise } from '../core/rng'
 import { SEASONS, type Season } from '../core/time'
 import type { World } from '../core/types'
+import { houseAt } from '../core/houses'
 import { H, W, cellOf, height, isIce, isWater, kind, season, seasonProgress, stock, waterLevel } from '../core/world'
 import { canvas, css, pic, type Pic } from './art'
 
@@ -30,17 +31,22 @@ export function look(w: World, i: number): string {
   if (k === 'V') {
     // The range carries on behind the volcano's peak.
     const behind = y === 1 ? `T${(snow ? 5 : 7) + (x % 2)},${(snow ? 24 : 26) + 1} ` : ''
-    return `${behind}Q7,22,${x - 26},${y - 1}`
+    return `${behind}${erupting(w) ? 'E' : 'Q7,22,'}${x - 26},${y - 1}`
   }
-  if (k === 'H') return `Q1,3,${x - 19},${y - 10}`
+
+  if (k === 'H' || k === 'B' || k === 'R') return building(w, i, k)
+  if (k === 'L') return 'A*,6'
+  if (k === 'l') return n < 0.5 ? 'T6,29@rk T0,29' : 'T8,29@rk'
 
   if (isWater(w, i)) {
     if (isIce(w, i)) return n < 0.35 ? '#b T4,30@bB' : n < 0.55 ? '#b T3,29@bW' : '#b'
     const waves = height[i] < 8 ? 'A*,4' : 'A*,4@WB'
     return k === 'T' && height[i] >= 8 ? `${waves} ${tree(i, s)}` : waves
   }
+  const ash = noise('ash', i) < ashfall(w)
   switch (k) {
-    case 'T': return tree(i, s)
+    case 'X': return 'T4,18 A*,18'
+    case 'T': return ash && !snow ? (n < 0.5 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T3,20') : tree(i, s)
     case 't': return snow ? 'T2,18' : s === 'autumn' ? 'T1,18@GO' : 'T1,18'
     case 's': return snow ? 'T2,18' : 'T4,18'
     case '#': return snow ? 'T6,30' : 'T7,30'
@@ -59,12 +65,45 @@ export function look(w: World, i: number): string {
     }
   }
   if (y < 4) return ''
+  if (ash) return n < 0.45 ? 'T3,29' : n < 0.7 ? 'T0,29' : ''
   // Bare lake bed, when the water is low.
   if (height[i] < 8 && height[i] >= waterLevel(w)) return n < 0.5 ? 'T7,29' : 'T6,29'
   if (snow) return n < 0.4 ? 'T3,29@bB' : n < 0.65 ? 'T0,29' : ''
   if (s === 'autumn') return n < 0.1 ? 'A0,2' : n < 0.22 ? 'A0,3' : n < 0.5 ? 'T0,29' : ''
   const lush = s === 'spring' ? 0.2 : 0.28
   return n < lush ? 'A0,1' : n < 0.55 ? 'T0,29' : ''
+}
+
+const active = (w: World, id: string) => w.events.active.find((e) => e.id === id)
+const erupting = (w: World) => active(w, 'volcano')?.phase === 'erupt'
+/** How much of the valley is under ash, from 0 to 1. */
+export function ashfall(w: World): number {
+  const e = active(w, 'volcano')
+  if (!e) return 0
+  const left = (e.until - w.time) / 1440
+  return e.phase === 'erupt' ? Math.max(0, 0.5 - left) * 1.6 : e.phase === 'ash' ? 0.92 : e.phase === 'thin' ? 0.12 + 0.8 * Math.min(1, left / 8) : 0
+}
+
+/** Which picture a house uses: [column, row] of the tileset, drawn at double size. */
+function building(w: World, i: number, k: string): string {
+  const h = houseAt(w, i)
+  if (!h) return 'T6,29'
+  const { x, y } = cellOf(i)
+  const dx = x - h.x
+  const dy = y - h.y
+  const wing = dx > 1
+  const n = noise('rubble', i)
+  if (k === 'B') {
+    // Logs and stakes first, then walls, then a ladder up to the roof.
+    if (h.built < 0.25) return dy ? (n < 0.5 ? 'T7,29 T8,28' : 'T7,29') : 'T6,29'
+    if (h.built < 0.6) return dy ? `Q${wing ? '2,3' : '1,2'},${dx % 2},1` : (dx % 2 ? 'T6,28' : 'T6,29')
+    return dy ? `Q${wing ? '2,3' : '1,2'},${dx % 2},1` : (dx % 2 ? 'T7,28' : 'T4,26')
+  }
+  if (k === 'R') return dy ? `Q${wing ? '7,2' : '6,2'},${dx % 2},1${n < 0.4 ? ' T0,29' : ''}` : n < 0.5 ? 'T6,29' : 'T8,28@Rr'
+  const dark = h.emptySince !== null || h.condition < 0.22
+  const [c, r] = wing ? (dark ? [7, 2] : [2, 3]) : dark ? [6, 2] : h.style === 1 ? [1, 2] : [1, 3]
+  // A worn house loses the light in its roof.
+  return `Q${c},${r},${dx % 2},${dy}${!dark && h.condition < 0.45 ? '@OR' : ''}`
 }
 
 function tree(i: number, s: Season): string {
@@ -92,7 +131,7 @@ export class Land {
       const l = look(w, i)
       if (l === this.looks[i]) continue
       this.looks[i] = l
-      if (l.includes('*')) this.moving.add(i)
+      if (l.includes('*') || l.includes('E')) this.moving.add(i)
       else this.moving.delete(i)
       this.draw(i)
     }
@@ -113,9 +152,14 @@ export class Land {
       if (part[0] === '#') { this.g.fillStyle = css(part[1]); this.g.fillRect(px, py, 16, 16) }
       else if (part[0] === 'Q') {
         // Big things: one tile's share of a picture drawn at double size.
-        const [c, r, dx, dy] = part.slice(1).split(',').map(Number)
-        const src = pic(`T${c + (dx >> 1)},${r + (dy >> 1)}`)
+        const [numbers, map] = part.slice(1).split('@')
+        const [c, r, dx, dy] = numbers.split(',').map(Number)
+        const src = pic(`T${c + (dx >> 1)},${r + (dy >> 1)}${map ? `@${map}` : ''}`)
         this.g.drawImage(src, (dx % 2) * 8, (dy % 2) * 8, 8, 8, px, py, 16, 16)
+      } else if (part[0] === 'E') {
+        // The erupting volcano has two frames of its own.
+        const [dx, dy] = part.slice(1).split(',').map(Number)
+        this.g.drawImage(pic(`A${dx >> 1},${7 + this.frame * 2 + (dy >> 1)}`), (dx % 2) * 8, (dy % 2) * 8, 8, 8, px, py, 16, 16)
       } else this.g.drawImage(pic(part.replace('*', String((this.frame + (x * 3 + y)) % 2))), px, py)
     }
   }

@@ -15,7 +15,7 @@ defineSystem({
   init(w) {
     if (w.modules.needs) return
     w.modules.needs = { told: 0 }
-    w.goods = { grain: 14, fish: 4, wood: 24 }
+    w.goods = { grain: 16, fish: 4, wood: 28 }
   },
   tick(w) {
     const s = season(w)

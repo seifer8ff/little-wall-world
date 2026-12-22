@@ -14,6 +14,6 @@ defineBehavior({
     const mealtime = (h > 6 && h < 9) || (h > 17.5 && h < 20)
     return Math.min(1, me.hunger * 0.7 + (mealtime ? 0.25 : 0))
   },
-  plan: () => [...enterHome(), act('meal'), work(25, 'sit')],
+  plan: (me, w) => [...enterHome(me, w), act('meal'), work(25, 'sit')],
   acts: { meal: eat },
 })

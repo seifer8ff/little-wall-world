@@ -1,8 +1,10 @@
 import type { Actor, Cell, Person, World } from '../core/types'
 import { SEASON } from '../core/time'
-import { H, HEARTH, HOME, W, daylight, hour, present, season, stock } from '../core/world'
+import { houseById, shelter, standing, underWater } from '../core/houses'
+import { H, HEARTH, W, at, cellOf, daylight, hour, isIce, isWater, present, season, stock } from '../core/world'
+import { cues } from '../systems/director'
 import { canvas, css, pic, type Pic } from './art'
-import { Land } from './land'
+import { Land, ashfall } from './land'
 import { body } from './people'
 
 const TILE_MS = 2800
@@ -37,8 +39,15 @@ export class MapView {
     people.sort((a, b) => a.y - b.y)
     for (const o of people) this.person(o.p, w, o.x, o.y, o.moving, now)
     for (const a of w.actors) this.actor(a, now, ms, length)
+    const show = cues(w)
+    if (show.includes('bonfire')) g.drawImage(pic(`A${Math.floor(now / 300) % 2},18`), HEARTH.x * 16 - 8, HEARTH.y * 16 - 18, 32, 32)
+    if (show.includes('lanterns')) for (const v of w.graves) { const c = cellOf(v.tile); g.drawImage(pic(`A${Math.floor(now / 400 + v.tile) % 2},18`), c.x * 16 + 5, c.y * 16 + 10, 6, 6) }
+    if (show.includes('smoke') || show.includes('lava')) this.smoke(now, show.includes('lava'))
     g.drawImage(this.night, 0, 0, W * 16, H * 16)
-    if (season(w) === 'winter' && w.time % SEASON < 900 && length > 1000) this.snow(now)
+    const ash = ashfall(w)
+    if (show.includes('lava')) this.fall(now, 110, 'b')
+    else if (ash > 0.5) this.fall(now, 40, 'b')
+    if (season(w) === 'winter' && w.time % SEASON < 900 && length > 1000) this.fall(now, 70, 'W')
   }
 
   private where(p: Person, ms: number, length: number) {
@@ -58,6 +67,11 @@ export class MapView {
     const poses = body(p, w)
     const step = p.plan[0]
     const beat = Math.floor(now / 450 + p.id) % 4
+    // On open water, everyone needs a boat.
+    const tile = at(Math.round(x), Math.round(y))
+    if (isWater(w, tile) && !isIce(w, tile)) this.g.drawImage(pic('T8,28'), Math.round(x * 16), Math.round(y * 16) + 6)
+    const dancing = step?.do === 'work' && step.anim === 'dance'
+    if (dancing) { y -= beat === 1 || beat === 3 ? 0.13 : 0; this.facing.set(p.id, Math.floor(now / 1800 + p.id) % 2 === 0) }
     const pose = moving ? beat % 2 : step?.do === 'work' && step.anim === 'swing' ? [0, 3, 2, 3][beat] : beat === 0 && Math.floor(now / 5000 + p.id) % 3 === 0 ? 1 : 0
     this.sprite(poses[pose], x * 16 - 1, y * 16 - 1, this.facing.get(p.id) ?? false)
   }
@@ -83,9 +97,23 @@ export class MapView {
     this.sprite(pic(flying ? `=bird${beat}` : `=perch${beat ? 0 : 1}`), c.x * 16, c.y * 16, a.x > a.from.x)
   }
 
-  private snow(now: number) {
-    this.g.fillStyle = css('W')
-    for (let n = 0; n < 70; n++) {
+  /** Smoke from the crater, thicker during an eruption. */
+  private smoke(now: number, heavy: boolean) {
+    const g = this.g
+    for (let n = 0; n < (heavy ? 26 : 9); n++) {
+      const t = ((now / (heavy ? 5200 : 9000) + n / (heavy ? 26 : 9)) % 1)
+      const size = 2 + Math.floor(t * (heavy ? 9 : 5))
+      g.fillStyle = css(heavy && t < 0.12 ? 'O' : n % 3 ? 'b' : 'k')
+      g.globalAlpha = 0.85 * (1 - t)
+      g.fillRect(Math.round(28 * 16 + Math.sin(n * 2.4) * 5 + t * 46 - size / 2), Math.round(20 - t * 24 - size / 2), size, size)
+    }
+    g.globalAlpha = 1
+  }
+
+  /** Snow or ash. */
+  private fall(now: number, count: number, color: string) {
+    this.g.fillStyle = css(color)
+    for (let n = 0; n < count; n++) {
       const speed = 9 + (n % 5) * 3
       const y = ((now / 1000) * speed + n * 53) % (H * 16)
       const x = (n * 97 + Math.sin(now / 1500 + n) * 5 + (now / 1000) * 3) % (W * 16)
@@ -115,7 +143,16 @@ export class MapView {
       g.globalCompositeOperation = 'source-over'
     }
     const h = hour(w)
-    if (stock(w, 'wood') > 0) hole(HEARTH, 30, h > 23 || h < 5 ? 0.55 : 1)
-    if (present(w).some((p) => p.inside && p.behavior !== 'sleep')) hole({ x: HOME.x - 0.5, y: HOME.y - 1.5 }, 14, 1)
+    const show = cues(w)
+    if (stock(w, 'wood') > 0) hole(HEARTH, show.includes('bonfire') ? 52 : show.includes('feast') ? 40 : 30, h > 23 || h < 5 ? 0.55 : 1)
+    // A lit window means someone is home and awake.
+    const lit = new Set(present(w).filter((p) => p.inside && p.behavior !== 'sleep').map((p) => shelter(w, p)?.id))
+    for (const id of lit) {
+      const o = id === undefined ? undefined : houseById(w, id)
+      if (standing(o) && !underWater(w, o)) hole({ x: o.x + o.w / 2 - 0.5, y: o.y + 0.5 }, o.w * 7, 1)
+    }
+    if (show.includes('lanterns')) for (const v of w.graves) hole(cellOf(v.tile), 9, 0.8)
+    if (show.includes('lava')) hole({ x: 27.5, y: 2 }, 34, 1)
+    for (const key in w.tiles) if (w.tiles[key].kind === 'L' || w.tiles[key].kind === 'X') hole(cellOf(Number(key)), 9, 0.7)
   }
 }

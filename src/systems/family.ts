@@ -1,73 +1,64 @@
 import { NAMES } from '../content/names'
+import { finish, houseById, members } from '../core/houses'
 import { defineSystem, traits } from '../core/registry'
-import { hash, noise, rng, type Rng } from '../core/rng'
+import { hash, rng, type Rng } from '../core/rng'
 import { DAY, HOUR, days, hours } from '../core/time'
-import type { Look, Person, Slot, World } from '../core/types'
-import { EDGE, HOME, LIFE, age, announce, kind, present, setTile, stage, tilesOf } from '../core/world'
+import type { House, Look, Person, World } from '../core/types'
+import { EDGE, HOME, LIFE, age, alive, announce, hour, kind, learn, present, setTile, stage, stageAt, tilesOf } from '../core/world'
+import { startEvent } from './director'
 
-/** How many people the family has. The rest of the game never assumes six. */
-export const FAMILY_SIZE = 6
-const SPACING = LIFE / FAMILY_SIZE
+/** How many portraits hang on the wall. */
+export const FRAMES = 6
+/** The valley drifts toward this many people, and never far past it. */
+const GOAL = 9
+const MOST = 11
 const HAIR = ['r', 'O', 'k', 'r', 'O']
 const CLOTH = ['R', 'G', 'b', 'B', 'O']
 
-/**
- * When a life beginning now should end. Each place in the family has its own
- * turn, five days after the one before, so the ages stay staggered forever.
- */
-function plannedDeath(w: World, slot: number, born: number): number {
-  const first = w.modules.family.began + days(4) + slot * SPACING
-  const turn = Math.round((born + LIFE - first) / LIFE)
-  const wobble = Math.round((noise(w.seed, 'life', slot, turn) - 0.5) * days(3))
-  const t = Math.min(born + days(34), Math.max(born + days(26), first + turn * LIFE + wobble))
+/** Days until the next birth. A small valley hurries, a full one waits. */
+const birthGap = (n: number) => (n < 6 ? 1.7 : n < 8 ? 2.6 : n < GOAL ? 3.8 : 5.5)
+/** Couples can have children until gray hair turns white. */
+const fertile = (p: Person, w: World) => ['adult', 'mature'].includes(stage(p, w))
+
+function endOfLife(w: World, r: Rng, born: number): number {
+  const t = born + days(26) + r.int(days(8))
   // Deaths come in the daytime, when the news is likely to be seen.
   const local = (((w.startMinute + t + w.utcOffset) % DAY) + DAY) % DAY
-  return t - local + hours(10) + Math.floor(noise(w.seed, 'hour', slot, turn) * hours(8))
+  return t - local + hours(10) + r.int(hours(8))
 }
 
-function newPerson(w: World, r: Rng, slot: Slot, born: number, parents: Person[]): Person {
+export function newPerson(w: World, r: Rng, born: number, parents: Person[], sex?: 'f' | 'm'): Person {
   const women = w.people.filter((p) => p.sex === 'f').length
-  const sex = r.chance(women * 2 > w.people.length ? 0.3 : women * 2 < w.people.length ? 0.7 : 0.5) ? 'f' : 'm'
+  sex ??= r.chance(women * 2 > w.people.length ? 0.35 : women * 2 < w.people.length ? 0.65 : 0.5) ? 'f' : 'm'
   const used = new Set([...w.people.map((p) => p.name), ...w.graves.map((g) => g.name)])
   const free = NAMES[sex].filter((n) => !used.has(n))
   const from = (key: 'hair' | 'cloth', list: string[]) => (parents.length && r.chance(0.8) ? r.pick(parents).look[key] : r.pick(list))
-  const look: Look = { hair: from('hair', HAIR), cloth: r.chance(0.5) ? r.pick(CLOTH) : from('cloth', CLOTH), scarf: r.pick(['R', 'W', 'G', 'B']), beard: r.chance(0.6) }
+  const look: Look = { hair: from('hair', HAIR), cloth: r.chance(0.6) ? r.pick(CLOTH) : from('cloth', CLOTH), scarf: r.pick(['R', 'W', 'G', 'B']), beard: r.chance(0.6) }
   const list = traits.all().map((t) => t.id)
-  const mine = parents.length && r.chance(0.5) && r.pick(parents).traits[0]
   const p: Person = {
-    id: w.nextId++, slot: slot.id, household: 0, name: r.pick(free.length ? free : NAMES[sex]), sex, born, diesAt: 0,
-    status: 'present', look, traits: [...new Set([mine || r.pick(list), r.pick(list)])], skills: {}, memories: {},
+    id: w.nextId++, household: parents[0]?.household ?? w.mainHouse, kin: [...new Set(parents.flatMap((o) => [o.id, ...o.kin]))].slice(0, 8),
+    spouse: null, bond: null, highWater: 8, grown: stageAt(w.time - born), levels: {},
+    name: r.pick(free.length ? free : NAMES[sex]), sex, born, diesAt: 0, status: 'present', look,
+    traits: [...new Set([parents.length && r.chance(0.5) ? r.pick(parents).traits[0] : r.pick(list), r.pick(list)])], skills: {}, memories: {},
     x: HOME.x, y: HOME.y, inside: true, walked: [], hunger: 0.3, health: 1, carry: {}, behavior: null, score: 0, plan: [], last: {},
   }
-  slot.person = p.id
+  p.diesAt = Math.max(w.time + days(1), endOfLife(w, r, born))
+  const years = Math.max(0, (w.time - born) / LIFE - 0.25)
+  for (const id of ['farm', 'chop', 'fish', 'build', 'forage']) learn(p, id, Math.min(0.7, years * r.range(0.2, 1)))
   w.people.push(p)
-  w.people.sort((a, b) => a.slot - b.slot)
   return p
 }
 
-function giveSkills(p: Person, w: World, r: Rng) {
-  const years = Math.max(0, age(p, w) / LIFE - 0.25)
-  for (const id of ['farm', 'chop', 'fish']) p.skills[id] = Math.min(1, years * r.range(0.4, 1.4))
-}
-
 /** Every way of dying goes through here, so events can use it too. */
-export function die(w: World, p: Person, text?: string) {
-  const s = w.slots[p.slot]
-  const natural = w.time >= p.diesAt
-  const old = stage(p, w) === 'elder'
-  announce(w, { text: text ?? (old ? `Old ${p.name} has died` : `${p.name} has died`), short: `${p.name} is gone`, kind: 'death', importance: 3 })
-  s.person = null
-  s.vacantUntil = w.time + hours(20 + rng(w, 'gap', p.id).int(8))
-  // An early death is answered by a stranger of the same age, which mends the spacing.
-  s.arrival = natural || age(p, w) < days(3) ? 'baby' : 'stranger'
-  s.arrivalAge = age(p, w)
-  s.diesAt = p.diesAt
+export function die(w: World, p: Person, text?: string, short?: string) {
+  announce(w, { text: text ?? (stage(p, w) === 'elder' ? `Old ${p.name} has died` : `${p.name} has died`), short: short ?? `${p.name} is gone`, kind: 'death', importance: 3 })
   w.people = w.people.filter((o) => o !== p)
-  bury(w, p)
-  for (const o of present(w)) o.memories['lost:someone'] = w.time
-}
-
-function bury(w: World, p: Person) {
+  for (const f of w.frames) if (f.person === p.id) { f.person = null; f.until = w.time + hours(20) }
+  for (const o of w.people) {
+    if (o.spouse === p.id) { o.spouse = null; o.memories['lost:spouse'] = w.time }
+    if (o.bond?.who === p.id) o.bond = null
+    if (o.status === 'present') o.memories['lost:someone'] = w.time
+  }
   let plot = tilesOf(w, 'g')[0]
   if (plot === undefined) {
     // The ground is full: the oldest grave gives up its place.
@@ -79,53 +70,138 @@ function bury(w: World, p: Person) {
   w.graves.push({ tile: plot, name: p.name, born: p.born, died: w.time, style: hash(w.seed, p.id) % 4 })
 }
 
-function arrive(w: World, s: Slot) {
-  const r = rng(w, 'arrive', s.id)
-  const grown = present(w).filter((p) => ['adult', 'mature'].includes(stage(p, w)))
-  // With no adults left to raise a child, a grown stranger finds the empty house.
-  if (s.arrival === 'baby' && !grown.length) Object.assign(s, { arrival: 'stranger', arrivalAge: days(15), diesAt: plannedDeath(w, s.id, w.time - days(15)) })
-  if (s.arrival === 'baby') {
-    const p = newPerson(w, r, s, w.time, grown)
-    p.diesAt = plannedDeath(w, s.id, w.time)
-    announce(w, { text: `${p.name} is born!`, kind: 'good', importance: 3 })
-  } else {
-    const p = newPerson(w, r, s, w.time - s.arrivalAge, [])
-    p.diesAt = Math.max(w.time + days(1), s.diesAt)
-    giveSkills(p, w, r)
-    Object.assign(p, EDGE, { inside: false })
-    announce(w, { text: `${p.name} joins the family`, short: `${p.name} arrives`, kind: 'good', importance: 3 })
+function stranger(w: World, r: Rng, days_: number, sex?: 'f' | 'm'): Person {
+  const p = newPerson(w, r, w.time - days(days_), [], sex)
+  Object.assign(p, EDGE, { inside: false, highWater: 11 })
+  return p
+}
+
+const related = (a: Person, b: Person) => {
+  const ka = [a.id, ...a.kin]
+  return [b.id, ...b.kin].some((k) => ka.includes(k))
+}
+const single = (p: Person, w: World) =>
+  p.status === 'present' && p.spouse === null && !p.bond && age(p, w) > days(14.3) && age(p, w) < days(22) && w.time - (p.memories['lost:spouse'] ?? -1e9) > days(3)
+
+/** Someone who is ready may find a sweetheart here, or one may come down the road. */
+function matchmaking(w: World, r: Rng) {
+  const ready = w.people.filter((p) => single(p, w))
+  if (!ready.length) return
+  const a = r.pick(ready)
+  let b = ready.find((o) => o !== a && !related(a, o) && (o.sex !== a.sex || r.chance(0.1)))
+  if (!b) {
+    if (w.people.length >= MOST) return
+    b = stranger(w, r, r.range(14, 17), r.chance(0.92) ? (a.sex === 'f' ? 'm' : 'f') : a.sex)
+    b.household = a.household
+    announce(w, { text: `${b.name} comes to visit`, short: `${b.name} arrives`, kind: 'good', importance: 1 })
   }
+  a.bond = { who: b.id, warmth: 0 }
+  b.bond = { who: a.id, warmth: 0 }
+}
+
+/** Called at the end of a wedding. */
+export function marry(w: World, a: Person, b: Person) {
+  a.spouse = b.id
+  b.spouse = a.id
+  a.bond = b.bond = null
+  a.memories.wed = b.memories.wed = w.time
+  b.household = a.household = [a, b].find((p) => p.household === w.mainHouse)?.household ?? a.household
+}
+
+function birth(w: World, r: Rng): boolean {
+  const couples = w.people
+    .filter((p) => p.spouse !== null && p.id < p.spouse && p.status === 'present')
+    .map((p) => [p, alive(w, p.spouse)!])
+    .filter(([a, b]) => b && fertile(a, w) && fertile(b, w) && w.time - (a.memories.wed ?? -1e9) > days(1.5))
+    .map((c) => ({ c, n: w.people.filter((p) => p.kin.slice(0, 1).includes(c[0].id) || p.kin.includes(c[1].id)).length }))
+    .sort((x, y) => x.n - y.n)
+  if (!couples.length) return false
+  const [a, b] = couples[0].c
+  const p = newPerson(w, r, w.time, [a, b])
+  const h = houseById(w, p.household)
+  if (h) Object.assign(p, { x: h.x + 1, y: h.y + 2 })
+  announce(w, { text: a.sex === b.sex ? `${p.name} is adopted!` : `${p.name} is born!`, kind: 'good', importance: 3 })
+  return true
+}
+
+/** Keeps the wall showing the main house: oldest first, after a time of mourning. */
+function hang(w: World) {
+  const home = members(w, w.mainHouse)
+  for (const f of w.frames) if (f.person !== null && !home.some((p) => p.id === f.person)) f.person = null
+  for (const f of w.frames) {
+    if (f.person !== null || w.time < f.until) continue
+    const next = home.filter((p) => !w.frames.some((o) => o.person === p.id)).sort((a, b) => a.born - b.born)[0]
+    if (next) f.person = next.id
+  }
+}
+
+function founders(w: World) {
+  const r = rng(w, 'founders')
+  const h: House = { id: w.nextId++, x: 19, y: 10, w: 2, built: 1, begun: w.time, finished: w.time, condition: 0.9, ruined: false, emptySince: null, flooded: false, style: 0, path: [] }
+  w.houses.push(h)
+  w.mainHouse = h.id
+  finish(w, h)
+  h.condition = 0.85
+  h.emptySince = null
+  const make = (d: number, parents: Person[], sex?: 'f' | 'm') => newPerson(w, r, w.time - days(d), parents, sex)
+  const elder = make(25 + r(), [])
+  const a = make(20, [elder], 'm')
+  const b = make(16, [], 'f')
+  a.spouse = b.id
+  b.spouse = a.id
+  make(11, [a, elder])
+  make(6, [a, b])
+  make(1, [a, b])
+  for (const p of w.people) p.highWater = 11
+  announce(w, { text: 'A family settles here', kind: 'good', importance: 3 })
 }
 
 defineSystem({
   id: 'family',
   order: 40,
   init(w) {
-    if (w.modules.family) return
-    w.modules.family = { began: w.time }
-    const r = rng(w, 'founders')
-    for (let id = 0; id < FAMILY_SIZE; id++) {
-      const s: Slot = { id, person: null, vacantUntil: 0, arrival: 'baby', arrivalAge: 0, diesAt: 0 }
-      w.slots.push(s)
-      const born = w.time - (LIFE - days(4) - id * SPACING) + r.int(HOUR)
-      const p = newPerson(w, r, s, Math.min(born, w.time), w.people.slice(1, 3))
-      p.diesAt = plannedDeath(w, id, p.born)
-      giveSkills(p, w, r)
-    }
-    announce(w, { text: 'A family settles here', kind: 'good', importance: 3 })
+    if (!w.people.length && !w.houses.length) founders(w)
+    w.modules.family ??= { nextBirth: w.time + days(1.5), nextMatch: w.time + days(0.5), nextStranger: 0 }
+    while (w.frames.length < FRAMES) w.frames.push({ person: null, until: 0 })
+    hang(w)
   },
   tick(w) {
+    const d = w.modules.family
     for (const p of [...w.people]) {
       if (p.status !== 'present') continue
+      p.highWater = Math.max(p.highWater, w.modules.water?.level ?? 8)
       if (w.time >= p.diesAt) die(w, p)
       else if (p.health <= 0) die(w, p, `${p.name} died of ${p.hunger > 3 ? 'hunger' : 'cold'}`)
     }
-    for (const s of w.slots) if (s.person === null && w.time >= s.vacantUntil) arrive(w, s)
+
+    const h = hour(w)
+    if (w.time % 20 === 0 && h > 8.5 && h < 18) {
+      const r = rng(w, 'family')
+      const n = w.people.length
+      if (w.time >= d.nextBirth && n < MOST && birth(w, r)) d.nextBirth = w.time + days(birthGap(n) * r.range(0.8, 1.2))
+      if (w.time >= d.nextMatch) { matchmaking(w, r); d.nextMatch = w.time + days(r.range(0.4, 1.1)) }
+      // A valley that is nearly empty draws new settlers.
+      if (n < 5 && w.time >= d.nextStranger) {
+        const p = stranger(w, r, r.range(14, 19))
+        announce(w, { text: n ? `${p.name} joins the family` : `${p.name} finds the valley`, short: `${p.name} arrives`, kind: 'good', importance: 3 })
+        d.nextStranger = w.time + days(r.range(0.5, 1.2))
+      }
+      // Two people who are sure of each other marry that same afternoon.
+      if (h > 15 && h < 16.5 && !w.events.active.some((e) => e.id === 'wedding')) {
+        const a = present(w).find((p) => p.bond && p.bond.warmth >= 1)
+        if (a) startEvent(w, 'wedding', { a: a.id, b: a.bond!.who })
+      }
+    }
 
     // Old graves become trees, and in time the ground is free again.
     if (w.time % HOUR === 0) {
-      for (const g of w.graves) if (w.time - g.died > days(60) && kind(w, g.tile) === 'G') setTile(w, g.tile, 't')
-      for (const g of w.graves) if (w.time - g.died > days(66) && kind(w, g.tile) === 't') setTile(w, g.tile, 'T')
+      for (const g of w.graves) {
+        if (w.time - g.died > days(66) && kind(w, g.tile) === 't') setTile(w, g.tile, 'T')
+        else if (w.time - g.died > days(60) && kind(w, g.tile) === 'G') setTile(w, g.tile, 't')
+      }
     }
   },
 })
+
+// Last of all, once everyone has been born, moved or lost.
+defineSystem({ id: 'wall', order: 60, tick: hang })

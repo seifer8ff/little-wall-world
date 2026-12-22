@@ -1,7 +1,8 @@
 import { findPath } from './path'
 import { behaviors, defineStep } from './registry'
 import type { Cell, Person, Step, World } from './types'
-import { HOME, addGoods, at, cellOf, stage } from './world'
+import { door, shelter } from './houses'
+import { HEARTH, HOME, addGoods, at, cellOf, stage } from './world'
 
 // The shared building blocks of every plan. Most new behaviors need no others.
 export const goTo = (c: Cell, opts: { near?: boolean; claim?: boolean } = {}): Step =>
@@ -11,7 +12,12 @@ export const goToTile = (i: number, near = false): Step => goTo(cellOf(i), { nea
 export const work = (mins: number, anim = 'swing', claim?: number): Step => ({ do: 'work', mins: Math.max(1, Math.round(mins)), anim, claim })
 /** Trigger one of the behavior's own named acts. */
 export const act = (name: string, arg?: any): Step => ({ do: 'act', name, arg, claim: typeof arg === 'number' ? arg : undefined })
-export const enterHome = (): Step[] => [goTo(HOME), { do: 'enter' }]
+/** Home, or the nearest dry roof. With no roof at all, a place by the fire. */
+export function enterHome(me: Person, w: World): Step[] {
+  const h = shelter(w, me)
+  return h ? [goTo(door(h)), { do: 'enter' }] : [goTo({ x: HEARTH.x + (me.id % 3), y: HEARTH.y + 1 }), { do: 'store' }]
+}
+/** Everyone shares one shed. */
 export const store = (): Step[] => [goTo(HOME), { do: 'store' }]
 
 const PACE = { baby: 0, child: 20, teen: 20, adult: 18, mature: 16, elder: 11 }
@@ -22,6 +28,11 @@ defineStep({
     if (!s.path) {
       s.path = findPath(w, me, { x: s.x, y: s.y }, s.near)
       if (!s.path) return 'failed'
+    }
+    if (stage(me, w) === 'baby') {
+      // Babies are carried, which the view doesn't need to show.
+      Object.assign(me, { x: s.x, y: s.y, walked: [] })
+      return 'done'
     }
     if (me.inside && s.path.length) { me.inside = false; me.walked = [{ x: me.x, y: me.y }] }
     const go = s.path.splice(0, PACE[stage(me, w)] || 10)

@@ -31,7 +31,7 @@ function enter(w: World, e: ActiveEvent, p: PhaseDef) {
 export const cues = (w: World): string[] =>
   w.events.active.flatMap((e) => events.get(e.id)?.phases.find((p) => p.id === e.phase)?.cue ?? [])
 
-const struggling = (w: World) => present(w).length < w.slots.length - 1 || present(w).some((p) => p.health < 0.5)
+const struggling = (w: World) => present(w).length < 6 || present(w).some((p) => p.health < 0.5)
 
 defineSystem({
   id: 'director',

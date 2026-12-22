@@ -42,7 +42,7 @@ export class Bar {
     else if (!this.queue.length && this.current && now - this.since > HOLD) {
       // Small news gives way to the last big news after a little while.
       const best = pick(w.news.filter((n) => n.t > w.time - hours(12)))
-      const settled = this.current.importance === 1 ? w.time - this.current.t > 15 : true
+      const settled = w.time - this.current.t > (this.current.importance === 1 ? 15 : 60)
       if (best && best !== this.current && settled && best.importance > this.current.importance) this.show(best, now)
     }
     this.draw(this.current?.text ?? '', this.current?.kind ?? 'good', now)
