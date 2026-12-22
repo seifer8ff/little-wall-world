@@ -6,7 +6,7 @@
 //   f    field            g  grave plot         =  fence
 //   o    wood pile        d  dock
 export const KINDS = [
-  'MMMMMMMMMMMMMMMMMMMMMMMMMM....MMMMM',
+  'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMVVVVMMMMM',
   'mmmmmmmm..mmmmmmmmmmmmmmmmVVVV.....',
   'mmmmmmmm..mmmmmmmmmmmmmmmmVVVV.mmmm',

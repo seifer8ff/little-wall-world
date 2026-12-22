@@ -27,7 +27,11 @@ export function look(w: World, i: number): string {
     const [dx, dy] = x >= 30 ? [(x - 31) % 2, (y - 3) % 2] : [x % 2, y % 2]
     return `T${(snow ? 5 : 7) + dx},${(snow ? 18 : 20) + dy}`
   }
-  if (k === 'V') return `Q7,22,${x - 26},${y - 1}`
+  if (k === 'V') {
+    // The range carries on behind the volcano's peak.
+    const behind = y === 1 ? `T${(snow ? 5 : 7) + (x % 2)},${(snow ? 24 : 26) + 1} ` : ''
+    return `${behind}Q7,22,${x - 26},${y - 1}`
+  }
   if (k === 'H') return `Q1,3,${x - 19},${y - 10}`
 
   if (isWater(w, i)) {

@@ -33,7 +33,7 @@ A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). One
 - Pixel capitals 49 px tall, about 6.6 mm on the Fire. One size only, so it always reads from across the room.
 - A message must fit on one line, about 26 characters. Longer ones use a shorter backup wording.
 - Color shows the kind of news: yellow for good, lavender for a death, white for water and ice, orange for fire, pale gold for the strange.
-- A new message blinks a few times, then stays until something else happens. It dims at night.
+- Nothing flashes. The old message fades out and the new one fades in, then it stays until something else happens. It dims at night.
 - When several things happen together, each shows for at least 20 seconds, most important first. The most important one then stays.
 - After a catch-up, it shows only the most important thing that was missed.
 - Tapping it opens the recent history.

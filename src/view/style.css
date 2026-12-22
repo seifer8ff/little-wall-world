@@ -18,7 +18,7 @@ button:focus-visible { outline: 3px solid rgb(227 210 69); }
 #map { position: absolute; left: 160px; top: 0; width: 1120px; height: 704px; }
 #map canvas { width: 1120px; height: 704px; }
 #bar { position: absolute; left: 158px; top: 704px; width: 1122px; height: 96px; border: solid rgb(71 65 107); border-width: 2px 0 0 2px; }
-#bar canvas { width: 1120px; height: 91px; }
+#bar canvas { width: 1120px; height: 91px; transition: opacity 1.5s; }
 #stage::before { content: ''; position: absolute; left: 158px; top: 0; width: 2px; height: 800px; background: rgb(71 65 107); }
 
 #card, #panel, #tag { position: absolute; background: rgb(28 22 24); border: 2px solid rgb(138 143 196); }
