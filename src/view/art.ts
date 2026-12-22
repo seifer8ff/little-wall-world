@@ -4,10 +4,10 @@ import tileset from '../../art/tileset.png'
 
 export type Pic = HTMLCanvasElement
 
-/** The pack's twelve colors, one letter each. */
+/** The pack's colors, one letter each, and three grays of our own (a, h, g) for smoke and ash. */
 export const COLOR: Record<string, [number, number, number]> = {
   '.': [4, 3, 3], W: [249, 245, 239], R: [161, 61, 59], b: [71, 65, 107], B: [138, 143, 196], r: [78, 40, 46],
-  O: [216, 128, 56], G: [108, 140, 80], k: [28, 22, 24], Y: [227, 210, 69], S: [240, 212, 114],
+  O: [216, 128, 56], G: [108, 140, 80], k: [28, 22, 24], a: [50, 46, 52], h: [84, 79, 86], g: [132, 126, 131], Y: [227, 210, 69], S: [240, 212, 114],
 }
 export const css = (c: string) => `rgb(${COLOR[c].join(',')})`
 const letter = new Map(Object.entries(COLOR).map(([k, v]) => [v.join(), k]))
@@ -23,6 +23,10 @@ export const DRAWN: Record<string, string> = {
   moon: '................ ................ ......SSSS...... ....SSSS........ ...SSSS......... ...SSS.......... ..SSSS.......... ..SSSS.......... ..SSSS.......... ..SSSSS......... ...SSSSS....S... ...SSSSSSSSSS... ....SSSSSSSS.... ......SSSS...... ................ ................',
   fish: '................ ................ ................ ................ .....BBBBB...... B...BBBBBBBB.... BB.BBBbBBBBBB... .BBBBbBBBBB.BB.. .BBBBbBBBBBBBB.. BB.BBBbBBBBBB... B...BBBBBBBB.... .....BBBBB...... ................ ................ ................ ................',
   book: '................ ................ ................ ..WWWWW.WWWWWW.. ..WbbbWWWbbbbW.. ..WWWWWWWWWWWW.. ..WbbbbWWbbbWW.. ..WWWWWWWWWWWW.. ..WbbbWWWbbbbW.. ..WWWWWWWWWWWW.. ..WWWWWWWWWWWW.. ..RRRRRRRRRRRR.. ................ ................ ................ ................',
+  ash0: 'hhaaahhhhaaaaahh haaahhhhhhhaahhh aaahhghhhhhhhhha aahhhhhhhhhhhaaa ahhhhhhhghhhaaaa hhhhhhhhhhhaaahh hhhhhhhhhhaaahhh hhghhhhhaaaahhhh hhhhhhaaaahhhhgh hhhhaaaahhhhhhhh hhaaaahhhhhhhhhh aaaahhhhhghhhhha aahhhhhhhhhhhaaa ahhhghhhhhhhaaaa hhhhhhhhhhaaaahh hhhhhhhhaaaahhhh',
+  ash1: 'aahhhhhhhhaaaaaa ahhhhghhhhhaaaah hhhhhhhhhhhhhhhh hhhhhhhhhhhhhghh aahhhhhhhhhhhhhh aaaahhhhhhhhhhaa haaaaahhhhhhaaaa hhhaaaaahhaaaahh hghhhaaaaaaahhhh hhhhhhaaaahhhhhh hhhhhhhhhhhhhhhh hhhhhhhhhhghhhhh ahhhghhhhhhhhhaa aahhhhhhhhhhaaaa aaahhhhhhhhaaaaa aaahhhhhhhaaaaaa',
+  ash2: '......hh.h...... ...h.hhhhhhh.h.. ..hhhhhhghhhhh.. .hhhghhhhhhhhhh. ..hhhhaaahhhhhh. .hhhaaahhhhhghhh hhhhhhhhhhhhhhh. .hhhhhhhaaahhhhh hhghhhhaaahhhhh. .hhhhhhhhhhhhhhh ..hhhaahhhhhhhh. .hhhaahhhhghhhh. ..hhhhhhhhhhhh.. ...hhghhhhhh.h.. ....h.hhh.h..... ................',
+  bedroll: '................ ................ ................ ................ ................ ................ ................ ................ .HHH............ HHSSCCCCCCCCC... HSSSCCDCCDCCDC.. HSSSCCCDCCDCCC.. HHSSCCCCCCCCC... .rrrrrrrrrrrr... ................ ................',
   hammer: '................ ................ ....BBBBBBBB.... ...BBBBBBBBBB... ...BBBBBBBBBB... ....bbbObbbb.... .......OO....... .......OO....... .......OO....... .......OO....... .......OO....... .......OO....... .......OO....... .......rr....... ................ ................',
   heart: '................ ................ ................ ...RRR..RRR..... ..RRRRRRRRRRR... ..ROORRRRRRRR... ..RORRRRRRRRR... ..RRRRRRRRRRR... ...RRRRRRRRR.... ....RRRRRRR..... .....RRRRR...... ......RRR....... .......R........ ................ ................ ................',
   basket: '................ ................ ................ .....OOOOOO..... ....OO....OO.... ....O......O.... ...RRbRRbRRbR... ..OOOOOOOOOOOO.. ..OrOOrOOrOOrO.. ..OOOOOOOOOOOO.. ...OrOOrOOrOO... ...OOOOOOOOOO... ....rrrrrrrr.... ................ ................ ................',
@@ -91,14 +95,15 @@ export const recolor = (grid: Grid, map: Record<string, string>): Grid => grid.m
 const cache = new Map<string, Pic>()
 /**
  * A picture by short name: 'T7,30' is the tileset at column 7, row 30, and
- * 'A0,2@OY' is the animated sheet with orange painted yellow. '=fish' is one of ours.
+ * 'A0,2@OY' is the animated sheet with orange painted yellow. Pairs and maps can be chained. '=fish' is one of ours.
  */
 export function pic(name: string): Pic {
   let p = cache.get(name)
   if (!p) {
-    const [base, map] = name.split('@')
-    const grid = base[0] === '=' ? readDrawn(base.slice(1)) : readTile(base[0], ...(base.slice(1).split(',').map(Number) as [number, number]))
-    p = paint(map ? recolor(grid, { [map[0]]: map[1] }) : grid)
+    const [base, ...maps] = name.split('@')
+    let grid = base[0] === '=' ? readDrawn(base.slice(1)) : readTile(base[0], ...(base.slice(1).split(',').map(Number) as [number, number]))
+    for (const m of maps) grid = recolor(grid, Object.fromEntries((m.match(/../g) ?? []).map((k) => [k[0], k[1]])))
+    p = paint(grid)
     cache.set(name, p)
   }
   return p

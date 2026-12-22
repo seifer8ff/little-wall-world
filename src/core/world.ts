@@ -3,7 +3,7 @@ import { fits } from './font'
 import { noise } from './rng'
 import type { Announcement } from './registry'
 import { DAY, HOUR, SEASON, SEASONS, YEAR, days, type Season } from './time'
-import type { Cell, Person, Stage, World } from './types'
+import type { Cell, News, Person, Stage, World } from './types'
 
 export const W = 35
 export const H = 22
@@ -112,6 +112,9 @@ export const bounty = (p: Person, id: string) => 1 + 0.12 * levelOf(skill(p, id)
 export function announce(w: World, a: Announcement) {
   const long = a.text.toUpperCase()
   const text = fits(long) || !a.short ? long : a.short.toUpperCase()
-  w.news.push({ t: w.time, text, kind: a.kind, importance: a.importance })
+  const n: News = { t: w.time, text, kind: a.kind, importance: a.importance }
+  if (a.who?.length) n.who = a.who
+  if (a.at) n.at = { x: a.at.x, y: a.at.y }
+  w.news.push(n)
   if (w.news.length > 200) w.news.splice(0, w.news.length - 200)
 }

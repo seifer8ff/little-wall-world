@@ -34,7 +34,7 @@ defineSystem({
     }
     const d = w.modules.fields
     if (s === 'autumn' && d.reaped > 8 && d.told !== yearOf(w) && !Object.values(w.crops).some((g) => g >= 1)) {
-      announce(w, { text: 'The harvest is in', kind: 'good', importance: 2 })
+      announce(w, { text: 'The harvest is in', kind: 'good', importance: 2, at: { x: 21, y: 18 } })
       d.reaped = 0
       d.told = yearOf(w)
     }

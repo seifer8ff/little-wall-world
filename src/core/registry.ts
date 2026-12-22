@@ -25,7 +25,11 @@ export interface BehaviorDef {
   acts?: Record<string, (me: Person, w: World, arg: any) => void>
 }
 
-export interface Announcement { text: string; short?: string; kind: NewsKind; importance: 1 | 2 | 3 }
+/**
+ * `who` lists people by id: their portraits open beside the news. `at` is a place:
+ * the view moves closer to it, if the news matters enough (importance 2 or 3).
+ */
+export interface Announcement { text: string; short?: string; kind: NewsKind; importance: 1 | 2 | 3; who?: number[]; at?: Cell }
 
 export interface PhaseDef {
   id: string

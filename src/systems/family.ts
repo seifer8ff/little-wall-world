@@ -1,10 +1,10 @@
 import { NAMES } from '../content/names'
-import { finish, houseById, members } from '../core/houses'
+import { finish, houseById, middle, members } from '../core/houses'
 import { defineSystem, traits } from '../core/registry'
 import { hash, rng, type Rng } from '../core/rng'
 import { DAY, HOUR, days, hours } from '../core/time'
 import type { House, Look, Person, World } from '../core/types'
-import { EDGE, HOME, LIFE, age, alive, announce, hour, kind, learn, present, setTile, stage, stageAt, tilesOf } from '../core/world'
+import { EDGE, HOME, LIFE, age, alive, announce, at, cellOf, hour, kind, learn, present, setTile, stage, stageAt, tilesOf } from '../core/world'
 import { startEvent } from './director'
 
 /** How many portraits hang on the wall. */
@@ -51,7 +51,6 @@ export function newPerson(w: World, r: Rng, born: number, parents: Person[], sex
 
 /** Every way of dying goes through here, so events can use it too. */
 export function die(w: World, p: Person, text?: string, short?: string) {
-  announce(w, { text: text ?? (stage(p, w) === 'elder' ? `Old ${p.name} has died` : `${p.name} has died`), short: short ?? `${p.name} is gone`, kind: 'death', importance: 3 })
   w.people = w.people.filter((o) => o !== p)
   for (const f of w.frames) if (f.person === p.id) { f.person = null; f.until = w.time + hours(20) }
   for (const o of w.people) {
@@ -63,10 +62,10 @@ export function die(w: World, p: Person, text?: string, short?: string) {
   if (plot === undefined) {
     // The ground is full: the oldest grave gives up its place.
     const oldest = w.graves.shift()
-    if (!oldest) return
-    plot = oldest.tile
+    plot = oldest?.tile ?? at(31, 16)
   }
   setTile(w, plot, 'G')
+  announce(w, { text: text ?? (stage(p, w) === 'elder' ? `Old ${p.name} has died` : `${p.name} has died`), short: short ?? `${p.name} is gone`, kind: 'death', importance: 3, who: [p.id], at: cellOf(plot) })
   w.graves.push({ tile: plot, name: p.name, born: p.born, died: w.time, style: hash(w.seed, p.id) % 4 })
 }
 
@@ -93,7 +92,7 @@ function matchmaking(w: World, r: Rng) {
     if (w.people.length >= MOST) return
     b = stranger(w, r, r.range(14, 17), r.chance(0.92) ? (a.sex === 'f' ? 'm' : 'f') : a.sex)
     b.household = a.household
-    announce(w, { text: `${b.name} comes to visit`, short: `${b.name} arrives`, kind: 'good', importance: 1 })
+    announce(w, { text: `${b.name} comes to visit`, short: `${b.name} arrives`, kind: 'good', importance: 1, who: [b.id] })
   }
   a.bond = { who: b.id, warmth: 0 }
   b.bond = { who: a.id, warmth: 0 }
@@ -120,7 +119,7 @@ function birth(w: World, r: Rng): boolean {
   const p = newPerson(w, r, w.time, [a, b])
   const h = houseById(w, p.household)
   if (h) Object.assign(p, { x: h.x + 1, y: h.y + 2 })
-  announce(w, { text: a.sex === b.sex ? `${p.name} is adopted!` : `${p.name} is born!`, kind: 'good', importance: 3 })
+  announce(w, { text: a.sex === b.sex ? `${p.name} is adopted!` : `${p.name} is born!`, kind: 'good', importance: 3, who: [p.id, a.id, b.id], at: h ? middle(h) : HOME })
   return true
 }
 
@@ -183,7 +182,7 @@ defineSystem({
       // A valley that is nearly empty draws new settlers.
       if (n < 5 && w.time >= d.nextStranger) {
         const p = stranger(w, r, r.range(14, 19))
-        announce(w, { text: n ? `${p.name} joins the family` : `${p.name} finds the valley`, short: `${p.name} arrives`, kind: 'good', importance: 3 })
+        announce(w, { text: n ? `${p.name} joins the family` : `${p.name} finds the valley`, short: `${p.name} arrives`, kind: 'good', importance: 3, who: [p.id], at: EDGE })
         d.nextStranger = w.time + days(r.range(0.5, 1.2))
       }
       // Two people who are sure of each other marry that same afternoon.

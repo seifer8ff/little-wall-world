@@ -2,7 +2,7 @@ import { GOODS } from '../content/goods'
 import { defineEvent } from '../core/registry'
 import { hours } from '../core/time'
 import type { World } from '../core/types'
-import { present, stock } from '../core/world'
+import { HEARTH, present, stock } from '../core/world'
 
 /** Everyone brings something to the table. */
 function share(w: World) {
@@ -20,7 +20,7 @@ const feast = (id: string, text: string, cue: string) =>
     when: () => false,
     weight: () => 0,
     cooldown: 0,
-    phases: [{ id: 'feast', lasts: hours(3), cue, situation: ['gathering', 1], announce: { text, kind: 'good', importance: 2 }, remember: `feast:${id}`, enter: share }],
+    phases: [{ id: 'feast', lasts: hours(3), cue, situation: ['gathering', 1], announce: { text, kind: 'good', importance: 2, at: id === 'lantern-night' ? { x: 26, y: 14 } : HEARTH }, remember: `feast:${id}`, enter: share }],
   })
 
 feast('planting-feast', 'The planting feast', 'feast')

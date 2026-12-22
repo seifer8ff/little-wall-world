@@ -56,8 +56,8 @@ defineEvent({
 })
 ```
 
-- `modify` multiplies a value and `add` adds to it. Both end with the phase. Values so far: `cropGrowth`, `fishing`, `woodUse`, `light`, `ice`, `waterLevel` (8 is normal, and each step is half a tile of height).
-- Situations that people already answer: `gathering` (everyone comes to the fire), `danger` (everyone goes indoors) and `hardship` (feasts are cancelled).
+- `modify` multiplies a value and `add` adds to it. Both end with the phase. Values so far: `cropGrowth`, `fishing`, `woodUse`, `light`, `wear` (of houses), `ice`, `waterLevel` (8 is normal, and each step is half a tile of height).
+- Situations that people already answer: `gathering` (everyone comes to the fire), `danger` (everyone leaves the houses and waits at the situation's `x`, `y`, so set those in `enter`) and `hardship` (feasts are cancelled).
 - `enter`, `tick` and `exit` run your own code. `next` chooses a different following phase.
 - To kill someone, use `die(w, person, 'MESSAGE')` from `systems/family`, which handles the grave, the grief and the replacement. To take someone away, set `status` to `'away'`.
 - Try it from the hidden menu, where it appears by itself, or run `npm run sim -- --event blight --years 3 --log`.
@@ -80,7 +80,7 @@ Add to `w.modules[id]` and nothing else is needed. If you change `core/types.ts`
 
 ## Messages
 
-`announce(w, { text, short, kind, importance })`. Messages must fit about 26 characters, and `short` is used when `text` is too wide. Importance 1 gives way to bigger news after 15 minutes and 2 after an hour. 3 stays: births, weddings, deaths and disasters.
+`announce(w, { text, short, kind, importance, who, at })`. `who` is a list of person ids whose portraits open, and `at` is a tile to move closer to (only for importance 2 and 3). Messages must fit about 26 characters, and `short` is used when `text` is too wide. Importance 1 gives way to bigger news after 15 minutes and 2 after an hour. 3 stays: births, weddings, deaths and disasters.
 
 ## The land
 

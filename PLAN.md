@@ -40,14 +40,17 @@ One on the second evening of each season: the planting feast, the midsummer fire
 |---|---|---|
 | How often | About every two months | About every four months |
 | Warning | None: spring's melt never drains | A day and a half of smoke |
-| At its worst | A year of high water, with fishing from boats | Eleven hours of lava and falling ash |
+| At its worst | A year of high water, with fishing from boats | Eleven hours of lava, which **always reaches the main house** |
 | Aftermath | A year of rich soil | A year of ash, a year of thin harvests, then a rich one |
+| The family | Shelters in any dry house | Flees, then sleeps around the fire until a new house is built, usually for a night or two |
 | Leaves behind | Ruined houses | Cooled lava that lasts about 90 days |
 
 ### Screen
 - 1280x800. Portraits on the left (160 px), map on the right (35x22 tiles, 16 px tiles at 2x), message bar below the map (1120x96).
 - Portraits are 16x16 pixel art at 7x (112 px), with an activity icon and 15 dots, each worth two days of life.
 - Tapping can show information. It never changes the world.
+- **When someone is in the news,** their portrait opens large beside the message for 15 seconds. The dead are shown one last time.
+- **When news has a place,** the map slowly moves in to twice its size for 45 seconds, then back out. Tapping the map returns early. Everyday news never moves the view.
 
 ### Message bar
 - Shows the latest event in one line, such as "JONES ABDUCTED BY ALIEN!"

@@ -6,7 +6,7 @@ import { createWorld, fromText, tick, toText } from '../src/core/index'
 import { behaviors, events, systems } from '../src/core/registry'
 import { days, YEAR } from '../src/core/time'
 import type { World } from '../src/core/types'
-import { door, finish, houseAt, mainHouse, members, ruin, standing } from '../src/core/houses'
+import { door, finish, homeless, houseAt, houseById, mainHouse, members, ruin, standing } from '../src/core/houses'
 import { H, W, addGoods, announce, at, kind, modified, present, stage, waterLevel } from '../src/core/world'
 import { startEvent } from '../src/systems/director'
 import { die, marry } from '../src/systems/family'
@@ -144,6 +144,31 @@ describe('disasters', () => {
     expect(waterLevel(w)).toBeLessThan(12)
     expect(present(w).length).toBeGreaterThan(4)
   }, 60_000)
+  it('lava always takes the main house, and the family sleeps outside until they rebuild', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+      // Several valleys, at different ages.
+      const w = run(fresh(seed), days(10 + seed * 4))
+      w.events.active = []
+      w.modifiers = []
+      w.situations = []
+      while (homeless(w)) run(w, 60)
+      // They may move while the mountain smokes, so follow the main house until it erupts.
+      let lost = -1
+      startEvent(w, 'volcano')
+      let outside = 0
+      let rebuilt = -1
+      run(w, days(9), (v) => {
+        if (lost < 0 && v.events.active.some((e) => e.phase === 'erupt')) lost = v.mainHouse
+        if (!homeless(v)) { if (outside && rebuilt < 0) rebuilt = v.time; return }
+        for (const p of members(v, v.mainHouse)) if (p.behavior === 'sleep' && !p.inside) outside++
+      })
+      expect(lost, `seed ${seed}`).toBeGreaterThan(0)
+      expect(standing(houseById(w, lost)), `seed ${seed}`).toBe(false)
+      expect(w.news.some((n) => n.text === 'LAVA TAKES THE HOUSE!'), `seed ${seed}`).toBe(true)
+      expect(outside, `seed ${seed}`).toBeGreaterThan(300)
+      expect(rebuilt, `seed ${seed}`).toBeGreaterThan(0)
+    }
+  }, 120_000)
   it('lava changes the land, then cools', () => {
     const w = run(fresh(5), days(4))
     startEvent(w, 'volcano')
@@ -203,6 +228,13 @@ describe('messages', () => {
       expect(name.length).toBeLessThanOrEqual(8)
       for (const t of [`Old ${name} has died`, `${name} is born!`, `${name} died of hunger`, `${name} arrives`, `${name} is gone`, `${name} has drowned`, `${name} is lost to lava`, `${name} comes home`, `${name} moves out`]) expect(fits(t.toUpperCase()), t).toBe(true)
     }
+  })
+  it('about people and places say who and where', () => {
+    const w = run(fresh(3), 4 * YEAR)
+    const about = (re: RegExp) => w.news.filter((n) => re.test(n.text))
+    for (const n of about(/ WED!|WEDDING/)) { expect(n.who).toHaveLength(2); expect(n.at).toBeDefined() }
+    for (const n of about(/IS BORN|HAS DIED/)) { expect(n.who!.length).toBeGreaterThan(0); expect(n.at).toBeDefined() }
+    expect(about(/ WED!|WEDDING/).length).toBeGreaterThan(0)
   })
   it('use the short wording when the long one is too wide', () => {
     const w = fresh()

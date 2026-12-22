@@ -1,10 +1,10 @@
-import { clearSite, door, houseById, mainHouse, members, ruin, settle, site, soundness, standing, tilesOfHouse, underWater } from '../core/houses'
+import { clearSite, door, homeless, houseById, middle, mainHouse, members, ruin, settle, site, soundness, standing, tilesOfHouse, underWater } from '../core/houses'
 import { walkable } from '../core/path'
 import { defineSystem } from '../core/registry'
 import { rng } from '../core/rng'
 import { days, hours } from '../core/time'
 import type { House, Person, World } from '../core/types'
-import { H, HEARTH, W, age, alive, announce, at, dist, height, inMap, kind, present, season, stage, waterLevel } from '../core/world'
+import { H, HEARTH, W, age, alive, announce, at, dist, height, inMap, kind, modified, present, season, situation, stage, waterLevel } from '../core/world'
 
 /** One more than the wall can show, so there is usually a face for every frame. */
 const CROWDED = 7
@@ -19,14 +19,16 @@ const SOAKED = 1 / (24 * 3)
  * Picks a place to build. People like to be near the fire and the water, but
  * above the highest flood that anyone alive remembers. Nobody remembers for long.
  */
-function chooseSite(w: World, width: 2 | 4): { x: number; y: number } | null {
-  const known = Math.max(9, ...w.people.map((p) => p.highWater))
+function chooseSite(w: World, width: 2 | 4, water?: number): { x: number; y: number } | null {
+  const known = water ?? Math.max(9, ...w.people.map((p) => p.highWater))
   const r = rng(w, 'site')
   let best: { x: number; y: number } | null = null
   let top = -Infinity
   for (let y = 5; y < H - 3; y++) {
     for (let x = 1; x < W - width; x++) {
       const spot = { x, y, w: width } as House
+      // Nobody sleeps well at the foot of the volcano.
+      if (x + width > 24 && y < 8) continue
       const tiles = tilesOfHouse(spot)
       if (tiles.some((i) => !'.Tts'.includes(kind(w, i)) || height[i] < known + 0.5)) continue
       const d = door(spot)
@@ -43,12 +45,13 @@ function chooseSite(w: World, width: 2 | 4): { x: number; y: number } | null {
 }
 
 function begin(w: World, width: 2 | 4): boolean {
-  const spot = chooseSite(w, width)
+  // When memory rules out every place, people settle for ordinary caution.
+  const spot = chooseSite(w, width) ?? chooseSite(w, width, 11)
   if (!spot) return false
   const h: House = { id: w.nextId++, ...spot, w: width, built: 0, begun: w.time, finished: 0, condition: 1, ruined: false, emptySince: null, flooded: false, style: 1 + (w.nextId % 2), path: [] }
   w.houses.push(h)
   clearSite(w, h)
-  announce(w, { text: width === 4 ? 'A great house is begun' : 'A new house is begun', kind: 'good', importance: 1 })
+  announce(w, { text: width === 4 ? 'A great house is begun' : 'A new house is begun', kind: 'good', importance: homeless(w) ? 2 : 1, at: middle(h) })
   return true
 }
 
@@ -94,29 +97,37 @@ defineSystem({
       else h.emptySince ??= w.time
       if (wet && !h.flooded) {
         const p = people.find((o) => stage(o, w) !== 'baby')
-        announce(w, { text: h.id === w.mainHouse ? 'The main house is flooded!' : p ? `${p.name}'s house is flooded` : 'An empty house floods', short: 'A house is flooded', kind: 'water', importance: people.length ? 3 : 1 })
+        announce(w, { text: h.id === w.mainHouse ? 'The main house is flooded!' : p ? `${p.name}'s house is flooded` : 'An empty house floods', short: 'A house is flooded', kind: 'water', importance: people.length ? 3 : 1, who: p && h.id !== w.mainHouse ? [p.id] : undefined, at: middle(h) })
         for (const o of people) o.plan = []
       }
       h.flooded = wet
-      h.condition = Math.min(h.condition, soundness(h, w)) - (wet ? SOAKED : people.length ? WEAR : EMPTY)
+      const wear = modified(w, 'wear')
+      if (wear > 0) h.condition = Math.min(h.condition, soundness(h, w)) - wear * (wet ? SOAKED : people.length ? WEAR : EMPTY)
       if (h.condition <= 0) {
         ruin(w, h)
-        announce(w, { text: people.length ? 'A house has collapsed!' : 'An old house falls down', kind: people.length ? 'fire' : 'death', importance: people.length ? 3 : 1 })
+        announce(w, { text: people.length ? 'A house has collapsed!' : 'An old house falls down', kind: people.length ? 'fire' : 'death', importance: people.length ? 3 : 1, at: middle(h) })
       }
     }
 
-    // If the main house is lost or empty, the fullest household takes its place on the wall.
-    if (!standing(mainHouse(w)) || !members(w, w.mainHouse).length) {
+    // If nobody is left in the main family, the fullest household takes its place on the wall.
+    // A family that only lost its house keeps its place, and sleeps outside until it has another.
+    if (!members(w, w.mainHouse).length) {
       const next = w.houses.filter((h) => standing(h)).sort((a, b) => members(w, b.id).length - members(w, a.id).length || a.id - b.id)[0]
-      if (next && next.id !== w.mainHouse) {
-        const lost = members(w, w.mainHouse)
-        w.mainHouse = next.id
-        settle(w, lost, next)
-      }
+      if (next) w.mainHouse = next.id
     }
     // Nobody is left without a household.
     for (const p of w.people) if (!houseById(w, p.household)) p.household = w.mainHouse
 
+    if (!homeless(w)) d.lost = null
+    else {
+      if (d.lost == null) {
+        d.lost = w.time
+        announce(w, { text: 'No roof tonight', kind: 'fire', importance: 2, at: HEARTH })
+      }
+      // Once the ground has cooled, everyone turns to building.
+      if (w.time - d.lost > hours(26) && !site(w) && !situation(w, 'danger') && waterLevel(w) < 14) begin(w, 2)
+      return
+    }
     if (w.time < d.nextPlan || !present(w).length) return
     d.nextPlan = w.time + hours(5)
     const main = mainHouse(w)
@@ -129,7 +140,7 @@ defineSystem({
         const people = members(w, back.id)
         settle(w, people, main)
         const p = people.find((o) => stage(o, w) !== 'baby') ?? people[0]
-        announce(w, { text: `${p.name} comes home`, kind: 'good', importance: 2 })
+        announce(w, { text: `${p.name} comes home`, kind: 'good', importance: 2, who: [p.id], at: middle(main) })
         return
       }
     }
@@ -140,7 +151,7 @@ defineSystem({
       if (free) {
         settle(w, going, free)
         const names = going.slice(0, 2).filter((p) => stage(p, w) !== 'baby').map((p) => p.name)
-        announce(w, { text: `${names.join(' and ')} move out`.replace(/^(\w+) move/, '$1 moves'), short: `${names[0]} moves out`, kind: 'good', importance: 2 })
+        announce(w, { text: `${names.join(' and ')} move out`.replace(/^(\w+) move/, '$1 moves'), short: `${names[0]} moves out`, kind: 'good', importance: 2, who: going.slice(0, 2).map((p) => p.id), at: middle(free) })
         return
       }
     }
@@ -148,8 +159,7 @@ defineSystem({
     if (site(w) || season(w) === 'winter' || waterLevel(w) > 12.5) return
     const count = w.houses.filter((h) => standing(h)).length
     const r = rng(w, 'plans')
-    if (!count) begin(w, 2)
-    else if (going.length && count < 4) begin(w, 2)
+    if (going.length && count < 4) begin(w, 2)
     else if (standing(main) && count < 4 && ((main.w === 2 && w.time - main.finished > days(9) && r.chance(0.12)) || soundness(main, w) < 0.45)) begin(w, 4)
   },
 })

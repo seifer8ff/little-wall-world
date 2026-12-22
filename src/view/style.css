@@ -16,13 +16,22 @@ button:focus-visible { outline: 3px solid rgb(227 210 69); }
 .dots { position: absolute; left: 12px; top: 123px; width: 112px; height: 5px; }
 .away .face { opacity: .4; }
 .vacant .face { opacity: .35; }
-#map { position: absolute; left: 160px; top: 0; width: 1120px; height: 704px; }
-#map canvas { width: 1120px; height: 704px; }
+#map { position: absolute; left: 160px; top: 0; width: 1120px; height: 704px; overflow: hidden; }
+/* Moving closer is slow on purpose. */
+#map canvas { width: 1120px; height: 704px; transform-origin: 0 0; transition: transform 4s ease-in-out; }
 #bar { position: absolute; left: 158px; top: 704px; width: 1122px; height: 96px; border: solid rgb(71 65 107); border-width: 2px 0 0 2px; }
 #bar canvas { width: 1120px; height: 91px; transition: opacity 1.5s; }
 #stage::before { content: ''; position: absolute; left: 158px; top: 0; width: 2px; height: 800px; background: rgb(71 65 107); }
 
 #card, #panel, #tag { position: absolute; background: rgb(28 22 24); border: 2px solid rgb(138 143 196); }
+#card { left: 168px; padding: 8px; opacity: 0; transform: scale(.5); pointer-events: none; transition: opacity .8s, transform .8s ease-out; }
+#card.open { opacity: 1; transform: none; }
+#card .who { display: flex; gap: 20px; padding: 6px; align-items: center; }
+#card canvas { flex: none; width: 200px; height: 200px; }
+#card[data-count='3'] canvas { width: 168px; height: 168px; }
+#card .who > div { padding-right: 18px; font-size: 26px; white-space: nowrap; }
+#card strong { display: block; font-size: 40px; line-height: 1.2; color: rgb(240 212 114); }
+#tag { position: absolute; background: rgb(28 22 24); border: 2px solid rgb(138 143 196); }
 #card { left: 176px; padding: 16px 22px; font-size: 24px; }
 #card strong { display: block; font-size: 34px; color: rgb(240 212 114); }
 #tag { right: 12px; top: 12px; padding: 6px 14px; font-size: 24px; color: rgb(227 210 69); }

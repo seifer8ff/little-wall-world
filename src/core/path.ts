@@ -3,8 +3,8 @@ import { H, W, at, cellOf, inMap, isIce, isWater, kind } from './world'
 
 // Cost of entering each kind of tile. Deep trouble is slow, never impossible,
 // so nobody can be trapped by a flood or a growing forest.
-const COST: Record<string, number> = { '#': 2, '.': 3, d: 2, f: 4, F: 30, T: 14, s: 4, t: 6, o: 9, g: 5, '=': 40, G: 12, R: 9, X: 50, l: 5 }
-const BLOCKED = new Set(['M', 'm', 'V', 'H', 'B', 'S', 'W', 'L'])
+const COST: Record<string, number> = { '#': 2, '.': 3, d: 2, f: 4, F: 30, T: 14, s: 4, t: 6, o: 9, g: 5, '=': 40, G: 12, R: 9, X: 50, L: 300, l: 5 }
+const BLOCKED = new Set(['M', 'm', 'V', 'H', 'B', 'S', 'W'])
 
 export function cost(w: World, i: number): number {
   const k = kind(w, i)

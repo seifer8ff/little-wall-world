@@ -7,10 +7,11 @@ import { canvas, paint, readDrawn, readTile, recolor, type Grid, type Pic } from
 const swap = (g: Grid, c: string, to: (x: number, y: number) => string) => g.map((r, y) => r.map((k, x) => (k === c ? to(x, y) : k)))
 const nose = (x: number, y: number) => y === 10 && (x === 7 || x === 8)
 
+const asleep = (p: Person) => p.behavior === 'sleep' && p.plan[0]?.do === 'work'
+
 /** What changes a portrait. It is only redrawn when this does. */
 export function faceKey(p: Person, w: World): string {
-  const asleep = p.behavior === 'sleep' && p.inside
-  return [p.id, stage(p, w), asleep, season(w) === 'winter', p.hunger > 2, p.status, ashfall(w) > 0.6].join()
+  return [p.id, stage(p, w), asleep(p), season(w) === 'winter', p.hunger > 2, p.status, ashfall(w) > 0.6].join()
 }
 
 /** A portrait: pack art or our own, with inherited colors, age, season and sleep. */
@@ -38,7 +39,7 @@ export function drawFace(p: Person, w: World): Pic {
     g = g.map((r, y) => r.map((k, x) => (k === 'r' ? (y < 11 ? top : 'r') : k === 'O' && !nose(x, y) ? (y < 8 ? 'O' : top) : k === 'R' ? cloth : k)))
     if (s === 'mature') g = gray(g)
   }
-  if (p.behavior === 'sleep' && p.inside) {
+  if (asleep(p)) {
     for (let x = 3; x < 13; x++) if (s !== 'elder' || !beard || p.sex === 'f' ? g[9][x] === 'W' || g[9][x] === '.' : g[9][x] === 'B') g[9][x] = 'O'
   }
   if (season(w) === 'winter' && s !== 'baby') {
@@ -93,4 +94,17 @@ function outline(src: Pic, size: number): Pic {
   for (const [x, y] of [[0, 1], [2, 1], [1, 0], [1, 2]]) g.drawImage(dark, x, y)
   g.drawImage(small, 1, 1)
   return out
+}
+
+/** Someone asleep outside. */
+export function bedroll(p: Person, w: World): Pic {
+  const { hair, cloth } = p.look
+  const old = stage(p, w) === 'elder'
+  const key = ['bed', hair, cloth, old].join()
+  let list = bodies.get(key)
+  if (!list) {
+    list = [paint(recolor(readDrawn('bedroll'), { H: old ? 'W' : hair === 'k' ? 'b' : hair, C: cloth, D: cloth === 'B' ? 'b' : 'B' }))]
+    bodies.set(key, list)
+  }
+  return list[0]
 }

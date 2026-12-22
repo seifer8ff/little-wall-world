@@ -5,8 +5,9 @@ import { daylight, hour, season, yearOf } from './core/world'
 import { startEvent } from './systems/director'
 import { loadArt } from './view/art'
 import { Bar } from './view/bar'
-import { FamilyView, describe } from './view/family'
+import { FamilyView } from './view/family'
 import { MapView } from './view/map'
+import { Spotlight } from './view/spotlight'
 import { setStarter, showHistory, showMenu, type MenuActions } from './view/menu'
 
 const KEY = 'living-valley'
@@ -51,6 +52,9 @@ $('map').append(map.pic)
 const bar = new Bar()
 $('bar').append(bar.pic)
 const family = new FamilyView($('family'), showCard)
+const spotlight = new Spotlight($('card'), map.pic)
+// In a fast test copy, everything is news, so the view stays put.
+bar.onNews = (n) => { if (!test || test.rate <= 2) spotlight.news(n, shown(), performance.now()) }
 
 /** Runs the real valley up to the present, a slice at a time so the screen never freezes. */
 let behind = true
@@ -91,6 +95,7 @@ function refresh() {
   const w = shown()
   map.update(w)
   family.update(w)
+  spotlight.remember(w)
   $('stage').classList.toggle('night', daylight(w) < 0.3 && (hour(w) > 21.5 || hour(w) < 6))
 }
 function frame(now: number) {
@@ -108,6 +113,7 @@ function frame(now: number) {
   const ms = test ? now - minuteBegan : Date.now() % MINUTE
   map.draw(w, now, ms, test ? 1000 / Math.min(12, test.rate) : MINUTE)
   bar.update(w, now)
+  spotlight.tick(now)
   if (now - flames > 450) { flames = now; family.animate() }
   frames++
   worst = Math.max(worst, performance.now() - start)
@@ -129,32 +135,26 @@ addEventListener('resize', fit)
 fit()
 
 /* ---- touch ---- */
-let cardTimer = 0
-function showCard(slot: number) {
+function showCard(frame: number) {
   const w = shown()
-  const p = w.people.find((o) => o.id === w.frames[slot]?.person)
-  if (!p) return
-  const [name, ...lines] = describe(p, w)
-  const card = $('card')
-  card.replaceChildren(Object.assign(document.createElement('strong'), { textContent: name }), ...lines.map((t) => Object.assign(document.createElement('div'), { textContent: t })))
-  card.style.top = `${Math.min(560, slot * 133 + 4)}px`
-  card.hidden = false
-  clearTimeout(cardTimer)
-  cardTimer = window.setTimeout(() => (card.hidden = true), 8000)
+  const p = w.people.find((o) => o.id === w.frames[frame]?.person)
+  if (p) spotlight.tap(p, w, performance.now())
 }
+$('map').onclick = () => spotlight.clear()
 
 const actions: MenuActions = {
   world: shown,
   testing: () => !!test,
   test(change, rate) {
     test = { world: fromText(toText(shown())), rate, carry: 0 }
+    spotlight.clear()
     bar.reset(test.world, test.world.time)
     tick(test.world) // so that news from the change counts as new
     change(test.world)
     $('tag').hidden = false
     refresh()
   },
-  stopTest() { test = null; $('tag').hidden = true; bar.reset(real, real.time); refresh() },
+  stopTest() { test = null; spotlight.clear(); $('tag').hidden = true; bar.reset(real, real.time); refresh() },
   save: () => toText(real),
   load(text) { const w = fromText(text); w.utcOffset = offset(); real = w; actions.stopTest(); save() },
   restart() { real = createWorld(Math.floor(Math.random() * 1e9), nowMinute(), offset()); actions.stopTest(); save() },

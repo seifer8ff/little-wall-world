@@ -17,6 +17,43 @@ function localSeason(w: World, i: number): Season {
  * for 0 or 1 to animate. The tile is only redrawn when this text changes.
  */
 export function look(w: World, i: number): string {
+  const l = clean(w, i)
+  const ash = ashfall(w)
+  return ash > 0 && ashy(i, ash) ? dusty(w, i, l, ash) : l
+}
+
+/** Ash settles and clears in drifts, not tile by tile. */
+const drift = Array.from({ length: W * H }, (_, i) => {
+  const { x, y } = cellOf(i)
+  const at = (a: number, b: number) => noise('drift', a, b)
+  const [u, v] = [x / 5, y / 4]
+  const [a, b, s, t] = [Math.floor(u), Math.floor(v), u % 1, v % 1]
+  const smooth = (at(a, b) * (1 - s) + at(a + 1, b) * s) * (1 - t) + (at(a, b + 1) * (1 - s) + at(a + 1, b + 1) * s) * t
+  return Math.max(0, Math.min(0.99, 0.82 * smooth + 0.18 * noise('ash', i)))
+})
+const ashy = (i: number, amount: number) => drift[i] < amount
+
+/** The same tile under ash: gray ground, gray leaves, gray water, dull roofs. */
+function dusty(w: World, i: number, l: string, amount: number): string {
+  const k = kind(w, i)
+  if (k === 'L' || k === 'X' || k === 'F') return l
+  const paint = (map: string) => l.split(' ').map((p) => (p && p[0] !== '#' ? `${p}@${map}` : p)).join(' ')
+  if (k === 'V') return i >= W * 2 ? `#a ${l}` : l
+  if (k === 'H') return `#a =ash1 ${paint('Og')}`
+  if (k === 'B' || k === 'R') return `#a =ash1 ${l}`
+  if (isWater(w, i)) return paint('WgBhbaGh').replace(/^#b/, '#a')
+  if (k === 'M' || k === 'm') return `#a ${paint('WgBhba')}`
+  // Ragged at the edge of a drift, solid inside it.
+  const { x } = cellOf(i)
+  const edge = amount < 1 && [x > 0 ? i - 1 : i, x < W - 1 ? i + 1 : i, i - W, i + W].some((n) => n >= 0 && n < W * H && !ashy(n, amount))
+  const ground = edge ? '=ash2' : `#a =ash${noise('look', i) < 0.5 ? 0 : 1}`
+  if (k === '.' || k === 'l') return i % 5 === 0 ? `${ground} ${paint('GhOhrkbhWgBg')}` : ground
+  if (k === 'f') return edge ? `${ground} ${l}` : `#a ${paint('GhYgrh')}`
+  if (k === '#') return `${ground} ${paint('bgkg')}`
+  return `${ground} ${paint('GhbkWgBgYgOh')}`
+}
+
+function clean(w: World, i: number): string {
   const { x, y } = cellOf(i)
   const k = kind(w, i)
   const s = localSeason(w, i)
@@ -43,10 +80,9 @@ export function look(w: World, i: number): string {
     const waves = height[i] < 8 ? 'A*,4' : 'A*,4@WB'
     return k === 'T' && height[i] >= 8 ? `${waves} ${tree(i, s)}` : waves
   }
-  const ash = noise('ash', i) < ashfall(w)
   switch (k) {
     case 'X': return 'T4,18 A*,18'
-    case 'T': return ash && !snow ? (n < 0.5 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T3,20') : tree(i, s)
+    case 'T': return tree(i, s)
     case 't': return snow ? 'T2,18' : s === 'autumn' ? 'T1,18@GO' : 'T1,18'
     case 's': return snow ? 'T2,18' : 'T4,18'
     case '#': return snow ? 'T6,30' : 'T7,30'
@@ -65,7 +101,6 @@ export function look(w: World, i: number): string {
     }
   }
   if (y < 4) return ''
-  if (ash) return n < 0.45 ? 'T3,29' : n < 0.7 ? 'T0,29' : ''
   // Bare lake bed, when the water is low.
   if (height[i] < 8 && height[i] >= waterLevel(w)) return n < 0.5 ? 'T7,29' : 'T6,29'
   if (snow) return n < 0.4 ? 'T3,29@bB' : n < 0.65 ? 'T0,29' : ''
@@ -81,7 +116,7 @@ export function ashfall(w: World): number {
   const e = active(w, 'volcano')
   if (!e) return 0
   const left = (e.until - w.time) / 1440
-  return e.phase === 'erupt' ? Math.max(0, 0.5 - left) * 1.6 : e.phase === 'ash' ? 0.92 : e.phase === 'thin' ? 0.12 + 0.8 * Math.min(1, left / 8) : 0
+  return e.phase === 'erupt' ? Math.max(0, 0.46 - left) * 1.4 : e.phase === 'ash' ? 1 : e.phase === 'thin' ? 0.12 + 0.8 * Math.min(1, left / 8) : 0
 }
 
 /** Which picture a house uses: [column, row] of the tileset, drawn at double size. */
@@ -152,9 +187,9 @@ export class Land {
       if (part[0] === '#') { this.g.fillStyle = css(part[1]); this.g.fillRect(px, py, 16, 16) }
       else if (part[0] === 'Q') {
         // Big things: one tile's share of a picture drawn at double size.
-        const [numbers, map] = part.slice(1).split('@')
+        const [numbers, ...maps] = part.slice(1).split('@')
         const [c, r, dx, dy] = numbers.split(',').map(Number)
-        const src = pic(`T${c + (dx >> 1)},${r + (dy >> 1)}${map ? `@${map}` : ''}`)
+        const src = pic(`T${c + (dx >> 1)},${r + (dy >> 1)}${maps.map((m) => `@${m}`).join('')}`)
         this.g.drawImage(src, (dx % 2) * 8, (dy % 2) * 8, 8, 8, px, py, 16, 16)
       } else if (part[0] === 'E') {
         // The erupting volcano has two frames of its own.

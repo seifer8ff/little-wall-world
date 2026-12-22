@@ -20,6 +20,9 @@ export class Bar {
   private shown = ''
   private fading = 0
 
+  /** Called when fresh news appears, not when old news returns. */
+  onNews: (n: News) => void = () => {}
+
   constructor() { [this.pic, this.g] = canvas(BAR_WIDTH + 4, 13) }
 
   /** Start again on a new world, or after catching up on missed time. */
@@ -28,7 +31,8 @@ export class Bar {
     const missed = w.news.filter((n) => n.t > seen)
     this.current = pick(missed) ?? pick(w.news.filter((n) => n.t > w.time - days(1))) ?? w.news[w.news.length - 1] ?? null
     this.seen = w.time
-    this.since = performance.now()
+    // Anything new may appear straight away.
+    this.since = performance.now() - HOLD
   }
 
   update(w: World, now: number) {
@@ -38,7 +42,11 @@ export class Bar {
       this.queue.push(...fresh.sort((a, b) => b.importance - a.importance))
       if (this.queue.length > 4) this.queue = this.queue.sort((a, b) => b.importance - a.importance).slice(0, 4)
     }
-    if (this.queue.length && now - this.since > HOLD) this.show(this.queue.shift()!, now)
+    if (this.queue.length && now - this.since > HOLD) {
+      const n = this.queue.shift()!
+      this.show(n, now)
+      this.onNews(n)
+    }
     else if (!this.queue.length && this.current && now - this.since > HOLD) {
       // Small news gives way to the last big news after a little while.
       const best = pick(w.news.filter((n) => n.t > w.time - hours(12)))

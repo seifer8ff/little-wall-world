@@ -23,7 +23,7 @@ defineEvent({
   cooldown: days(55),
   conflictsWith: ['volcano'],
   phases: [
-    { id: 'rise', lasts: days(1), add: { waterLevel: 9 }, situation: ['hardship', 0.5], announce: { text: 'The great flood comes!', kind: 'water', importance: 3 }, tick: peril },
+    { id: 'rise', lasts: days(1), add: { waterLevel: 9 }, situation: ['hardship', 0.5], announce: { text: 'The great flood comes!', kind: 'water', importance: 3, at: { x: 13, y: 14 } }, tick: peril },
     { id: 'high', lasts: days(5.5), add: { waterLevel: 9.5 }, modify: { fishing: 1.7 }, situation: ['hardship', 0.6], remember: 'survived:flood', tick: peril },
     { id: 'fall', lasts: days(1.5), add: { waterLevel: 3 }, modify: { fishing: 1.4 }, situation: ['hardship', 0.4], announce: { text: 'The water is falling', kind: 'water', importance: 3 } },
     // The river leaves good soil behind.

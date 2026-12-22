@@ -1,6 +1,6 @@
 import { defineBehavior } from '../core/registry'
 import { rng } from '../core/rng'
-import { act, enterHome, goTo, work } from '../core/steps'
+import { act, campSpot, goTo, work } from '../core/steps'
 import { hours } from '../core/time'
 import type { Cell } from '../core/types'
 import { HEARTH, alive, hour, since, situation } from '../core/world'
@@ -48,11 +48,12 @@ defineBehavior({
   },
 })
 
+// Danger empties the houses. Everyone waits it out at the refuge.
 defineBehavior({
-  id: 'hide',
-  tags: ['home'],
+  id: 'flee',
+  tags: ['urgent'],
   stages: ['baby', 'child', 'teen', 'adult', 'mature', 'elder'],
-  icon: 'home',
-  score: (_me, w) => situation(w, 'danger') * 0.93,
-  plan: (me, w) => [...enterHome(me, w), work(30, 'sit')],
+  icon: 'boot',
+  score: (_me, w) => situation(w, 'danger') * 0.94,
+  plan: (me, w) => [goTo(campSpot(w, me)), work(25, 'sit')],
 })

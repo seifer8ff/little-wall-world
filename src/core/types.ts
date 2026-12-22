@@ -73,7 +73,8 @@ export interface Grave { tile: number; name: string; born: number; died: number;
 export interface Actor { id: number; kind: string; event: string; x: number; y: number; from: Cell; leaving: boolean; data: Record<string, any> }
 export interface Modifier { key: string; mul: number; add: number; until: number; source: string }
 export interface Situation { id: string; urgency: number; until: number; source: string; x?: number; y?: number }
-export interface News { t: number; text: string; kind: NewsKind; importance: 1 | 2 | 3 }
+/** `who` and `at` let the view show the people and the place the news is about. */
+export interface News { t: number; text: string; kind: NewsKind; importance: 1 | 2 | 3; who?: number[]; at?: Cell }
 export interface ActiveEvent { id: string; phase: string; until: number; data: Record<string, any> }
 export interface TileEdit { kind: string; since: number }
 

@@ -13,7 +13,7 @@ defineSystem({
         const first = !p.grown
         p.grown = s
         const text = { baby: '', child: `${p.name} can walk`, teen: `${p.name} is growing up`, adult: `${p.name} comes of age`, mature: `${p.name} is going gray`, elder: `${p.name} is an elder now` }[s]
-        if (text && !first) announce(w, { text, kind: 'good', importance: 1 })
+        if (text && !first) announce(w, { text, kind: 'good', importance: 1, who: [p.id] })
       }
       for (const id in p.skills) {
         const now = levelOf(p.skills[id])
@@ -25,8 +25,8 @@ defineSystem({
         const trade = TRADES[id]
         if (!trade || now < 2) continue
         announce(w, now === 3
-          ? { text: `${p.name} is a master ${trade}`, short: `Master ${trade} ${p.name}`, kind: 'good', importance: 2 }
-          : { text: `${p.name} is a good ${trade}`, short: `A good ${trade}`, kind: 'good', importance: 1 })
+          ? { text: `${p.name} is a master ${trade}`, short: `Master ${trade} ${p.name}`, kind: 'good', importance: 2, who: [p.id] }
+          : { text: `${p.name} is a good ${trade}`, short: `A good ${trade}`, kind: 'good', importance: 1, who: [p.id] })
       }
     }
   },

@@ -1,6 +1,6 @@
 import { defineEvent } from '../core/registry'
 import { hours } from '../core/time'
-import { alive, announce } from '../core/world'
+import { HEARTH, alive, announce } from '../core/world'
 import { marry } from '../systems/family'
 
 // Started by the family system when two people are sure of each other.
@@ -21,7 +21,7 @@ defineEvent({
         const b = alive(w, e.data.b)
         if (!a || !b || a.spouse !== null || b.spouse !== null) return
         marry(w, a, b)
-        announce(w, { text: `${a.name} and ${b.name} wed!`, short: 'A wedding in the valley', kind: 'good', importance: 3 })
+        announce(w, { text: `${a.name} and ${b.name} wed!`, short: 'A wedding in the valley', kind: 'good', importance: 3, who: [a.id, b.id], at: HEARTH })
       },
     },
     { id: 'dance', lasts: hours(2), situation: ['gathering', 1], cue: 'feast' },

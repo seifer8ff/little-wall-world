@@ -5,7 +5,7 @@ import { H, HEARTH, W, at, cellOf, daylight, hour, isIce, isWater, present, seas
 import { cues } from '../systems/director'
 import { canvas, css, pic, type Pic } from './art'
 import { Land, ashfall } from './land'
-import { body } from './people'
+import { bedroll, body } from './people'
 
 const TILE_MS = 2800
 
@@ -44,9 +44,15 @@ export class MapView {
     if (show.includes('lanterns')) for (const v of w.graves) { const c = cellOf(v.tile); g.drawImage(pic(`A${Math.floor(now / 400 + v.tile) % 2},18`), c.x * 16 + 5, c.y * 16 + 10, 6, 6) }
     if (show.includes('smoke') || show.includes('lava')) this.smoke(now, show.includes('lava'))
     g.drawImage(this.night, 0, 0, W * 16, H * 16)
+    // Ash hangs in the air as well as lying on the ground.
     const ash = ashfall(w)
-    if (show.includes('lava')) this.fall(now, 110, 'b')
-    else if (ash > 0.5) this.fall(now, 40, 'b')
+    const burning = show.includes('lava')
+    if (burning || ash > 0) {
+      g.fillStyle = burning ? 'rgba(170,70,40,.13)' : `rgba(150,138,130,${0.15 * ash})`
+      g.fillRect(0, 0, W * 16, H * 16)
+      if (burning) this.fall(now, 200, 'g', 2)
+      else if (ash > 0.3) this.fall(now, Math.round(150 * ash), 'g', 2)
+    }
     if (season(w) === 'winter' && w.time % SEASON < 900 && length > 1000) this.fall(now, 70, 'W')
   }
 
@@ -66,6 +72,7 @@ export class MapView {
   private person(p: Person, w: World, x: number, y: number, moving: boolean, now: number) {
     const poses = body(p, w)
     const step = p.plan[0]
+    if (!moving && step?.do === 'work' && step.anim === 'sleep') return this.sprite(bedroll(p, w), x * 16, y * 16, p.id % 2 === 0)
     const beat = Math.floor(now / 450 + p.id) % 4
     // On open water, everyone needs a boat.
     const tile = at(Math.round(x), Math.round(y))
@@ -97,27 +104,73 @@ export class MapView {
     this.sprite(pic(flying ? `=bird${beat}` : `=perch${beat ? 0 : 1}`), c.x * 16, c.y * 16, a.x > a.from.x)
   }
 
-  /** Smoke from the crater, thicker during an eruption. */
+  private puffs = new Map<string, Pic>()
+  /** A lumpy puff of smoke, lit softly from above. */
+  private puff(size: number, shape: number): Pic {
+    const key = `${size},${shape}`
+    let p = this.puffs.get(key)
+    if (!p) {
+      const half = Math.ceil(size * 1.7)
+      const [c, g] = canvas(half * 2 + 1, half * 2 + 1)
+      const turn = shape * 1.3
+      const lumps = [[0, 0, 1], ...[0, 1, 2, 3, 4].map((n) => [Math.cos(turn + n * 1.257) * 0.85, Math.sin(turn + n * 1.257) * 0.6, 0.55 + ((n * 7 + shape * 3) % 5) * 0.06])]
+      // Each lump has a pale top and a dark base, so together they billow.
+      for (const [lx, ly, lr] of lumps.reverse()) {
+        const r = size * lr
+        for (let y = Math.ceil(-r); y <= r; y++) for (let x = Math.ceil(-r); x <= r; x++) {
+          if (x * x + y * y > r * r) continue
+          const up = (-y - x * 0.35) / r + (((x + y) & 1) ? 0.12 : -0.12)
+          g.fillStyle = css(up > 0.5 ? 'g' : up > -0.45 ? 'h' : 'a')
+          g.fillRect(Math.round(half + lx * size + x), Math.round(half + ly * size + y), 1, 1)
+        }
+      }
+      p = c
+      this.puffs.set(key, p)
+    }
+    return p
+  }
+
+  /** A column of smoke that leans over the mountains, and burning rock when it erupts. */
   private smoke(now: number, heavy: boolean) {
     const g = this.g
-    for (let n = 0; n < (heavy ? 26 : 9); n++) {
-      const t = ((now / (heavy ? 5200 : 9000) + n / (heavy ? 26 : 9)) % 1)
-      const size = 2 + Math.floor(t * (heavy ? 9 : 5))
-      g.fillStyle = css(heavy && t < 0.12 ? 'O' : n % 3 ? 'b' : 'k')
-      g.globalAlpha = 0.85 * (1 - t)
-      g.fillRect(Math.round(28 * 16 + Math.sin(n * 2.4) * 5 + t * 46 - size / 2), Math.round(20 - t * 24 - size / 2), size, size)
+    const count = heavy ? 46 : 26
+    const life = heavy ? 17000 : 19000
+    const puffs = Array.from({ length: count }, (_, n) => ({ n, t: (now / life + n / count) % 1 })).sort((a, b) => b.t - a.t)
+    for (const { n, t } of puffs) {
+      // Each puff keeps its own size and path, so the plume billows.
+      const a = ((n * 37) % 23) / 23 - 0.5
+      const b = ((n * 61) % 19) / 19 - 0.5
+      const size = Math.round((heavy ? 4 + t * 14 : 2.5 + t * 9) * (1 + b * 0.8))
+      const x = 28 * 16 - t * (heavy ? 330 : 200) + a * (8 + t * (heavy ? 90 : 40))
+      const y = 17 - Math.sqrt(t) * 14 + b * (4 + t * (heavy ? 62 : 26)) + t * (heavy ? 20 : 6)
+      g.globalAlpha = Math.min(1, (1 - t) / 0.45)
+      const cloud = this.puff(size, n % 5)
+      g.drawImage(cloud, Math.round(x - cloud.width / 2), Math.round(y - cloud.height / 2))
+      if (heavy && t < 0.05) { g.fillStyle = css('O'); g.fillRect(Math.round(x) - 3, Math.round(y) + 2, 6, 3) }
     }
     g.globalAlpha = 1
+    if (!heavy) return
+    for (let n = 0; n < 9; n++) {
+      const t = (now / 2600 + n / 9) % 1
+      const turn = Math.floor(now / 2600 + n / 9)
+      const aim = ((turn * 53 + n * 29) % 100) / 50 - 1
+      for (let k = 0; k < 4; k++) {
+        const u = t - k * 0.018
+        if (u < 0) continue
+        g.fillStyle = css(k ? (k > 2 ? 'R' : 'O') : 'Y')
+        g.fillRect(Math.round(28 * 16 + aim * 95 * u), Math.round(16 - 62 * u + 150 * u * u), k > 2 ? 1 : 2, k > 2 ? 1 : 2)
+      }
+    }
   }
 
   /** Snow or ash. */
-  private fall(now: number, count: number, color: string) {
+  private fall(now: number, count: number, color: string, size = 1) {
     this.g.fillStyle = css(color)
     for (let n = 0; n < count; n++) {
       const speed = 9 + (n % 5) * 3
       const y = ((now / 1000) * speed + n * 53) % (H * 16)
       const x = (n * 97 + Math.sin(now / 1500 + n) * 5 + (now / 1000) * 3) % (W * 16)
-      this.g.fillRect(Math.floor(x), Math.floor(y), 1, 1)
+      this.g.fillRect(Math.floor(x), Math.floor(y), n % 3 ? 1 : size, n % 3 ? 1 : size)
     }
   }
 

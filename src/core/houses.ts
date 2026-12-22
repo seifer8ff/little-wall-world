@@ -1,7 +1,7 @@
 import { findPath } from './path'
 import { days } from './time'
 import type { Cell, House, Person, World } from './types'
-import { HEARTH, at, cellOf, height, kind, present, setTile, waterLevel } from './world'
+import { HEARTH, at, cellOf, height, kind, present, setTile, situation, waterLevel } from './world'
 
 export const tilesOfHouse = (h: House): number[] =>
   Array.from({ length: h.w * 2 }, (_, n) => at(h.x + (n % h.w), h.y + Math.floor(n / h.w)))
@@ -20,8 +20,17 @@ export const site = (w: World) => w.houses.find((h) => h.built < 1 && !h.ruined)
 /** The best a house can be repaired to. Even good houses don't last forever. */
 export const soundness = (h: House, w: World) => Math.max(0, Math.min(1, 1 - (w.time - h.finished - days(20)) / days(55)))
 
-/** Where someone sleeps tonight: their own house, or any dry one. */
+export const middle = (h: House): Cell => ({ x: h.x + h.w / 2 - 0.5, y: h.y + 1 })
+/** Whether the main family has lost its house. */
+export const homeless = (w: World) => !standing(mainHouse(w)) && members(w, w.mainHouse).length > 0
+
+/**
+ * Where someone sleeps tonight: their own house, or any dry one. Null means outside.
+ * The main family stays together by the fire rather than split up among relatives.
+ */
 export function shelter(w: World, p: Person): House | null {
+  if (situation(w, 'danger')) return null
+  if (p.household === w.mainHouse && !standing(mainHouse(w))) return null
   const dry = (h?: House) => standing(h) && !underWater(w, h)
   const own = houseById(w, p.household)
   if (dry(own)) return own!
