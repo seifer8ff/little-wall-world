@@ -1,6 +1,8 @@
 import { glyph, split, textWidth } from '../core/font'
+import { START } from '../core/create'
 import { days, hours } from '../core/time'
 import type { News, NewsKind, World } from '../core/types'
+import { season, yearOf } from '../core/world'
 import { canvas, css } from './art'
 import { LINE, type Layout } from './layout'
 
@@ -42,7 +44,7 @@ export class Bar {
   reset(w: World, seen: number) {
     this.queue = []
     const missed = w.news.filter((n) => n.t > seen)
-    this.current = pick(missed) ?? pick(w.news.filter((n) => n.t > w.time - days(1))) ?? w.news[w.news.length - 1] ?? null
+    this.current = pick(missed) ?? pick(w.news.filter((n) => repeats(n) && n.t > w.time - days(1))) ?? w.news.filter(repeats).pop() ?? quiet(w)
     this.seen = w.time
     // Anything new may appear straight away.
     this.since = performance.now() - HOLD
@@ -64,7 +66,7 @@ export class Bar {
     }
     else if (!this.queue.length && this.current && now - this.since > HOLD) {
       // Small news gives way to the last big news after a little while.
-      const best = pick(w.news.filter((n) => n.t > w.time - hours(12)))
+      const best = pick(w.news.filter((n) => repeats(n) && n.t > w.time - hours(12)))
       const settled = w.time - this.current.t > (this.current.importance === 1 ? 15 : 60)
       if (best && best !== this.current && settled && best.importance > this.current.importance) this.show(best, now)
     }
@@ -104,3 +106,8 @@ export class Bar {
 }
 /** The most important news, and the latest of those. */
 const pick = (list: News[]): News | null => list.reduce<News | null>((a, b) => (!a || b.importance >= a.importance ? b : a), null)
+
+/** The family settling here, in the very first minute, is only news once. */
+const repeats = (n: News) => n.t > START
+/** Something to say before anything has happened. */
+const quiet = (w: World): News => ({ t: w.time, text: `${season(w)}, year ${yearOf(w)}`.toUpperCase(), kind: 'good', importance: 1 })

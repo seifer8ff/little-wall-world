@@ -2,14 +2,13 @@ import './view/style.css'
 import { createWorld, fromText, tick, toText } from './core/index'
 import type { World } from './core/types'
 import { daylight, hour, season, yearOf } from './core/world'
-import { startEvent } from './systems/director'
 import { loadArt } from './view/art'
 import { Bar } from './view/bar'
 import { FamilyView } from './view/family'
 import { MapView } from './view/map'
 import { arrange } from './view/layout'
 import { Spotlight } from './view/spotlight'
-import { setStarter, showHistory, showMenu, type MenuActions } from './view/menu'
+import { showHistory, showMenu, type MenuActions } from './view/menu'
 
 const KEY = 'living-valley'
 const MINUTE = 60_000
@@ -176,19 +175,25 @@ for (const e of ['pointerup', 'pointercancel']) $('map').addEventListener(e, () 
 const actions: MenuActions = {
   world: shown,
   testing: () => !!test,
-  test(change, rate) {
-    test = { world: fromText(toText(shown())), rate, carry: 0 }
+  test(trial, rate) {
+    const w = fromText(toText(shown()))
+    const why = trial.ahead?.(w)
+    if (why) return why
+    const since = w.time
+    tick(w) // so that news from the trial counts as new
+    const cant = trial.now(w)
+    if (cant) return cant
+    test = { world: w, rate, carry: 0 }
     spotlight.clear()
-    bar.reset(test.world, test.world.time)
-    tick(test.world) // so that news from the change counts as new
-    change(test.world)
+    bar.reset({ ...w, time: since }, since)
     $('tag').hidden = false
     refresh()
+    return null
   },
   stopTest() { test = null; spotlight.clear(); $('tag').hidden = true; bar.reset(real, real.time); refresh() },
   save: () => toText(real),
   load(text) { const w = fromText(text); w.utcOffset = offset(); real = w; actions.stopTest(); save() },
-  restart() { real = createWorld(Math.floor(Math.random() * 1e9), nowMinute(), offset()); actions.stopTest(); save() },
+  restart() { real = createWorld(Math.floor(Math.random() * 1e9), nowMinute(), offset()); actions.stopTest(); bar.reset(real, -1); save() },
   stats: () => {
     const w = shown()
     const h = hour(w)
@@ -201,7 +206,6 @@ const actions: MenuActions = {
     ]
   },
 }
-setStarter((w, id) => startEvent(w, id))
 
 let hold = 0
 let held = false

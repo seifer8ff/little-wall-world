@@ -16,6 +16,11 @@ defineEvent({
       lasts: hours(1.2),
       situation: ['gathering', 1],
       cue: 'feast',
+      announce(w, e) {
+        const a = alive(w, e.data.a)
+        const b = alive(w, e.data.b)
+        return a && b ? { text: `${a.name} weds ${b.name} today`, short: 'A wedding today', kind: 'good', importance: 2, who: [a.id, b.id], at: HEARTH } : null
+      },
       exit(w, e) {
         const a = alive(w, e.data.a)
         const b = alive(w, e.data.b)

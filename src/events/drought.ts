@@ -56,15 +56,15 @@ defineEvent({
   phases: [
     { id: 'dry', lasts: days(3), add: { waterLevel: -3 }, modify: { cropGrowth: 0.7, ice: 0 }, situation: ['drought', 0.4], cue: 'drying', announce: { text: 'The rains have failed', kind: 'fire', importance: 3 } },
     {
-      id: 'desert', lasts: days(5), add: { waterLevel: -5.2 }, modify: { cropGrowth: 0.12, ice: 0, fishing: 1.35 }, situation: ['drought', 0.8], cue: 'desert',
+      id: 'desert', part: { name: 'desert', after: 1 }, lasts: days(5), add: { waterLevel: -5.2 }, modify: { cropGrowth: 0.12, ice: 0, fishing: 1.35 }, situation: ['drought', 0.8], cue: 'desert',
       announce: { text: 'The valley is a desert', kind: 'fire', importance: 3 }, remember: 'survived:drought',
     },
     {
-      id: 'uncovered', lasts: days(11), add: { waterLevel: -5.2 }, modify: { cropGrowth: 0.12, ice: 0, fishing: 1.35 }, situation: ['drought', 0.8], cue: 'desert',
+      id: 'uncovered', part: { name: 'pyramid', after: days(2.5) }, lasts: days(11), add: { waterLevel: -5.2 }, modify: { cropGrowth: 0.12, ice: 0, fishing: 1.35 }, situation: ['drought', 0.8], cue: 'desert',
       enter: uncover,
       exit: bury,
     },
-    { id: 'rain', lasts: days(1), add: { waterLevel: 1 }, cue: 'rain', announce: { text: 'Rain at last!', kind: 'water', importance: 3 } },
+    { id: 'rain', part: { name: 'rain', after: 1 }, lasts: days(1), add: { waterLevel: 1 }, cue: 'rain', announce: { text: 'Rain at last!', kind: 'water', importance: 3 } },
     { id: 'bloom', lasts: days(7), modify: { cropGrowth: 1.35 }, announce: { text: 'The valley is in bloom', kind: 'good', importance: 2 } },
   ],
 })

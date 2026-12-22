@@ -3,7 +3,7 @@ import { SEASON } from './time'
 import type { World } from './types'
 
 /** Every valley begins in its first autumn, with the harvest ready. */
-const START = 2 * SEASON
+export const START = 2 * SEASON
 
 /** `minute` is real time in minutes since 1970, and `utcOffset` is the local time zone. */
 export function createWorld(seed: number, minute: number, utcOffset: number): World {

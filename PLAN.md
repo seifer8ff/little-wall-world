@@ -229,7 +229,7 @@ These are cheap now and painful to add later:
 - **Saves store each module's data under its id, with a version.** New modules start fresh in an old world, and removed ones are cleaned up safely.
 
 ### 3.9 Working on new modules
-- The hidden menu lists every registered event and behavior automatically, with a button to trigger it on a **test copy** of the world.
+- The hidden menu lists every registered event and behavior automatically, with a button to trigger it on a **test copy** of the world. Long events also have buttons for their best parts. A button that can't work says why.
 - `npm run sim -- --years 50 --event blight` reports deaths, stores, and how often each behavior and event occurred.
 - `npm test` runs 25 years with every module switched on. It fails if the family shrinks too far, someone gets stuck, or an event leaves anything behind. The headless runner covers longer spans.
 - `docs/ADDING.md` has a template for each module type.

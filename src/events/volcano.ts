@@ -105,7 +105,7 @@ defineEvent({
     // Houses hold on until the end, so that the lava has something to take.
     { id: 'rumble', lasts: days(1.5), cue: 'smoke', modify: { wear: 0 }, announce: { text: 'The mountain is smoking', kind: 'fire', importance: 3, at: MOUTH } },
     {
-      id: 'erupt', lasts: hours(11), cue: 'lava', situation: ['danger', 1], modify: { light: 0.75, wear: 0 }, remember: 'survived:volcano',
+      id: 'erupt', part: { name: 'eruption' }, lasts: hours(11), cue: 'lava', situation: ['danger', 1], modify: { light: 0.75, wear: 0 }, remember: 'survived:volcano',
       announce: { text: 'The volcano erupts!', kind: 'fire', importance: 3, at: MOUTH },
       enter(w, e) {
         const path = course(w)
@@ -118,9 +118,9 @@ defineEvent({
       tick: creep,
     },
     // Year one: gray skies and poor crops.
-    { id: 'ash', lasts: days(7), cue: 'ash', situation: ['hardship', 0.8], modify: { cropGrowth: 0.55, light: 0.85, woodUse: 1.25 }, announce: { text: 'Ash covers the valley', kind: 'fire', importance: 2 }, tick: cool },
+    { id: 'ash', part: { name: 'ash', after: hours(12) }, lasts: days(7), cue: 'ash', situation: ['hardship', 0.8], modify: { cropGrowth: 0.55, light: 0.85, woodUse: 1.25 }, announce: { text: 'Ash covers the valley', kind: 'fire', importance: 2 }, tick: cool },
     // Year two: a thin harvest, then green shoots.
     { id: 'thin', lasts: days(8), cue: 'thin-ash', situation: ['hardship', 0.3], modify: { cropGrowth: 0.85 }, announce: { text: 'The sky is clearing', kind: 'good', importance: 2 }, tick: cool },
-    { id: 'green', lasts: days(8), modify: { cropGrowth: 1.4 }, announce: { text: 'Green shoots in the ash', kind: 'good', importance: 3 } },
+    { id: 'green', part: { name: 'green shoots', after: hours(12) }, lasts: days(8), modify: { cropGrowth: 1.4 }, announce: { text: 'Green shoots in the ash', kind: 'good', importance: 3 } },
   ],
 })

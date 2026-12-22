@@ -98,6 +98,19 @@ function matchmaking(w: World, r: Rng) {
   b.bond = { who: a.id, warmth: 0 }
 }
 
+/** Two people who could marry right now. When someone is missing, visitors come. For the menu's test copy. */
+export function sweethearts(w: World, r: Rng): [Person, Person] {
+  for (const a of present(w)) {
+    const b = a.bond && alive(w, a.bond.who)
+    if (b && a.spouse === null && b.spouse === null) return [a, b]
+  }
+  const ready = w.people.filter((p) => single(p, w))
+  const visitor = (sex: 'f' | 'm') => Object.assign(stranger(w, r, r.range(15, 17), sex), { household: w.mainHouse })
+  const a = ready[0] ?? visitor('f')
+  const b = ready.find((o) => o !== a && !related(a, o) && o.sex !== a.sex) ?? visitor(a.sex === 'f' ? 'm' : 'f')
+  return [a, b]
+}
+
 /** Called at the end of a wedding. */
 export function marry(w: World, a: Person, b: Person) {
   a.spouse = b.id

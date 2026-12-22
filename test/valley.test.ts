@@ -10,6 +10,7 @@ import { door, finish, homeless, houseAt, houseById, mainHouse, members, ruin, s
 import { H, W, addGoods, announce, at, kind, modified, present, stage, waterLevel } from '../src/core/world'
 import { startEvent } from '../src/systems/director'
 import { die, marry } from '../src/systems/family'
+import { baby, next, reach, start, type Trial } from '../src/view/trials'
 import { split } from '../src/core/font'
 import { ART, LINE, arrange, type Box } from '../src/view/layout'
 
@@ -352,4 +353,58 @@ describe('the screen layout', () => {
     for (const e of events.all()) for (const p of e.phases) if (p.announce && typeof p.announce !== 'function') texts.add(p.announce.text.toUpperCase())
     for (const t of texts) for (const line of split(t, LINE.tall)) expect(textWidth(line), t).toBeLessThanOrEqual(LINE.tall)
   }, 60_000)
+})
+
+describe('the menu', () => {
+  /** What the page does with a button: null and some news, or a reason. */
+  const attempt = (from: World, t: Trial) => {
+    const w = fromText(toText(from))
+    const why = t.ahead?.(w)
+    if (why) return { why, w, news: [] }
+    const since = w.time
+    tick(w)
+    return { why: t.now(w), w, news: w.news.filter((n) => n.t > since) }
+  }
+  it('always shows something, or says why not', () => {
+    for (const seed of [3, 8]) {
+      const w = run(fresh(seed), days(seed))
+      const trials: [string, Trial][] = [['birth', baby], ['next', next()]]
+      for (const e of events.all()) {
+        trials.push([e.id, start(e.id)])
+        for (const p of e.phases) if (p.part) trials.push([`${e.id} ${p.id}`, reach(e.id, p.id)])
+      }
+      for (const [name, t] of trials) {
+        const { why, news } = attempt(w, t)
+        expect(!!why || news.length > 0, `${name}, seed ${seed}`).toBe(true)
+      }
+    }
+  }, 60_000)
+  it('jumps to each part of a long event', () => {
+    const w = run(fresh(4), days(1))
+    for (const [id, part] of [['volcano', 'erupt'], ['flood', 'high'], ['drought', 'desert'], ['drought', 'uncovered']]) {
+      const got = attempt(w, reach(id, part))
+      expect(got.why).toBe(null)
+      expect(got.w.events.active.find((e) => e.id === id)?.phase).toBe(part)
+      expect(got.news.length).toBeGreaterThan(0)
+    }
+    const dry = attempt(w, start('drought')).w
+    expect(attempt(dry, next()).w.events.active.some((e) => e.phase === 'desert')).toBe(true)
+    expect(attempt(dry, start('volcano')).why).toMatch(/drought has to end/)
+  }, 60_000)
+  it('weds a real couple', () => {
+    for (let seed = 1; seed < 9; seed++) for (const age of [0, 12]) {
+      const from = run(fresh(seed), days(age))
+      if (from.events.active.some((e) => e.id === 'wedding')) continue
+      const got = attempt(from, start('wedding'))
+      expect(got.why).toBe(null)
+      expect(got.news.some((n) => /WEDS|WEDDING/.test(n.text))).toBe(true)
+      run(got.w, 90)
+      expect(got.w.news.some((n) => /WED!|A WEDDING IN/.test(n.text)), `seed ${seed}, day ${age}`).toBe(true)
+    }
+  }, 60_000)
+  it('explains when nobody can have a baby', () => {
+    const w = fresh(4)
+    for (const p of w.people) p.spouse = null
+    expect(attempt(w, baby).why).toMatch(/No one is married/)
+  })
 })

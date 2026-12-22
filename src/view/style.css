@@ -49,6 +49,7 @@ button:focus-visible { outline: 3px solid rgb(227 210 69); }
 #panel button { min-height: 2.4em; padding: .4em .9em; border: 2px solid rgb(138 143 196); }
 #panel button:active { background: rgb(71 65 107); }
 #panel .close { position: fixed; right: calc(var(--menu) * 48px); bottom: calc(var(--menu) * 48px); background: rgb(71 65 107); }
+#panel .said { margin: 0; min-height: 1.4em; color: rgb(227 210 69); }
 #panel pre { margin: 0; font-size: .85em; white-space: pre-wrap; }
 #panel textarea { width: 100%; height: 6em; font: .8em monospace; background: rgb(4 3 3); color: inherit; border: 2px solid rgb(71 65 107); user-select: text; }
 [hidden] { display: none !important; }

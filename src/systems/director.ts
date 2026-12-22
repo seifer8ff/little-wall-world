@@ -22,7 +22,7 @@ function enter(w: World, e: ActiveEvent, p: PhaseDef) {
   for (const key in p.add) w.modifiers.push({ key, mul: 1, add: p.add[key], until: e.until, source })
   if (p.situation) w.situations.push({ id: p.situation[0], urgency: p.situation[1], until: e.until, source })
   if (p.remember) for (const o of present(w)) o.memories[p.remember] = w.time
-  const a = typeof p.announce === 'function' ? p.announce(w) : p.announce
+  const a = typeof p.announce === 'function' ? p.announce(w, e) : p.announce
   if (a) announce(w, a)
   p.enter?.(w, e)
 }

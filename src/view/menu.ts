@@ -1,18 +1,16 @@
-import { tick } from '../core/index'
 import { events } from '../core/registry'
-import { rng } from '../core/rng'
 import { DAY, HOUR } from '../core/time'
 import type { World } from '../core/types'
 import { SEASONS } from '../core/time'
 import { yearOf } from '../core/world'
-import { birth } from '../systems/family'
 import { newsColor } from './bar'
+import { baby, next, nothing, reach, start, type Trial } from './trials'
 
 export interface MenuActions {
   world(): World
   testing(): boolean
-  /** Runs a change on a copy, so the real family is never touched. */
-  test(change: (w: World) => void, minutesPerSecond: number): void
+  /** Tries something on a copy, so the real family is never touched. Returns why it couldn't, or null. */
+  test(trial: Trial, minutesPerSecond: number): string | null
   stopTest(): void
   save(): string
   load(text: string): void
@@ -63,20 +61,38 @@ export function showMenu(panel: HTMLElement, a: MenuActions) {
   box.placeholder = 'Paste a saved valley here, then press Load'
   const note = el('p')
 
+  const said = el('p', '', 'said')
+  said.setAttribute('role', 'status')
+  const attempt = (text: string, trial: () => Trial, rate = 1) => button(text, () => {
+    const t = trial()
+    const go = () => {
+      const why = a.test(t, rate)
+      said.textContent = why ?? ''
+      if (!why) done()
+    }
+    if (!t.ahead) return go()
+    // Running ahead can take the tablet a few seconds, so say so first.
+    said.textContent = 'Running ahead\u2026'
+    setTimeout(go, 60)
+  })
+  const title = (id: string) => id[0].toUpperCase() + id.slice(1).replace('-', ' ')
+
   panel.replaceChildren(
     el('h2', 'Valley menu'),
     stats,
     el('h3', 'Try things on a test copy'),
     row(
-      ...[['1 minute a second', 1], ['1 hour a second', HOUR], ['6 hours a second', 6 * HOUR]].map(([t, n]) => button(String(t), () => { a.test(() => {}, Number(n)); done() })),
+      ...[['1 minute a second', 1], ['1 hour a second', HOUR], ['6 hours a second', 6 * HOUR]].map(([t, n]) => attempt(String(t), () => nothing, Number(n))),
       button('Back to the real valley', () => { a.stopTest(); done() }),
     ),
-    // Every event appears here by itself.
-    row(
-      ...events.all().map((e) => button(`Start: ${e.id}`, () => { a.test((w) => startSoon(w, e.id), 1); done() })),
-      button('A birth', () => { a.test((w) => { birth(w, rng(w, 'menu'), true) }, 1); done() }),
-      button('Skip to the next part', () => { a.test(nextPart, 1); done() }),
-    ),
+    said,
+    // Every event appears here by itself, and so do the parts of long ones.
+    row(attempt('Birth', () => baby), ...events.all().filter((e) => e.scale !== 'major').map((e) => attempt(title(e.id), () => start(e.id)))),
+    ...events.all().filter((e) => e.scale === 'major').map((e) => row(
+      attempt(title(e.id), () => start(e.id)),
+      ...e.phases.flatMap((p) => (p.part ? [attempt(`${title(e.id)}: ${p.part.name}`, () => reach(e.id, p.id))] : [])),
+    )),
+    row(attempt('Skip to the next part', next)),
     el('h3', 'Backup'),
     row(
       button('Show save', () => { box.value = a.save(); box.select(); note.textContent = 'Copy this text and keep it somewhere safe.' }),
@@ -88,17 +104,6 @@ export function showMenu(panel: HTMLElement, a: MenuActions) {
     closer(panel),
   )
   panel.hidden = false
-}
-let startSoon: (w: World, id: string) => void = () => {}
-export const setStarter = (f: typeof startSoon) => (startSoon = f)
-
-/** Runs ahead to the next part of a long event, such as the desert after the rains fail. */
-function nextPart(w: World) {
-  const major = () => w.events.active.filter((e) => events.get(e.id)?.scale === 'major').map((e) => e.id + e.phase).join()
-  const before = major()
-  if (before) for (let n = 0; n < 12 * DAY && major() === before; n++) tick(w)
-  // Let the land catch up with the change.
-  if (major()) for (let n = 0; n < 6 * HOUR; n++) tick(w)
 }
 
 function confirming(text: string, run: () => void) {

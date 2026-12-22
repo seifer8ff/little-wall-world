@@ -61,6 +61,7 @@ defineEvent({
 - The look of a disaster comes from its cues and phases. Ground colors are in `src/view/ground.ts`, weather in `src/view/sky.ts` and `src/view/air.ts`, and tile pictures in `src/view/land.ts`. `events/drought.ts` is the fullest example.
 - `enter`, `tick` and `exit` run your own code. `next` chooses a different following phase.
 - To kill someone, use `die(w, person, 'MESSAGE')` from `systems/family`, which handles the grave, the grief and the replacement. To take someone away, set `status` to `'away'`.
+- Give a phase `part: { name: 'high water' }` for a menu button that jumps straight to it. `after` waits for the land to catch up.
 - Try it from the hidden menu, where it appears by itself, or run `npm run sim -- --event blight --years 3 --log`.
 
 ## A visitor or animal

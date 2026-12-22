@@ -42,7 +42,9 @@ export interface PhaseDef {
   add?: Record<string, number>
   /** Tells the view to show something. Unknown cues are ignored. */
   cue?: string
-  announce?: Announcement | ((w: World) => Announcement | null)
+  /** Gives this part its own button in the hidden menu. `after` is how long the land takes to show it. */
+  part?: { name: string; after?: number }
+  announce?: Announcement | ((w: World, e: ActiveEvent) => Announcement | null)
   /** A memory given to everyone present. */
   remember?: string
   enter?(w: World, e: ActiveEvent): void
