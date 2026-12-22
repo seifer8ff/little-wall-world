@@ -35,6 +35,7 @@ The tiles are from [Roguelike Asset Series: Overworld](https://iknowkingrabbit.i
 
 - **The portraits** show whoever lives in the main house. People who move out leave the wall, but stay in the valley and in the news.
 - **Tap a portrait** to see who it is.
+- **Drag the map** to look around, on screens that can't show the whole valley.
 - **Tap the message bar** for recent history.
 - **Hold the message bar** for the hidden menu: a fast-forward test copy, event triggers, backups, and screen and speed readings.
 

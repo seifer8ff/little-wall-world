@@ -7,6 +7,7 @@ import { loadArt } from './view/art'
 import { Bar } from './view/bar'
 import { FamilyView } from './view/family'
 import { MapView } from './view/map'
+import { arrange } from './view/layout'
 import { Spotlight } from './view/spotlight'
 import { setStarter, showHistory, showMenu, type MenuActions } from './view/menu'
 
@@ -52,7 +53,7 @@ $('map').append(map.pic)
 const bar = new Bar()
 $('bar').append(bar.pic)
 const family = new FamilyView($('family'), showCard)
-const spotlight = new Spotlight($('card'), map.pic)
+const spotlight = new Spotlight($('card'), map.pic, (id) => family.frameOf(id))
 // In a fast test copy, everything is news, so only births, deaths and the like move the view.
 bar.onNews = (n) => { if (!test || test.rate <= 2 || n.importance > 2) spotlight.news(n, shown(), performance.now()) }
 
@@ -128,15 +129,28 @@ function frame(now: number) {
 }
 
 /* ---- fitting the screen ---- */
-let scale = 1
+let layout = arrange(1280, 800, 1)
 function fit() {
-  // Work in real pixels, so the art lands exactly on the Fire's grid even when
-  // the browser reports a smaller page.
+  // Work in real pixels, so the art lands exactly on the screen's grid even
+  // when the browser reports a smaller page, as the Fire does.
   const ratio = window.devicePixelRatio || 1
-  const px = Math.min((innerWidth * ratio) / 1280, (innerHeight * ratio) / 800)
-  scale = Math.abs(px - Math.round(px)) < 0.03 && px > 0.9 ? Math.round(px) : px
-  const s = $('stage').style
-  s.transform = `translate(${Math.max(0, Math.floor((innerWidth * ratio - 1280 * scale) / 2)) / ratio}px, ${Math.max(0, Math.floor((innerHeight * ratio - 800 * scale) / 2)) / ratio}px) scale(${scale / ratio})`
+  const w = Math.max(1, Math.round(innerWidth * ratio))
+  const h = Math.max(1, Math.round(innerHeight * ratio))
+  const l = (layout = arrange(w, h, ratio))
+  const stage = $('stage')
+  stage.classList.toggle('tall', l.tall)
+  Object.assign(stage.style, { width: `${w}px`, height: `${h}px`, transform: `scale(${1 / ratio})` })
+  const vars = { u: l.unit, menu: l.menu, face: l.cell.scale, cellw: l.cell.w, cellh: l.cell.h }
+  for (const [k, v] of Object.entries(vars)) stage.style.setProperty(`--${k}`, String(v))
+  for (const id of ['family', 'map', 'bar'] as const) {
+    const b = l[id]
+    Object.assign($(id).style, { left: `${b.x}px`, top: `${b.y}px`, width: `${b.w}px`, height: `${b.h}px` })
+  }
+  Object.assign($('tag').style, { top: `${l.map.y + 12 * l.menu}px`, right: `${w - l.map.x - l.map.w + 12 * l.menu}px` })
+  bar.fit(l)
+  family.fit(l)
+  spotlight.fit(l)
+  refresh()
 }
 addEventListener('resize', fit)
 fit()
@@ -147,7 +161,17 @@ function showCard(frame: number) {
   const p = w.people.find((o) => o.id === w.frames[frame]?.person)
   if (p) spotlight.tap(p, w, performance.now())
 }
-$('map').onclick = () => spotlight.clear()
+// Tap the map to put the view back, or drag it when the valley is bigger than the screen.
+let finger: { x: number; y: number; moved: boolean } | null = null
+$('map').addEventListener('pointerdown', (e) => { finger = { x: e.clientX, y: e.clientY, moved: false }; $('map').setPointerCapture(e.pointerId) })
+$('map').addEventListener('pointermove', (e) => {
+  if (!finger || (!finger.moved && Math.abs(e.clientX - finger.x) + Math.abs(e.clientY - finger.y) < 8)) return
+  $('map').classList.add('dragging')
+  spotlight.drag((e.clientX - finger.x) * devicePixelRatio, (e.clientY - finger.y) * devicePixelRatio, performance.now())
+  finger = { x: e.clientX, y: e.clientY, moved: true }
+})
+$('map').addEventListener('pointerup', () => { if (finger && !finger.moved) spotlight.clear() })
+for (const e of ['pointerup', 'pointercancel']) $('map').addEventListener(e, () => { finger = null; $('map').classList.remove('dragging') })
 
 const actions: MenuActions = {
   world: shown,
@@ -171,7 +195,7 @@ const actions: MenuActions = {
     return [
       `Year ${yearOf(w)}, ${season(w)}, ${Math.floor(h)}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`,
       `Stores: ${Object.entries(w.goods).map(([k, v]) => `${Math.round(v)} ${k}`).join(', ')}`,
-      `Screen: page ${innerWidth}x${innerHeight}, pixel ratio ${devicePixelRatio}, art scale ${scale.toFixed(3)}${scale === 1 || scale === 2 ? ' (sharp)' : ' (not exact)'}`,
+      `Screen: page ${innerWidth}x${innerHeight}, pixel ratio ${devicePixelRatio}, ${layout.tall ? 'upright' : 'sideways'}, ${layout.count} portraits, map scale ${layout.zoom.toFixed(2)}${Number.isInteger(layout.zoom) ? ' (sharp)' : ''}`,
       `Speed: ${fps.toFixed(1)} frames a second, slowest ${worst.toFixed(0)} ms`,
       `Browser: ${/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 'unknown'}`,
     ]

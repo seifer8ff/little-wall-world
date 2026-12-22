@@ -60,7 +60,12 @@ One on the second evening of each season: the planting feast, the midsummer fire
 - Night is deep blue, never fully black, with firelight, lit windows, moonlight on the water, and fireflies in spring and summer. Chimneys smoke in winter and at mealtimes.
 
 ### Screen
-- 1280x800. Portraits on the left (160 px), map on the right (35x22 tiles, 16 px tiles at 2x), message bar below the map (1120x96).
+- **Any screen works.** `src/view/layout.ts` arranges it from the real size, and again when it changes or turns. The Fire is the reference, and always pixel-exact.
+- **On the Fire (1280x800):** portraits on the left (160 px), map on the right (35x22 tiles, 16 px tiles at 2x), message bar below the map (1120x96).
+- **Sideways screens** keep that shape, with one to six portraits depending on the height.
+- **Upright screens** put up to four portraits in a row on top, then the map, then the news on two lines.
+- When frames are left out, those with someone in them come first.
+- A screen of another shape shows part of the valley, centered on home. It still moves to events, and dragging looks around for 45 seconds.
 - Portraits are 16x16 pixel art at 7x (112 px), with an activity icon and 15 dots, each worth two days of life.
 - Tapping can show information. It never changes the world.
 - **When someone is in the news,** their portrait opens large beside the message for 15 seconds. The dead are shown one last time.

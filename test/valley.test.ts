@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { NAMES } from '../src/content/names'
-import { fits } from '../src/core/font'
+import { fits, textWidth } from '../src/core/font'
 import { createWorld, fromText, tick, toText } from '../src/core/index'
 import { behaviors, events, systems } from '../src/core/registry'
 import { days, YEAR } from '../src/core/time'
@@ -10,6 +10,8 @@ import { door, finish, homeless, houseAt, houseById, mainHouse, members, ruin, s
 import { H, W, addGoods, announce, at, kind, modified, present, stage, waterLevel } from '../src/core/world'
 import { startEvent } from '../src/systems/director'
 import { die, marry } from '../src/systems/family'
+import { split } from '../src/core/font'
+import { ART, LINE, arrange, type Box } from '../src/view/layout'
 
 const START = 29_800_000
 const run = (w: World, minutes: number, each?: (w: World) => void) => {
@@ -309,4 +311,45 @@ it('goods never go below zero', () => {
   addGoods(w, 'grain', -999)
   expect(w.goods.grain).toBe(0)
   expect(at(34, 21)).toBe(W * H - 1)
+})
+
+describe('the screen layout', () => {
+  it('is exact on the Fire', () => {
+    const l = arrange(1281, 801, 1.3312)
+    expect(l).toMatchObject({ tall: false, count: 6, zoom: 2, letter: 7, cell: { scale: 1 } })
+    expect(l.map).toMatchObject({ w: 1120, h: 704 })
+  })
+  it('keeps everything on screen, without overlaps, at any size', () => {
+    for (const ratio of [1, 1.33, 2, 3]) for (let w = 200; w <= 4000; w += 190) for (let h = 200; h <= 4000; h += 170) {
+      const l = arrange(w, h, ratio)
+      const boxes: Box[] = [l.family, l.map, l.bar]
+      const where = `${w}x${h} at ${ratio}`
+      for (const b of boxes) {
+        expect(Math.min(b.x, b.y, b.w, b.h), where).toBeGreaterThanOrEqual(0)
+        expect(b.x + b.w, where).toBeLessThanOrEqual(w)
+        expect(b.y + b.h, where).toBeLessThanOrEqual(h)
+      }
+      expect(l.map.y + l.map.h, where).toBeLessThanOrEqual(l.bar.y)
+      if (l.tall) expect(l.family.y + l.family.h, where).toBeLessThanOrEqual(l.map.y)
+      else expect(l.family.x + l.family.w, where).toBeLessThanOrEqual(l.map.x)
+      expect(l.count, where).toBeGreaterThan(0)
+      // At least about half the valley stays in view.
+      expect((l.map.w * l.map.h) / (ART.w * ART.h * l.zoom ** 2), where).toBeGreaterThan(0.45)
+      expect(l.letter * (l.tall ? LINE.tall : LINE.wide), where).toBeLessThanOrEqual(l.map.w + 1)
+    }
+  })
+  it('shows fewer portraits when there is less room', () => {
+    expect(arrange(1920, 1080, 1).count).toBe(6)
+    expect(arrange(2532, 1170, 3).count).toBe(3)
+    expect(arrange(480, 270, 1).count).toBe(2)
+    expect(arrange(1170, 2532, 3)).toMatchObject({ tall: true, count: 3 })
+    expect(arrange(801, 1281, 1.3312)).toMatchObject({ tall: true, count: 4 })
+  })
+  it('breaks every message into two lines that fit an upright screen', () => {
+    const w = fresh(9)
+    const texts = new Set<string>()
+    run(w, 6 * YEAR, (v) => v.news.slice(-3).forEach((n) => texts.add(n.text)))
+    for (const e of events.all()) for (const p of e.phases) if (p.announce && typeof p.announce !== 'function') texts.add(p.announce.text.toUpperCase())
+    for (const t of texts) for (const line of split(t, LINE.tall)) expect(textWidth(line), t).toBeLessThanOrEqual(LINE.tall)
+  }, 60_000)
 })

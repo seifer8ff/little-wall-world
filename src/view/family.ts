@@ -1,8 +1,9 @@
 import { TRADES, LIFE, age, alive, levelOf, stage } from '../core/world'
 import { behaviors } from '../core/registry'
 import { days } from '../core/time'
-import type { Person, World } from '../core/types'
+import type { Cell, Person, World } from '../core/types'
 import { ICONS, canvas, css, pic } from './art'
+import type { Layout } from './layout'
 import { drawFace, faceKey } from './people'
 
 const DOTS = 15
@@ -11,13 +12,33 @@ const DOTS = 15
 export class FamilyView {
   private rows: { el: HTMLElement; face: CanvasRenderingContext2D; icon: CanvasRenderingContext2D; dots: CanvasRenderingContext2D; key: string }[] = []
   private flame = 0
+  private count = 6
+  /** Which of the family's frames each portrait shows. */
+  private slots: number[] = []
+  private layout: Layout | null = null
 
   constructor(private root: HTMLElement, private onTap: (slot: number) => void) {}
 
+  fit(l: Layout) { this.layout = l; this.count = l.count }
+  private people: (number | null)[] = []
+  /** The middle of someone's portrait on screen, if they have one. */
+  frameOf(id: number): Cell | null {
+    const n = this.people.indexOf(id)
+    if (n < 0 || !this.layout) return null
+    const { family, cell, tall } = this.layout
+    return { x: family.x + cell.w * (tall ? n + 0.5 : 0.5), y: family.y + cell.h * (tall ? 0.5 : n + 0.5) }
+  }
+
   update(w: World) {
-    while (this.rows.length < w.frames.length) this.addRow()
+    const all = w.frames.map((_, i) => i)
+    // On a small screen, frames with someone in them come first.
+    const used = (i: number) => w.frames[i].person !== null || w.frames[i].until > w.time
+    this.slots = (this.count < all.length ? [...all.filter(used), ...all.filter((i) => !used(i))] : all).slice(0, this.count)
+    this.people = this.slots.map((i) => w.frames[i].person)
+    while (this.rows.length < this.slots.length) this.addRow()
+    while (this.rows.length > this.slots.length) this.rows.pop()!.el.remove()
     this.rows.forEach((row, i) => {
-      const f = w.frames[i]
+      const f = w.frames[this.slots[i]]
       const p = alive(w, f.person)
       const icon = p ? (p.status === 'away' ? 'away' : behaviors.get(p.behavior ?? '')?.icon ?? '') : ''
       const lived = p ? Math.min(DOTS, Math.ceil((age(p, w) / LIFE) * DOTS)) : 0
@@ -46,7 +67,7 @@ export class FamilyView {
     el.setAttribute('aria-label', `Family member ${i + 1}`)
     const make = (cls: string, w: number, h: number) => { const [c, g] = canvas(w, h); c.className = cls; el.append(c); return g }
     this.rows.push({ el, face: make('face', 16, 16), icon: make('icon', 16, 16), dots: make('dots', DOTS * 2 - 1, 1), key: '' })
-    el.onclick = () => this.onTap(i)
+    el.onclick = () => this.onTap(this.slots[i])
     this.root.append(el)
   }
 }

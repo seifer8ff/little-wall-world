@@ -53,3 +53,12 @@ export function textWidth(text: string): number {
   return w
 }
 export const fits = (text: string) => textWidth(text) <= BAR_WIDTH
+
+/** Breaks a message into two lines of about the same length, but only if it needs it. */
+export function split(text: string, width: number): string[] {
+  if (textWidth(text) <= width) return [text]
+  const words = text.split(' ')
+  const ways = words.slice(1).map((_, n) => [words.slice(0, n + 1).join(' '), words.slice(n + 1).join(' ')])
+  const widest = (l: string[]) => Math.max(...l.map(textWidth))
+  return ways.length ? ways.reduce((a, b) => (widest(b) < widest(a) ? b : a)) : [text]
+}

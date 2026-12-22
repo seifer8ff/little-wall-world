@@ -1,7 +1,8 @@
-import { BAR_WIDTH, glyph, textWidth } from '../core/font'
+import { glyph, split, textWidth } from '../core/font'
 import { days, hours } from '../core/time'
 import type { News, NewsKind, World } from '../core/types'
 import { canvas, css } from './art'
+import { LINE, type Layout } from './layout'
 
 const COLORS: Record<NewsKind, string> = { good: 'Y', death: 'B', water: 'W', fire: 'O', strange: 'S' }
 export const newsColor = (k: NewsKind) => css(COLORS[k])
@@ -23,7 +24,19 @@ export class Bar {
   /** Called when fresh news appears, not when old news returns. */
   onNews: (n: News) => void = () => {}
 
-  constructor() { [this.pic, this.g] = canvas(BAR_WIDTH + 4, 13) }
+  private lines = 1
+
+  constructor() { [this.pic, this.g] = canvas(LINE.wide, 13) }
+
+  /** One long line, or two short ones in bigger letters. */
+  fit(l: Layout) {
+    this.lines = l.tall ? 2 : 1
+    this.pic.width = l.tall ? LINE.tall : LINE.wide
+    this.pic.height = l.tall ? 22 : 13
+    this.pic.style.width = `${this.pic.width * l.letter}px`
+    this.pic.style.height = `${this.pic.height * l.letter}px`
+    this.print(this.text, this.kind)
+  }
 
   /** Start again on a new world, or after catching up on missed time. */
   reset(w: World, seen: number) {
@@ -67,15 +80,26 @@ export class Bar {
     this.fading = 0
     this.shown = text + kind
     this.pic.style.opacity = '1'
+    this.print(text, kind)
+  }
+  private text = ''
+  private kind: NewsKind = 'good'
+  private print(text: string, kind: NewsKind) {
+    this.text = text
+    this.kind = kind
     this.g.clearRect(0, 0, this.pic.width, this.pic.height)
     this.g.fillStyle = newsColor(kind)
-    let x = Math.max(0, Math.floor((this.pic.width - textWidth(text)) / 2))
-    for (const c of text) {
-      if (c === ' ') { x += 4; continue }
-      const rows = glyph(c)
-      rows.forEach((r, y) => [...r].forEach((b, dx) => b === '1' && this.g.fillRect(x + dx, y + 3, 1, 1)))
-      x += rows[0].length + 1
-    }
+    const lines = this.lines > 1 ? split(text, this.pic.width) : [text]
+    const top = Math.floor((this.pic.height - lines.length * 10 + 3) / 2)
+    lines.forEach((line, n) => {
+      let x = Math.max(0, Math.floor((this.pic.width - textWidth(line)) / 2))
+      for (const c of line) {
+        if (c === ' ') { x += 4; continue }
+        const rows = glyph(c)
+        rows.forEach((r, y) => [...r].forEach((b, dx) => b === '1' && this.g.fillRect(x + dx, top + n * 10 + y, 1, 1)))
+        x += rows[0].length + 1
+      }
+    })
   }
 }
 /** The most important news, and the latest of those. */
