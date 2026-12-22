@@ -14,6 +14,7 @@ A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). One
 | Natural lifespan | 26 to 34 days, about 30 on average |
 | Great flood | 8 days |
 | Volcano aftermath | 16 days |
+| Great drought | About 20 days, then 7 to bloom |
 
 ### Family
 - The valley holds about nine people, and never more than eleven, in up to four houses. **The wall shows the main house.**
@@ -24,6 +25,11 @@ A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). One
 - **Skills** have named levels: capable, good, master. Better workers are faster and bring home more. Masters are rare.
 - Old graves crumble and become trees.
 
+### Fields
+- Each spring the family decides where to plant. Tired fields are left to go wild, and new ones are cleared, so no two years look the same. A field lasts two years at most.
+- The number of fields follows the number of people. Some get a fence.
+- In a drought, people plant beside the water that is left.
+
 ### Festivals
 One on the second evening of each season: the planting feast, the midsummer fire, the harvest supper, and lanterns for the dead. A hungry valley goes without.
 
@@ -33,17 +39,25 @@ One on the second evening of each season: the planting feast, the midsummer fire
 - An empty house goes dark. If nobody claims it, it falls down and the forest covers it.
 - When the main house is crowded, a young couple moves out. When it is too quiet, relatives come home.
 - Once in a while the family builds a great house and moves in, leaving the old one for someone else.
+- **New houses go somewhere new.** Recent sites are avoided, and each house gets one of five looks. A great house can have its wing on either side. Houses built in a drought are mud brick, and stay long after it ends.
 - **People build above the highest water that anyone alive remembers,** and as near the river as that allows. A great flood is forgotten within a lifetime.
 
 ### Disasters
-| | Great flood | Volcano |
-|---|---|---|
-| How often | About every two months | About every four months |
-| Warning | None: spring's melt never drains | A day and a half of smoke |
-| At its worst | A year of high water, with fishing from boats | Eleven hours of lava, which **always reaches the main house** |
-| Aftermath | A year of rich soil | A year of ash, a year of thin harvests, then a rich one |
-| The family | Shelters in any dry house | Flees, then sleeps around the fire until a new house is built, usually for a night or two |
-| Leaves behind | Ruined houses | Cooled lava that lasts about 90 days |
+| | Great flood | Volcano | Great drought |
+|---|---|---|---|
+| How often | About every two months | About every four months | As rare as the volcano |
+| Warning | None: spring's melt never drains | A day and a half of smoke | Three days while the land dries, tile by tile |
+| At its worst | A year of high water, with fishing from boats | Eleven hours of lava, which **always reaches the main house** | The lake shrinks to an oasis, and sand covers the valley |
+| Aftermath | A year of rich soil | A year of ash, a year of thin harvests, then a rich one | One day of rain, then a week of bloom |
+| The family | Shelters in any dry house | Flees, then sleeps around the fire until a new house is built, usually for a night or two | Farms and fishes at the oasis, and explores the ruins |
+| Leaves behind | Ruined houses | Cooled lava that lasts about 90 days | Mud brick houses. The wind uncovers a **buried pyramid**, then buries it again. Once everyone who saw it has died, it is forgotten |
+
+### Light and weather
+- **The ground has color where there is life:** around homes, fields, trees and water. The wild edges stay black.
+- The clock sets how much color shows, and the season sets which: fresh green, deep green, russet, then almost black in winter. Ash is gray and drought is sand.
+- The ground is plain tiles in four flat shades. Each tile changes by itself, one step at a time, so nothing fades or flashes.
+- Dawn and dusk have about an hour of faint light beams. Clear days have slow cloud shadows. Now and then a day is overcast, with light rain outside winter.
+- Night is deep blue, never fully black, with firelight, lit windows, moonlight on the water, and fireflies in spring and summer. Chimneys smoke in winter and at mealtimes.
 
 ### Screen
 - 1280x800. Portraits on the left (160 px), map on the right (35x22 tiles, 16 px tiles at 2x), message bar below the map (1120x96).
@@ -237,7 +251,7 @@ This needs the same save to give the same future on every device: seeded randomn
 
 1. **Tablet test.** Static map, portraits and message bar. Check scaling, sharpness and frame rate on the Fire.
 2. **Living valley.** Module system, seasons, day and night, food and wood, six aging people, the message bar, saving. The first behaviors are farm, chop wood, eat, sleep, teach and visit a grave. The first event is a **flock of birds**, because it tests the event system with nothing at stake.
-3. **Life and danger.** Marriage, births, festivals, skills and houses, then the great flood and the volcano as ordinary event modules. *Still to come: thin ice, and levees as a shared job.*
+3. **Life and danger.** Marriage, births, festivals, skills and houses, moving fields, then the great flood, the volcano and the great drought as ordinary event modules. *Still to come: thin ice, and levees as a shared job.*
 4. **Memory.** Inherited skills and memories, and graves becoming trees.
 5. **Shared family.** Snapshots in the repo.
 6. **Growing the world.** Traders, blight, friendships and feuds, aliens.

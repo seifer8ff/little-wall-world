@@ -50,7 +50,7 @@ describe('family life', () => {
       if (new Set(present(v).map((p) => stage(p, v))).size >= 4) varied++
       expect(present(v).length).toBeGreaterThanOrEqual(4)
       deaths = Math.max(deaths, v.graves.length)
-      expect(v.tiles && Object.keys(v.tiles).length).toBeLessThan(200)
+      expect(v.tiles && Object.keys(v.tiles).length).toBeLessThan(300)
     })
     expect(varied / samples).toBeGreaterThan(0.85)
     expect(deaths).toBeGreaterThan(10)
@@ -181,7 +181,62 @@ describe('disasters', () => {
   }, 60_000)
 })
 
+describe('fields', () => {
+  const spots = (w: World) => Object.keys(w.tiles).filter((k) => w.tiles[k].kind === 'f').sort().join()
+  it('move from year to year, and stay big enough to feed everyone', () => {
+    const w = fresh(7)
+    const seen = new Set([spots(w)])
+    for (let n = 0; n < 8; n++) {
+      run(w, YEAR)
+      seen.add(spots(w))
+      if (!w.events.active.some((e) => ['flood', 'drought', 'volcano'].includes(e.id))) expect(spots(w).split(',').length).toBeGreaterThan(17)
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(7)
+  }, 60_000)
+  it('are never plowed over a house, a grave or the fire', () => {
+    const w = fresh(9)
+    run(w, 6 * YEAR, (v) => {
+      if (v.time % 720) return
+      for (const h of v.houses) if (standing(h)) expect(kind(v, at(h.x, h.y))).toBe('H')
+      expect(kind(v, at(21, 12))).toBe('F')
+    })
+  }, 60_000)
+})
+
+describe('the drought', () => {
+  it('shrinks the lake, uncovers the pyramid, and ends in rain', () => {
+    for (const seed of [2, 5, 11]) {
+      const w = run(fresh(seed), days(16))
+      w.events.active = []
+      w.modifiers = []
+      w.situations = []
+      startEvent(w, 'drought')
+      let low = 99
+      let stone = 0
+      run(w, days(20), (v) => { low = Math.min(low, waterLevel(v)); stone = Math.max(stone, Object.values(v.tiles).filter((t) => t.kind === 'P').length); v.events.nextCheck = Infinity })
+      expect(low, `seed ${seed}`).toBeLessThan(4.5)
+      expect(stone, `seed ${seed}`).toBe(16)
+      expect(present(w).length, `seed ${seed}`).toBeGreaterThan(4)
+      expect(w.news.some((n) => /PYRAMID/.test(n.text)), `seed ${seed}`).toBe(true)
+      expect(Object.values(w.tiles).some((t) => 'PZ'.includes(t.kind)), `seed ${seed}`).toBe(false)
+      // Within a lifetime, the last person who saw it is gone.
+      run(w, days(36), (v) => { v.events.nextCheck = Infinity })
+      expect(w.news.some((n) => /RECALLS|FORGOTTEN/.test(n.text)), `seed ${seed}`).toBe(true)
+    }
+  }, 120_000)
+})
+
 describe('old saves', () => {
+  it('a family from the second version keeps its houses and its field', () => {
+    const text = readFileSync(new URL('./saves/v2.json', import.meta.url), 'utf8')
+    const old = JSON.parse(text)
+    const w = fromText(text)
+    expect(w.people.length).toBe(old.people.length)
+    expect(w.houses.length).toBe(old.houses.length)
+    expect(Object.values(w.tiles).filter((t) => t.kind === 'f').length).toBeGreaterThan(20)
+    run(w, days(20))
+    expect(present(w).length).toBeGreaterThan(4)
+  }, 60_000)
   it('a family from the first version carries on', () => {
     const text = readFileSync(new URL('./saves/v1.json', import.meta.url), 'utf8')
     const old = JSON.parse(text)
@@ -210,7 +265,7 @@ describe('modules', () => {
       expect(w.modifiers.filter((m) => m.source === e.id), e.id).toHaveLength(0)
       expect(w.actors.filter((a) => a.event === e.id), e.id).toHaveLength(0)
     }
-  })
+  }, 60_000)
   it('modifiers stack and expire without touching the base value', () => {
     const w = fresh()
     w.modifiers.push({ key: 'k', mul: 0.5, add: 0, until: w.time + 5, source: 'a' }, { key: 'k', mul: 0.5, add: 0, until: w.time + 10, source: 'b' })
@@ -226,7 +281,7 @@ describe('messages', () => {
   it('fit the bar even with the widest names', () => {
     for (const name of [...NAMES.f, ...NAMES.m]) {
       expect(name.length).toBeLessThanOrEqual(8)
-      for (const t of [`Old ${name} has died`, `${name} is born!`, `${name} died of hunger`, `${name} arrives`, `${name} is gone`, `${name} has drowned`, `${name} is lost to lava`, `${name} comes home`, `${name} moves out`]) expect(fits(t.toUpperCase()), t).toBe(true)
+      for (const t of [`Old ${name} has died`, `${name} is born!`, `${name} died of hunger`, `${name} arrives`, `${name} is gone`, `${name} has drowned`, `${name} is lost to lava`, `${name} comes home`, `${name} moves out`, `${name} finds a pyramid!`]) expect(fits(t.toUpperCase()), t).toBe(true)
     }
   })
   it('about people and places say who and where', () => {

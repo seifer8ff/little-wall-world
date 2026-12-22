@@ -67,6 +67,8 @@ export interface House {
   emptySince: number | null
   flooded: boolean
   style: number
+  /** A great house with its wing on the left. */
+  flip?: boolean
   path: number[]
 }
 export interface Grave { tile: number; name: string; born: number; died: number; style: number }

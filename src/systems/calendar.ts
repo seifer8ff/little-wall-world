@@ -1,6 +1,6 @@
 import { defineSystem } from '../core/registry'
 import { SEASON } from '../core/time'
-import { announce, season } from '../core/world'
+import { announce, season, situation } from '../core/world'
 
 const TURN = {
   spring: { text: 'Spring is here', kind: 'good' },
@@ -13,6 +13,8 @@ defineSystem({
   id: 'calendar',
   order: 0,
   tick(w) {
-    if (w.time % SEASON === 0) announce(w, { ...TURN[season(w)], importance: 2 })
+    if (w.time % SEASON) return
+    if (season(w) === 'winter' && situation(w, 'drought')) announce(w, { text: 'A winter without snow', kind: 'fire', importance: 2 })
+    else announce(w, { ...TURN[season(w)], importance: 2 })
   },
 })

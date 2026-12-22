@@ -8,6 +8,8 @@ import { H, HEARTH, W, age, alive, announce, at, dist, height, inMap, kind, modi
 
 /** One more than the wall can show, so there is usually a face for every frame. */
 const CROWDED = 7
+/** The style of house built from mud when there is no rain. */
+export const ADOBE = 9
 /** Fewer than this, and the main house feels empty. */
 const QUIET = 5
 /** Loss of condition per hour. */
@@ -19,25 +21,28 @@ const SOAKED = 1 / (24 * 3)
  * Picks a place to build. People like to be near the fire and the water, but
  * above the highest flood that anyone alive remembers. Nobody remembers for long.
  */
-function chooseSite(w: World, width: 2 | 4, water?: number): { x: number; y: number } | null {
+function chooseSite(w: World, width: 2 | 4, flip: boolean, water?: number): { x: number; y: number } | null {
   const known = water ?? Math.max(9, ...w.people.map((p) => p.highWater))
   const r = rng(w, 'site')
+  const past: { x: number; y: number }[] = w.modules.houses.past ?? []
   let best: { x: number; y: number } | null = null
   let top = -Infinity
   for (let y = 5; y < H - 3; y++) {
     for (let x = 1; x < W - width; x++) {
-      const spot = { x, y, w: width } as House
+      const spot = { x, y, w: width, flip } as House
       // Nobody sleeps well at the foot of the volcano.
       if (x + width > 24 && y < 8) continue
       const tiles = tilesOfHouse(spot)
-      if (tiles.some((i) => !'.Tts'.includes(kind(w, i)) || height[i] < known + 0.5)) continue
+      if (tiles.some((i) => !'.Ttsu'.includes(kind(w, i)) || height[i] < known + 0.5)) continue
       const d = door(spot)
-      if (!inMap(d.x, d.y) || !'.#Tts'.includes(kind(w, at(d.x, d.y))) || height[at(d.x, d.y)] < known + 0.5) continue
+      if (!inMap(d.x, d.y) || !'.#Ttsu'.includes(kind(w, at(d.x, d.y))) || height[at(d.x, d.y)] < known + 0.5) continue
       if (w.houses.some((h) => x < h.x + h.w + 1 && x + width + 1 > h.x && y < h.y + 4 && y + 4 > h.y)) continue
       const away = dist({ x: x + width / 2, y: y + 1 }, HEARTH)
       if (away < 4 || away > 15) continue
       const low = Math.min(...tiles.map((i) => height[i]))
-      const score = -Math.abs(away - 7) * 0.5 - low * 0.35 - tiles.filter((i) => kind(w, i) === 'T').length * 0.3 + r() * 3
+      const score = -Math.abs(away - 7) * 0.5 - low * 0.35 - tiles.filter((i) => kind(w, i) === 'T').length * 0.3 + r() * 4.5
+        // A new house wants a new view, not the last one's foundations.
+        - past.reduce((n, o) => n + Math.max(0, 5 - Math.abs(o.x - x) - Math.abs(o.y - y)), 0) * 0.9
       if (score > top) { top = score; best = { x, y } }
     }
   }
@@ -46,10 +51,14 @@ function chooseSite(w: World, width: 2 | 4, water?: number): { x: number; y: num
 
 function begin(w: World, width: 2 | 4): boolean {
   // When memory rules out every place, people settle for ordinary caution.
-  const spot = chooseSite(w, width) ?? chooseSite(w, width, 11)
+  const r = rng(w, 'begin')
+  const flip = width === 4 && r.chance(0.5)
+  const spot = chooseSite(w, width, flip) ?? chooseSite(w, width, flip, 11)
   if (!spot) return false
-  const h: House = { id: w.nextId++, ...spot, w: width, built: 0, begun: w.time, finished: 0, condition: 1, ruined: false, emptySince: null, flooded: false, style: 1 + (w.nextId % 2), path: [] }
+  const h: House = { id: w.nextId++, ...spot, w: width, built: 0, begun: w.time, finished: 0, condition: 1, ruined: false, emptySince: null, flooded: false, style: situation(w, 'drought') > 0 ? ADOBE : r.int(5), flip, path: [] }
   w.houses.push(h)
+  const d = w.modules.houses
+  d.past = [...(d.past ?? []), { x: h.x, y: h.y }].slice(-5)
   clearSite(w, h)
   announce(w, { text: width === 4 ? 'A great house is begun' : 'A new house is begun', kind: 'good', importance: homeless(w) ? 2 : 1, at: middle(h) })
   return true

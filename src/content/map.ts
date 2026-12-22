@@ -3,10 +3,10 @@
 //   M m  mountains        ~  lake and river     T  tree
 //   V    volcano          .  open ground        #  path
 //   S    shed             W  well   F  hearth
-//   f    field            g  grave plot         =  fence
+//   g    grave plot
 //   o    wood pile        d  dock
 //
-// Houses aren't on the map. The family builds them, and they fall down again.
+// Houses, fields and fences aren't on the map. The family makes them, and moves them.
 export const KINDS = [
   'MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM',
   'MMMMMMMMMMMMMMMMMMMMMMMMMMVVVVMMMMM',
@@ -18,22 +18,22 @@ export const KINDS = [
   '.TT...T..~~~TTT..........TTTT.T....',
   'TTTTT....~~TTTT.........T..T.T.....',
   'TTTT.....~~.TTTT..........T........',
-  '..T.......~..TTTT.....====......TT.',
+  '..T.......~..TTTT...............TT.',
   'TTT........~..TToo...............TT',
   'TT..........~~.T..W.#FS..........TT',
   '......~~~...~~#######......ggggg...',
   '...~~~~~~~~..~~.....#######ggggg...',
   '.~~~~~~~~~~~.~~.....#......ggggg...',
   '.~~~~~~~~~~~~~......#......ggggg...',
-  '.~~~~~~~~~~~~~....fffffff..TTTTT...',
-  '.~~~~~~~~~~~ddd...fffffff.TTTTT....',
-  '..~~~~~~~~~~~~~...fffffffTTTTTTT...',
-  '..~~~~~~~~~~~~....fffffffTTTTTTT...',
+  '.~~~~~~~~~~~~~.............TTTTT...',
+  '.~~~~~~~~~~~ddd...........TTTTT....',
+  '..~~~~~~~~~~~~~..........TTTTTTT...',
+  '..~~~~~~~~~~~~...........TTTTTTT...',
   'TT~~~~~~~~~~~.......TTTTTTTTT......',
 ]
 
-// Height of each tile, in half steps: '8' is the normal waterline, lower is
-// under water, higher is dry land. The water system floods from the bottom up.
+// Height o. each tile, in hal. steps: '8' is the normal waterline, lower is
+// under water, higher is dry land. The water system .loods .rom the bottom up.
 export const HEIGHTS = [
   'wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww',
   'wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww',

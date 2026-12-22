@@ -1,6 +1,6 @@
 # Living Valley
 
-A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). One family farms, fishes, marries, builds and grows old, while the seasons change around them and, now and then, the river or the volcano takes something back. A season lasts two real days, and a life lasts about a month.
+A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). One family farms, fishes, marries, builds and grows old, while the seasons change around them and, now and then, the river, the volcano or a long drought takes something back. A season lasts two real days, and a life lasts about a month.
 
 See [PLAN.md](PLAN.md) for the full design and [docs/ADDING.md](docs/ADDING.md) for adding behaviors and events.
 

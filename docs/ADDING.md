@@ -58,6 +58,7 @@ defineEvent({
 
 - `modify` multiplies a value and `add` adds to it. Both end with the phase. Values so far: `cropGrowth`, `fishing`, `woodUse`, `light`, `wear` (of houses), `ice`, `waterLevel` (8 is normal, and each step is half a tile of height).
 - Situations that people already answer: `gathering` (everyone comes to the fire), `danger` (everyone leaves the houses and waits at the situation's `x`, `y`, so set those in `enter`) and `hardship` (feasts are cancelled).
+- The look of a disaster comes from its cues and phases. Ground colors are in `src/view/ground.ts`, weather in `src/view/sky.ts` and `src/view/air.ts`, and tile pictures in `src/view/land.ts`. `events/drought.ts` is the fullest example.
 - `enter`, `tick` and `exit` run your own code. `next` chooses a different following phase.
 - To kill someone, use `die(w, person, 'MESSAGE')` from `systems/family`, which handles the grave, the grief and the replacement. To take someone away, set `status` to `'away'`.
 - Try it from the hidden menu, where it appears by itself, or run `npm run sim -- --event blight --years 3 --log`.

@@ -2,7 +2,7 @@ import { systemsInOrder } from './registry'
 import { DAY } from './time'
 import type { World } from './types'
 
-export const VERSION = 2
+export const VERSION = 3
 /** Upgrades from version N to N+1. Never edit an old one: families depend on it. */
 const upgrades: Record<number, (w: any) => void> = {
   // The first families lived in six fixed places, in a house drawn on the map.
@@ -18,6 +18,12 @@ const upgrades: Record<number, (w: any) => void> = {
       Object.assign(p, { household: w.mainHouse, kin: [-1], spouse: null, bond: null, highWater: 11, grown: '', levels: {}, plan: [], behavior: null })
     }
     delete w.modules.family
+  },
+  // The field and the fence were painted on the map until the family learned to move them.
+  2(w) {
+    for (let y = 17; y < 21; y++) for (let x = 18; x < 25; x++) w.tiles[y * 35 + x] ??= { kind: 'f', since: w.time }
+    for (let x = 22; x < 26; x++) w.tiles[10 * 35 + x] ??= { kind: '=', since: w.time }
+    if (w.modules.fields) w.modules.fields.plots = [{ x: 18, y: 17, w: 7, h: 4, year: 0, wet: false, fence: [372, 373, 374, 375] }]
   },
 }
 

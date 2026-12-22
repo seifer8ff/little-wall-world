@@ -100,7 +100,7 @@ defineEvent({
   when: (w) => w.time > days(24) && standing(mainHouse(w)),
   weight: () => 0.35,
   cooldown: days(110),
-  conflictsWith: ['flood'],
+  conflictsWith: ['flood', 'drought'],
   phases: [
     // Houses hold on until the end, so that the lava has something to take.
     { id: 'rumble', lasts: days(1.5), cue: 'smoke', modify: { wear: 0 }, announce: { text: 'The mountain is smoking', kind: 'fire', importance: 3, at: MOUTH } },

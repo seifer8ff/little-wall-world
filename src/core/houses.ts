@@ -9,7 +9,7 @@ export const houseAt = (w: World, i: number): House | undefined => {
   const { x, y } = cellOf(i)
   return w.houses.find((h) => x >= h.x && x < h.x + h.w && y >= h.y && y < h.y + 2)
 }
-export const door = (h: House): Cell => ({ x: h.x + 1, y: h.y + 2 })
+export const door = (h: House): Cell => ({ x: h.x + (h.flip ? 3 : 1), y: h.y + 2 })
 export const houseById = (w: World, id: number) => w.houses.find((h) => h.id === id)
 export const standing = (h?: House): h is House => !!h && h.built >= 1 && !h.ruined
 export const mainHouse = (w: World) => houseById(w, w.mainHouse)
@@ -65,7 +65,7 @@ export function finish(w: World, h: House) {
   const start = at(door(h).x, door(h).y)
   for (const c of [door(h), ...(findPath(w, door(h), HEARTH, true) ?? [])]) {
     const i = at(c.x, c.y)
-    if (i === start ? kind(w, i) !== '#' : '.ts'.includes(kind(w, i))) { setTile(w, i, '#'); h.path.push(i) }
+    if (i === start ? kind(w, i) !== '#' : '.tsu'.includes(kind(w, i))) { setTile(w, i, '#'); h.path.push(i) }
   }
 }
 /** A house falls: its people go to the main house, and the forest starts to take it back. */

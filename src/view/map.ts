@@ -1,10 +1,13 @@
 import type { Actor, Cell, Person, World } from '../core/types'
 import { SEASON } from '../core/time'
-import { houseById, shelter, standing, underWater } from '../core/houses'
-import { H, HEARTH, W, at, cellOf, daylight, hour, isIce, isWater, present, season, stock } from '../core/world'
+import { H, HEARTH, W, at, cellOf, daylight, isIce, isWater, present, season } from '../core/world'
 import { cues } from '../systems/director'
 import { canvas, css, pic, type Pic } from './art'
 import { Land, ashfall } from './land'
+import { Ground } from './ground'
+import { Air } from './air'
+import { firelight } from './light'
+import { dryness } from './sky'
 import { bedroll, body } from './people'
 
 const TILE_MS = 2800
@@ -14,6 +17,8 @@ export class MapView {
   readonly pic: Pic
   private g: CanvasRenderingContext2D
   private land = new Land()
+  private ground = new Ground()
+  private air = new Air()
   private night: Pic
   private ng: CanvasRenderingContext2D
   private flip = 0
@@ -21,12 +26,13 @@ export class MapView {
 
   constructor() {
     [this.pic, this.g] = canvas(W * 16, H * 16)
-    ;[this.night, this.ng] = canvas(W * 8, H * 8)
+    ;[this.night, this.ng] = canvas(W, H)
   }
 
   /** Call after the world has moved on. */
   update(w: World) {
     this.land.update(w)
+    this.ground.update(w)
     this.shade(w)
   }
 
@@ -34,6 +40,7 @@ export class MapView {
   draw(w: World, now: number, ms: number, length: number) {
     if (now - this.flip > 700) { this.flip = now; this.land.animate() }
     const g = this.g
+    g.drawImage(this.ground.pic, 0, 0)
     g.drawImage(this.land.pic, 0, 0)
     const people = present(w).map((p) => ({ p, ...this.where(p, ms, length) })).filter((o) => o.shown)
     people.sort((a, b) => a.y - b.y)
@@ -43,7 +50,9 @@ export class MapView {
     if (show.includes('bonfire')) g.drawImage(pic(`A${Math.floor(now / 300) % 2},18`), HEARTH.x * 16 - 8, HEARTH.y * 16 - 18, 32, 32)
     if (show.includes('lanterns')) for (const v of w.graves) { const c = cellOf(v.tile); g.drawImage(pic(`A${Math.floor(now / 400 + v.tile) % 2},18`), c.x * 16 + 5, c.y * 16 + 10, 6, 6) }
     if (show.includes('smoke') || show.includes('lava')) this.smoke(now, show.includes('lava'))
+    this.air.below(g, w, now)
     g.drawImage(this.night, 0, 0, W * 16, H * 16)
+    this.air.above(g, w, now)
     // Ash hangs in the air as well as lying on the ground.
     const ash = ashfall(w)
     const burning = show.includes('lava')
@@ -53,7 +62,7 @@ export class MapView {
       if (burning) this.fall(now, 200, 'g', 2)
       else if (ash > 0.3) this.fall(now, Math.round(150 * ash), 'g', 2)
     }
-    if (season(w) === 'winter' && w.time % SEASON < 900 && length > 1000) this.fall(now, 70, 'W')
+    if (season(w) === 'winter' && dryness(w) === 0 && w.time % SEASON < 900 && length > 1000) this.fall(now, 70, 'W')
   }
 
   private where(p: Person, ms: number, length: number) {
@@ -174,38 +183,19 @@ export class MapView {
     }
   }
 
-  /** Darkness is a half-size layer with holes cut around the fire and windows. */
+  /** Darkness is one square per tile, lifted in steps around fires and windows. */
   private shade(w: World) {
     const g = this.ng
-    const dark = (1 - daylight(w)) * 0.62
-    g.globalCompositeOperation = 'source-over'
-    g.clearRect(0, 0, W * 8, H * 8)
+    const dark = 1 - daylight(w)
+    g.clearRect(0, 0, W, H)
     if (dark <= 0) return
-    g.fillStyle = `rgba(6,4,22,${dark})`
-    g.fillRect(0, 0, W * 8, H * 8)
-    const hole = (c: Cell, r: number, strength: number) => {
-      g.globalCompositeOperation = 'destination-out'
-      for (const k of [1, 0.75, 0.5]) {
-        g.fillStyle = `rgba(0,0,0,${strength * 0.45})`
-        const n = Math.round(r * k)
-        for (let y = -n; y <= n; y++) {
-          const half = Math.floor(Math.sqrt(n * n - y * y))
-          g.fillRect(c.x * 8 + 4 - half, c.y * 8 + 4 + y, half * 2 + 1, 1)
-        }
-      }
-      g.globalCompositeOperation = 'source-over'
+    const fire = firelight(w)
+    for (let i = 0; i < W * H; i++) {
+      const a = Math.round(dark * (1 - Math.min(1, fire[i] * 1.15)) * 5) / 5
+      if (!a) continue
+      const { x, y } = cellOf(i)
+      g.fillStyle = `rgba(9,10,40,${a * 0.54})`
+      g.fillRect(x, y, 1, 1)
     }
-    const h = hour(w)
-    const show = cues(w)
-    if (stock(w, 'wood') > 0) hole(HEARTH, show.includes('bonfire') ? 52 : show.includes('feast') ? 40 : 30, h > 23 || h < 5 ? 0.55 : 1)
-    // A lit window means someone is home and awake.
-    const lit = new Set(present(w).filter((p) => p.inside && p.behavior !== 'sleep').map((p) => shelter(w, p)?.id))
-    for (const id of lit) {
-      const o = id === undefined ? undefined : houseById(w, id)
-      if (standing(o) && !underWater(w, o)) hole({ x: o.x + o.w / 2 - 0.5, y: o.y + 0.5 }, o.w * 7, 1)
-    }
-    if (show.includes('lanterns')) for (const v of w.graves) hole(cellOf(v.tile), 9, 0.8)
-    if (show.includes('lava')) hole({ x: 27.5, y: 2 }, 34, 1)
-    for (const key in w.tiles) if (w.tiles[key].kind === 'L' || w.tiles[key].kind === 'X') hole(cellOf(Number(key)), 9, 0.7)
   }
 }

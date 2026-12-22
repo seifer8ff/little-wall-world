@@ -1,5 +1,5 @@
 import { NAMES } from '../content/names'
-import { finish, houseById, middle, members } from '../core/houses'
+import { door, finish, houseById, middle, members } from '../core/houses'
 import { defineSystem, traits } from '../core/registry'
 import { hash, rng, type Rng } from '../core/rng'
 import { DAY, HOUR, days, hours } from '../core/time'
@@ -118,7 +118,7 @@ function birth(w: World, r: Rng): boolean {
   const [a, b] = couples[0].c
   const p = newPerson(w, r, w.time, [a, b])
   const h = houseById(w, p.household)
-  if (h) Object.assign(p, { x: h.x + 1, y: h.y + 2 })
+  if (h) Object.assign(p, door(h))
   announce(w, { text: a.sex === b.sex ? `${p.name} is adopted!` : `${p.name} is born!`, kind: 'good', importance: 3, who: [p.id, a.id, b.id], at: h ? middle(h) : HOME })
   return true
 }
