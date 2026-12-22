@@ -1,0 +1,5 @@
+node_modules/
+dist/
+# The original tile art may not be shared on its own. See README.
+art/
+*.log
