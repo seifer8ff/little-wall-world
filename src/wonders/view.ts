@@ -2,7 +2,7 @@ import { hash, noise } from '../core/rng'
 import { glyph, textWidth } from '../core/font'
 import { canvas, css, pic, readTile, type Pic } from '../view/art'
 import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder, type WonderKind } from './land'
-import { DAY, growth, hauling, progress, wet, type Age, type House, type Kind, type Town } from './sim'
+import { DAY, crop, hauling, progress, wet, type Age, type House, type Kind, type Town } from './sim'
 
 const PW = W * 16
 const PH = H * 16
@@ -111,6 +111,8 @@ class Standing {
 
 interface Walker { town: number; step: number; way: 1 | -1; load: boolean; speed: number; look: number; x: number; y: number }
 
+/** What grows in a yard once the land is dry. */
+const DESERT: Record<string, string> = { 'T4,21': 'T0,18', 'T4,20': 'T6,3', 'T1,18': 'T7,3' }
 /** Houses come in several shapes. Each people paints its roofs: first for pitched ones, then flat. */
 const SHAPES = ['T1,2', 'T1,3', 'T1,3', 'T5,5', 'T5,4', 'T1,2', 'T2,3']
 const ROOF: Record<Town['color'], [string, string]> = { R: ['', ''], b: ['@OBBb', '@RBrb'], G: ['@OG', '@RG'] }
@@ -126,7 +128,7 @@ export class View {
   private falling: Falling[] = []
   private splashes: { x: number; y: number; t: number }[] = []
   private walkers: Walker[] = []
-  private owner: (['field' | 'road' | 'lane' | 'quarry', number] | undefined)[] = []
+  private owner: (['field' | 'road' | 'lane' | 'quarry', number, number?, number?] | undefined)[] = []
   private last = 0
   private gold = 0
   private gloom = 0
@@ -144,7 +146,7 @@ export class View {
     this.owner = []
     for (const [x, y] of a.lanes) this.owner[at(x, y)] = ['lane', 0]
     a.towns.forEach((t, n) => {
-      for (const [x, y] of t.fields) this.owner[at(x, y)] = ['field', n]
+      t.farms.forEach((f, b) => f.cells.forEach(([x, y], k) => { this.owner[at(x, y)] = ['field', n, b, k] }))
       for (const [x, y] of t.road) this.owner[at(x, y)] = ['road', n]
       // Cut stone waits where the road begins.
       const [qx, qy] = t.road[0]
@@ -158,8 +160,10 @@ export class View {
     const y = Math.floor(i / W)
     const n = noise(a.seed, 'look', i)
     if (y < TOP) {
-      if (y < 2) return `sky|T${7 + (x % 2)},${26 + (y % 2)}`
-      return `sky|T${7 + (x % 2)},${18 + y}`
+      // The heights turn gold as the land dries.
+      const gold = this.dry(a, i)
+      if (y < 2) return `sky|T${7 + (x % 2)},${(gold ? 24 : 26) + (y % 2)}`
+      return `sky|T${7 + (x % 2)},${(gold ? 16 : 18) + y}`
     }
     if (inLake(x, y) || wet(a, i)) {
       const deep = inLake(x, y) || a.water - a.height[i] > 0.08
@@ -169,7 +173,8 @@ export class View {
     const days = a.hour / DAY
     // Grass wears away only where people walk. Nothing is cleared in a square.
     const wear = worn[i] + (noise('wear', i) - 0.5) * 0.36 + (noise('patch', x >> 1, y >> 1) - 0.5) * 0.2
-    const ground = wear > 0.86 ? 'sand' : wear > 0.62 ? 'dust' : wear > 0.36 ? 'worn' : ''
+    const dry = this.dry(a, i)
+    const ground = dry ? (wear > 0.86 ? 'earth' : wear > 0.62 ? 'packed' : wear > 0.36 ? 'dune2' : '') : wear > 0.86 ? 'sand' : wear > 0.62 ? 'dust' : wear > 0.36 ? 'worn' : ''
     const own = this.owner[i]
     if (own?.[0] === 'quarry') return `stone|${days > 5 && n < 0.6 ? 'T0,30' : 'T3,23'}`
     if (own?.[0] === 'road') {
@@ -179,21 +184,44 @@ export class View {
     }
     if (own?.[0] === 'lane' && r <= city) return `lane|${n < 0.2 ? 'T6,30' : ''}`
     const thing = yards.get(i)
-    if (thing) return `${ground || 'g3'}|${thing}`
+    if (thing) return `${ground || (dry ? 'dune1' : 'g3')}|${dry ? (DESERT[thing] ?? thing) : thing}`
     if (own?.[0] === 'field') {
-      const t = a.towns[own[1]]
-      const k = t.fields.findIndex(([u, v]) => u === x && v === y)
-      if (k < t.plowed) {
-        const grown = growth(a, t)
-        return `soil|T8,29 ${grown < 0.18 ? '' : grown < 0.45 ? '=seedling' : grown < 0.85 ? 'A0,1' : 'A0,2@OY'}`
+      const grown = crop(a, a.towns[own[1]].farms[own[2]!], own[3]!)
+      if (grown !== null) {
+        return `soil|T8,29 ${grown < 0.07 ? '' : grown < 0.35 ? '=seedling' : grown < 0.85 ? 'A0,1' : 'A0,2@OY'}`
       }
     }
+    if (dry) return this.desert(a, i, ground, city)
     if (ground) return `${ground}|${ground === 'worn' && n < 0.3 ? 'A0,1' : n > 0.94 && ground !== 'sand' ? 'T1,18' : ''}`
     // Woods stand back as the city spreads, and thin out rather than stop.
     const shade = r < city + 4 + noise('edge', i) * 3 ? 'g3' : n < 0.7 ? 'g2' : 'g1'
     const thick = 0.12 + 0.34 * Math.min(1, Math.max(0, r - city) / 5)
     if (noise(a.seed, 'wood', x >> 2, y >> 1) < 0.6 && noise('tree', i) < thick * 1.5) return `${shade}|T4,${19 + (hash(i) % 3)}`
     return `${shade}|${n < 0.24 ? 'A0,1' : n < 0.3 ? 'T1,18' : ''}`
+  }
+
+  /** The jungle of the last age withers over the first days, tile by tile. */
+  private dry(a: Age, i: number) {
+    const x = i % W
+    const y = Math.floor(i / W)
+    // A mountain is four tiles, and turns as one.
+    if (y < TOP) return noise('peak', x >> 1, y >> 1) < (a.hour + 10) / (3.5 * DAY)
+    return noise('dry', x >> 1, y >> 1) * 0.7 + noise('dries', i) * 0.3 < (a.hour + 10) / (3.5 * DAY)
+  }
+  private desert(a: Age, i: number, ground: string, city: number): string {
+    const x = i % W
+    const y = Math.floor(i / W)
+    const n = noise(a.seed, 'look', i)
+    // A little green holds on beside the lake.
+    const shore = Math.sqrt((x - 3) ** 2 / 9 + (y - 12) ** 2 / 3)
+    if (shore < 1.75 && !ground) return `g3|${n < 0.34 ? 'T0,18' : n < 0.7 ? 'A0,1' : n < 0.8 ? 'T1,18' : ''}`
+    if (ground) return `${ground}|${n < 0.05 ? 'T7,3' : n > 0.9 ? 'T6,29' : ''}`
+    const base = `dune${1 + (Math.floor(noise('dune', Math.floor((x + y * 2) / 5), y >> 1) * 2.4) % 2)}`
+    const far = ring(a.site, x, y) > city + 2
+    // Dead trees are left from the jungle. People burn them, so they go as the days pass.
+    const wood = noise(a.seed, 'wood', x >> 2, y >> 1) < 0.6 && noise('tree', i) < 0.42 * Math.max(0.16, 1 - a.hour / (16 * DAY))
+    if (wood && far) return `${base}|${n < 0.4 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T4,18'}`
+    return `${base}|${n < 0.035 ? 'T6,3' : n < 0.06 ? 'T7,3' : n < 0.07 && far ? 'T6,5' : n < 0.1 && far ? 'T0,18' : ''}`
   }
 
   private ground(a: Age, now: number) {
@@ -224,6 +252,7 @@ export class View {
     for (let i = TOP * W; i < W * H; i++) { const r = ring(a.site, i % W, Math.floor(i / W)); if (r <= 3) worn[i] = Math.max(worn[i], busy * [1.05, 0.92, 0.66, 0.45][r]) }
     const COLORS: Record<string, RGB> = {
       sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], worn: [74, 84, 44], dust: [108, 92, 54], sand: [142, 106, 62], road: [112, 80, 50], lane: [122, 92, 58],
+      dune1: [172, 128, 74], dune2: [160, 117, 67], packed: [142, 101, 59], earth: [126, 88, 53],
       soil: [78, 50, 35], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
     }
     for (let i = 0; i < W * H; i++) {
@@ -240,6 +269,15 @@ export class View {
           const h = hash('speck', i, k)
           g.fillStyle = rgb(COLORS[base], k < 4 ? 1.16 : 0.86)
           g.fillRect(x + (h % 8) * 2, y + ((h >> 4) % 8) * 2, 2, 2)
+        }
+      }
+      if (base.startsWith('dune')) {
+        // Wind ripples run on from tile to tile.
+        for (let v = y; v < y + 16; v++) for (let u = x; u < x + 16; u++) {
+          const w = (((v + Math.floor(u * 0.28 + Math.sin(u / 23 + v / 31) * 3)) % 9) + 9) % 9
+          if (w > 1) continue
+          g.fillStyle = rgb(COLORS[base], w ? 1.09 : 0.88)
+          g.fillRect(u, v, 1, 1)
         }
       }
       for (const p of art.split(' ')) if (p) g.drawImage(pic(p), x, y)

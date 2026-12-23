@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { fits } from '../src/core/font'
 import { H, SIZE, TOP, W, at, findSite, inLake, ring, type Cell, type Wonder, type WonderKind } from '../src/wonders/land'
-import { DAY, newAge, over, progress, step } from '../src/wonders/sim'
+import { DAY, crop, newAge, over, progress, step } from '../src/wonders/sim'
 
 const seeds = Array.from({ length: 40 }, (_, i) => i + 1)
 
@@ -34,8 +34,8 @@ describe('placing wonders', () => {
         const homes = t.plots.flatMap(({ x, y }): Cell[] => [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]])
         houses += t.plots.length
         const yards = t.plots.flatMap((p) => p.yard.map((o): Cell => [o.x, o.y]))
-        for (const c of [...homes, ...yards, ...t.fields]) { expect(used.has(at(...c)), `seed ${seed} at ${c}`).toBe(false); used.add(at(...c)) }
-        for (const c of [...homes, ...yards, ...t.fields, ...t.road]) for (const o of [...a.standing, a.site]) expect(ring(o, ...c)).toBeGreaterThan(0)
+        for (const c of [...homes, ...yards, ...t.farms.flatMap((f) => f.cells)]) { expect(used.has(at(...c)), `seed ${seed} at ${c}`).toBe(false); used.add(at(...c)) }
+        for (const c of [...homes, ...yards, ...t.farms.flatMap((f) => f.cells), ...t.road]) for (const o of [...a.standing, a.site]) expect(ring(o, ...c)).toBeGreaterThan(0)
       }
       expect(houses, `seed ${seed}`).toBeGreaterThan(8)
     }
@@ -54,6 +54,21 @@ describe('an age', () => {
       expect(a.fallen).toBe(1)
       for (const t of a.towns) expect(t.houses).toHaveLength(0)
       for (const n of a.news) expect(fits(n.text.toUpperCase()), n.text).toBe(true)
+    }
+  })
+  it('never brings the whole harvest in at once', () => {
+    for (const seed of seeds.slice(0, 15)) {
+      const a = newAge(seed)
+      while (a.phase !== 'gold') {
+        step(a)
+        if (a.phase !== 'build' || a.hour < 14 * DAY || a.hour % 6) continue
+        // Locusts are meant to leave bare fields behind.
+        if (a.news.some((n) => /Locusts/.test(n.text) && a.hour - n.hour < 40)) continue
+        const tiles = a.towns.flatMap((t) => t.farms.flatMap((f) => f.cells.map((_, k) => crop(a, f, k)))).filter((g) => g !== null)
+        const ripe = tiles.filter((g) => g > 0.85).length / tiles.length
+        expect(tiles.filter((g) => g === 0).length / tiles.length, `bare: seed ${seed}, day ${a.hour / DAY}`).toBeLessThan(0.6)
+        expect(ripe, `seed ${seed}, day ${a.hour / DAY}`).toBeLessThan(0.6)
+      }
     }
   })
 })

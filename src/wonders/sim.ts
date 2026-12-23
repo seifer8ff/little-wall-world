@@ -20,6 +20,17 @@ const LASTS: Partial<Record<Phase, number>> = { camp: 2, settle: 4, gold: 3, flo
 export type Kind = 'good' | 'bad' | 'sad' | 'water' | 'gold'
 export interface News { hour: number; text: string; kind: Kind }
 export interface House { plot: number; since: number; burning?: number }
+/** One field, which keeps its own time. */
+export interface Farm {
+  cells: Cell[]
+  /** The hour it was first plowed, or null while it's still wild. */
+  opened: number | null
+  sown: number
+  /** Hours from sowing to ripe. */
+  ripens: number
+  /** Its turn in the harvest, from 0 to 1. The whole valley's fields are spread evenly. */
+  turn: number
+}
 export interface Town {
   name: string
   color: 'R' | 'b' | 'G'
@@ -27,11 +38,8 @@ export interface Town {
   look: number
   road: Cell[]
   plots: Plot[]
-  fields: Cell[]
+  farms: Farm[]
   houses: House[]
-  /** How many of its field tiles are in use, and the hour they were last sown. */
-  plowed: number
-  sown: number
   people: number
   food: number
   /** Stones it has carried so far. */
@@ -81,17 +89,38 @@ export function newAge(seed: number, standing = ruins(seed)): Age {
   return {
     seed, hour: 0, phase: 'camp', since: 0, stones: 0, water: 0, fallen: 0.03, nextEvent: 8 * DAY, lastEvent: '', told: [],
     standing, site, lanes: city.lanes, height: heights(site),
-    news: [{ hour: 0, text: 'A new age begins', kind: 'good' }],
-    towns: city.quarters.map((p, i) => ({
-      ...TOWNS[i], ...p, houses: [], plowed: 0, sown: 0, people: 3, food: 60, given: 0, idleUntil: 0, richUntil: 0, drowned: false,
+    news: [{ hour: 0, text: 'The jungle turns to dust', kind: 'sad' }],
+    towns: city.quarters.map(({ road, plots, fields }, i) => ({
+      ...TOWNS[i], road, plots, houses: [],
+      farms: fields.map((cells, n) => ({ cells, opened: null, sown: 0, ripens: ROUND, turn: ((n * TOWNS.length + i) * 0.618 + noise(seed, 'turn')) % 1 })),
+      people: 3, food: 60, given: 0, idleUntil: 0, richUntil: 0, drowned: false,
     })),
   }
 }
 
 export const wet = (a: Age, i: number) => a.height[i] <= a.water
-/** How far a field has grown, from 0 to 1. */
-export const CROP = 4 * DAY
-export const growth = (a: Age, t: Town) => Math.min(1, (a.hour - t.sown) / CROP)
+/** Gathering a field takes about a day, and then it rests a while. */
+const GATHER = 26
+const REST = 8
+/** From one harvest of a field to the next. */
+const ROUND = 132
+/** Sows a field so that it ripens in its turn, even after locusts. */
+function sow(f: Farm, hour: number) {
+  f.sown = hour
+  f.ripens = Math.round(f.turn * ROUND) - (hour % ROUND)
+  while (f.ripens < ROUND * 0.45) f.ripens += ROUND
+}
+/** One tile of a field: null if it's still wild, 0 for bare soil, up to 1 for ripe. No two tiles keep quite the same time. */
+export function crop(a: Age, f: Farm, k: number): number | null {
+  const [x, y] = f.cells[k]
+  const luck = noise(a.seed, 'crop', x, y)
+  if (f.opened === null || a.hour - f.opened < k * 3) return null
+  const age = a.hour - f.sown - luck * 9
+  if (age < 0) return 0
+  // Gathered row by row, not all at once.
+  if (a.hour - f.sown - f.ripens > ((k + luck) / f.cells.length) * GATHER) return 0
+  return Math.min(1, age / (f.ripens - 9))
+}
 export const progress = (a: Age) => a.stones / STONES
 export const hauling = (a: Age, t: Town) => a.phase === 'build' && a.hour >= t.idleUntil && !t.drowned
 
@@ -117,7 +146,7 @@ function enter(a: Age, phase: Phase) {
 type Shock = (a: Age, t: Town) => void
 /** What can go wrong, or right, while they build. */
 const SHOCKS: Record<string, Shock> = {
-  locusts(a, t) { t.food *= 0.2; t.sown = a.hour; say(a, `Locusts strip ${t.name}`, 'bad') },
+  locusts(a, t) { t.food *= 0.2; t.farms.forEach((f) => sow(f, a.hour)); say(a, `Locusts strip ${t.name}`, 'bad') },
   fire(a, t) {
     for (const h of t.houses.slice(0, 1 + hash(a.seed, a.hour) % 2)) h.burning = a.hour + 14
     say(a, `Fire in ${t.name}!`, 'bad')
@@ -140,10 +169,19 @@ function shock(a: Age) {
 function live(a: Age, t: Town) {
   if (t.drowned) return
   const age = a.hour / DAY
-  // Fields: sown, grown, gathered, all at once.
-  const wanted = Math.min(t.fields.length, Math.floor(age < 3 ? 0 : 3 + t.people))
-  if (t.plowed < wanted && a.hour % 3 === 0) { if (!t.plowed) t.sown = a.hour; t.plowed++ }
-  if (t.plowed && a.hour - t.sown >= CROP + 10) { t.food += Math.max(t.plowed * 21, t.people * 7.2); t.sown = a.hour; if (a.phase === 'build') once(a, `harvest${Math.floor(age / 9)}`, `Harvest in ${t.name}`, 'good') }
+  // Another field is plowed whenever there are hands and mouths for it.
+  const open = t.farms.filter((f) => f.opened !== null)
+  const tiles = open.reduce((n, f) => n + f.cells.length, 0)
+  const wild = t.farms.find((f) => f.opened === null)
+  if (wild && age > 2.5 && tiles < 3 + t.people && open.every((f) => a.hour - f.opened! > 30)) { wild.opened = a.hour; sow(wild, a.hour) }
+  // Poor land is worked harder.
+  const worth = Math.max(21, (t.people * 13) / Math.max(1, tiles))
+  for (const f of open) {
+    const late = a.hour - f.sown - f.ripens
+    if (late > 0 && late <= GATHER) t.food += (f.cells.length * worth) / GATHER
+    if (late === 1 && a.phase === 'build') once(a, `harvest${Math.floor(age / 9)}`, `Harvest in ${t.name}`, 'good')
+    if (late > GATHER + REST) sow(f, a.hour)
+  }
   t.food -= t.people * 0.082
   if (t.food < 0) {
     t.food = 0
@@ -166,7 +204,7 @@ function live(a: Age, t: Town) {
 function drown(a: Age) {
   for (const t of a.towns) {
     t.houses = t.houses.filter((h) => !wet(a, (t.plots[h.plot].y + 1) * W + t.plots[h.plot].x))
-    if (!t.drowned && !t.houses.length) { t.drowned = true; t.plowed = 0; say(a, `${t.name} is under water`, 'water') }
+    if (!t.drowned && !t.houses.length) { t.drowned = true; say(a, `${t.name} is under water`, 'water') }
   }
 }
 

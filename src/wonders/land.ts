@@ -14,7 +14,7 @@ export interface Wonder { kind: WonderKind; x: number; y: number }
 /** A house two tiles square, by its top left corner, with bits and pieces around it. */
 export interface Plot { x: number; y: number; yard: { x: number; y: number; what: string }[] }
 /** One people's quarter of the city. Its road runs from the quarry to the wonder. */
-export interface Quarter { road: Cell[]; plots: Plot[]; fields: Cell[] }
+export interface Quarter { road: Cell[]; plots: Plot[]; fields: Cell[][] }
 export interface City { quarters: Quarter[]; lanes: Cell[] }
 
 export const at = (x: number, y: number) => y * W + x
@@ -190,7 +190,8 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
   }
   // Fields lie outside the houses, in blocks with a path between them.
   const shapes: Cell[] = [[5, 2], [3, 3], [4, 2], [2, 4], [4, 3], [3, 2], [2, 3], [2, 2]]
-  const fields: Cell[][] = paths.map(() => [])
+  const fields: Cell[][][] = paths.map(() => [])
+  const size = (f: Cell[][]) => f.reduce((n, b) => n + b.length, 0)
   for (let tries = 0; tries < 24; tries++) {
     let best: Cell[] | null = null
     let top = -Infinity
@@ -205,8 +206,8 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
     }
     if (!best) break
     // Shared out evenly, so nobody goes without.
-    const least = fields.reduce((a, f, n) => (f.length < fields[a].length ? n : a), 0)
-    fields[least].push(...best)
+    const least = fields.reduce((a, f, n) => (size(f) < size(fields[a]) ? n : a), 0)
+    fields[least].push(best)
     for (const [a, b] of best) for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if (u === 0 || v === 0) used.add(at(a + u, b + v))
   }
   return { lanes, quarters: paths.map((road, n) => ({ road, plots: plots[n], fields: fields[n] })) }
