@@ -1,0 +1,522 @@
+import { hash, noise } from '../core/rng'
+import { glyph, textWidth } from '../core/font'
+import { canvas, css, pic, readTile, type Pic } from '../view/art'
+import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder, type WonderKind } from './land'
+import { DAY, growth, hauling, progress, wet, type Age, type Kind, type Town } from './sim'
+
+const PW = W * 16
+const PH = H * 16
+/** Where each wonder is in the tileset, and how much bigger it's drawn. */
+const ART: Record<WonderKind, { x: number; y: number; w: number; h: number; scale: number }> = {
+  pyramid: { x: 2, y: 4, w: 2, h: 2, scale: 4 },
+  ring: { x: 0, y: 16, w: 3, h: 2, scale: 3 },
+  spires: { x: 3, y: 14, w: 3, h: 2, scale: 3 },
+  angel: { x: 0, y: 4, w: 2, h: 2, scale: 3 },
+  tree: { x: 6, y: 6, w: 3, h: 2, scale: 3 },
+}
+type RGB = [number, number, number]
+const rgb = (c: RGB, m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * m))).join()})`
+
+/** A wonder as loose stones, two tileset pixels wide, so it can rise and fall piece by piece. */
+interface Stone { x: number; y: number }
+class Building {
+  readonly art: Pic
+  readonly stones: Stone[] = []
+  readonly rows: number
+  constructor(readonly kind: WonderKind) {
+    const a = ART[kind]
+    const g: string[][] = Array.from({ length: a.h * 16 }, () => [])
+    for (let ty = 0; ty < a.h; ty++) for (let tx = 0; tx < a.w; tx++) readTile('T', a.x + tx, a.y + ty).forEach((r, y) => g[ty * 16 + y].push(...r))
+    // Clear only the black around the outside, so doorways stay dark.
+    const open: Cell[] = []
+    g.forEach((r, y) => r.forEach((_, x) => { if (!x || !y || x === r.length - 1 || y === g.length - 1) open.push([x, y]) }))
+    while (open.length) {
+      const [x, y] = open.pop()!
+      if (g[y]?.[x] !== '.') continue
+      g[y][x] = ''
+      open.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1])
+    }
+    const [c, ctx] = canvas(a.w * 16, a.h * 16)
+    g.forEach((r, y) => r.forEach((k, x) => { if (k) { ctx.fillStyle = css(k); ctx.fillRect(x, y, 1, 1) } }))
+    this.art = c
+    this.rows = a.h * 8
+    // Laid from the ground up, and from both ends toward the middle.
+    for (let y = this.rows - 1; y >= 0; y--) {
+      const row: Stone[] = []
+      for (let x = 0; x < a.w * 8; x++) if (g[y * 2][x * 2] || g[y * 2][x * 2 + 1] || g[y * 2 + 1][x * 2] || g[y * 2 + 1][x * 2 + 1]) row.push({ x, y })
+      row.sort((p, q) => Math.abs(q.x + 0.5 - a.w * 4) - Math.abs(p.x + 0.5 - a.w * 4))
+      this.stones.push(...row)
+    }
+  }
+}
+const buildings = new Map<WonderKind, Building>()
+const building = (k: WonderKind) => buildings.get(k) ?? buildings.set(k, new Building(k)).get(k)!
+
+interface Falling { kind: WonderKind; s: Stone; x: number; y: number; vx: number; vy: number; floor: number }
+/** One wonder on the map, redrawn only when a stone is added or lost. */
+class Standing {
+  private pic: Pic
+  private g: CanvasRenderingContext2D
+  private key = ''
+  private there = new Set<Stone>()
+  readonly b: Building
+  constructor(readonly w: Wonder) {
+    this.b = building(w.kind)
+    const [a, h] = SIZE[w.kind];
+    [this.pic, this.g] = canvas(a * 16, h * 16)
+  }
+  /** `built` and `fallen` run from 0 to 1. Returns the stones that have just come loose. */
+  update(built: number, fallen: number, aged: number): Stone[] {
+    const { stones, rows } = this.b
+    const n = Math.floor(stones.length * built + 1e-6)
+    const key = `${n},${Math.floor(fallen * 400)},${aged}`
+    if (key === this.key) return []
+    const first = !this.key
+    this.key = key
+    const now = new Set<Stone>()
+    // The top goes first, raggedly.
+    for (let i = 0; i < n; i++) {
+      const s = stones[i]
+      const last = (s.y / rows) * 0.62 + noise('crack', this.w.kind, s.x, s.y >> 1) * 0.34 + 0.04
+      if (last > fallen) now.add(s)
+    }
+    const lost = first ? [] : [...this.there].filter((s) => !now.has(s))
+    this.there = now
+    const { scale } = ART[this.w.kind]
+    const z = scale * 2
+    const g = this.g
+    g.clearRect(0, 0, this.pic.width, this.pic.height)
+    for (const s of now) g.drawImage(this.b.art, s.x * 2, s.y * 2, 2, 2, s.x * z, s.y * z, z, z)
+    if (aged) {
+      // Old wonders fade toward the color of the land, and gather moss.
+      g.globalCompositeOperation = 'source-atop'
+      g.fillStyle = `rgba(52,58,54,${0.32 + aged * 0.16})`
+      g.fillRect(0, 0, this.pic.width, this.pic.height)
+      for (let i = 0; i < 26 * aged; i++) g.drawImage(pic('T8,5'), Math.floor(noise('moss', i, this.w.kind) * (this.pic.width - 16)), Math.floor((1 - noise('mossy', i, this.w.kind) ** 1.6) * (this.pic.height - 16)))
+      g.globalCompositeOperation = 'source-over'
+    }
+    return lost
+  }
+  draw(g: CanvasRenderingContext2D) { g.drawImage(this.pic, this.w.x * 16, this.w.y * 16) }
+  /** The row now being laid, in map pixels, and how wide it is. */
+  front(built: number) {
+    const { stones } = this.b
+    const s = stones[Math.min(stones.length - 1, Math.floor(stones.length * built))]
+    const row = stones.filter((o) => o.y === s.y).map((o) => o.x)
+    const z = ART[this.w.kind].scale * 2
+    const x = this.w.x * 16
+    return { y: this.w.y * 16 + s.y * z, left: x + Math.min(...row) * z, right: x + (Math.max(...row) + 1) * z, at: x + s.x * z, base: (this.w.y + SIZE[this.w.kind][1]) * 16 }
+  }
+}
+
+interface Walker { town: number; step: number; way: 1 | -1; load: boolean; speed: number; look: number; x: number; y: number }
+
+const QUARTER: Record<Town['color'], string> = { R: '', b: '@RbrkOB', G: '@RGrkOG' }
+
+export class View {
+  readonly pic: Pic
+  private g: CanvasRenderingContext2D
+  private land: Pic
+  private lg: CanvasRenderingContext2D
+  private keys: string[] = []
+  private age: Age | null = null
+  private wonders: Standing[] = []
+  private falling: Falling[] = []
+  private splashes: { x: number; y: number; t: number }[] = []
+  private walkers: Walker[] = []
+  private owner: (['field' | 'road' | 'street' | 'quarry', number] | undefined)[] = []
+  private last = 0
+  private gold = 0
+  private gloom = 0
+  constructor() {
+    [this.pic, this.g] = canvas(PW, PH);
+    [this.land, this.lg] = canvas(PW, PH)
+  }
+
+  private begin(a: Age) {
+    this.age = a
+    this.keys = []
+    this.falling = []
+    this.walkers = []
+    this.wonders = [...a.standing, a.site].map((w) => new Standing(w))
+    this.owner = []
+    for (const [x, y] of a.streets) this.owner[at(x, y)] = ['street', 0]
+    a.towns.forEach((t, n) => {
+      for (const [x, y] of t.fields) this.owner[at(x, y)] = ['field', n]
+      for (const [x, y] of t.road) this.owner[at(x, y)] = ['road', n]
+      // Cut stone waits where the road begins.
+      const [qx, qy] = t.road[0]
+      for (const [x, y] of [[qx, qy], [qx + 1, qy], [qx - 1, qy], [qx, qy + 1], [qx, qy - 1]]) if (x >= 0 && x < W && y >= TOP && y < H && !inLake(x, y) && (!this.owner[at(x, y)] || (x === qx && y === qy)) && ![...a.standing, a.site].some((o) => ring(o, x, y) === 0)) this.owner[at(x, y)] = ['quarry', n]
+    })
+  }
+
+  // ---- The land, one tile at a time -------------------------------------
+  private tile(a: Age, i: number, wave: number, houses: Map<number, string>, city: number): string {
+    const x = i % W
+    const y = Math.floor(i / W)
+    const n = noise(a.seed, 'look', i)
+    if (y < TOP) {
+      if (y < 2) return `sky|T${7 + (x % 2)},${26 + (y % 2)}`
+      return `sky|T${7 + (x % 2)},${18 + y}`
+    }
+    if (inLake(x, y) || wet(a, i)) {
+      const deep = inLake(x, y) || a.water - a.height[i] > 0.08
+      return `${deep ? 'deep' : 'shallow'}|${n < 0.8 ? `A${(wave + x + y) % 2},4` : ''}`
+    }
+    const r = ring(a.site, x, y)
+    const days = a.hour / DAY
+    const house = houses.get(i)
+    // The yard is trodden bare first, and the ground around it as the city grows.
+    const bare = r <= Math.min(1 + noise('bare', i) * 0.8, days / 2) || (r < 7 && r <= city + 0.4 + noise('bare', i) * 0.8)
+    const own = this.owner[i]
+    if (own?.[0] === 'quarry') return `stone|${days > 5 && n < 0.6 ? 'T0,30' : 'T3,23'}`
+    if (own?.[0] === 'road') {
+      const { road } = a.towns[own[1]]
+      const reached = (days - 3) * 9
+      if (road.length - road.findIndex(([u, v]) => u === x && v === y) < reached) return 'road|T8,30'
+    }
+    if (house) return `${bare ? 'sand' : 'g3'}|${house}`
+    if (own?.[0] === 'street' && city >= 3) return 'road|T8,30'
+    if (own?.[0] === 'field') {
+      const t = a.towns[own[1]]
+      const k = t.fields.findIndex(([u, v]) => u === x && v === y)
+      if (k < t.plowed) {
+        const grown = growth(a, t)
+        return `soil|T8,29 ${grown < 0.18 ? '' : grown < 0.45 ? '=seedling' : grown < 0.85 ? 'A0,1' : 'A0,2@OY'}`
+      }
+    }
+    if (bare) return 'sand|'
+    // Woods stand back as the city spreads, then come to nothing near it.
+    const wild = r > city + 1.5
+    const shade = r < city + 5 ? 'g3' : n < 0.7 ? 'g2' : 'g1'
+    if (wild && noise(a.seed, 'wood', x >> 2, y >> 1) < 0.42 && n < 0.62) return `${shade}|T4,${19 + (hash(i) % 3)}`
+    return `${shade}|${n < 0.2 ? 'A0,1' : n < 0.27 ? 'T1,18' : ''}`
+  }
+
+  private ground(a: Age, now: number) {
+    const wave = Math.floor(now / 900) % 2
+    const houses = new Map<number, string>()
+    let city = 0
+    a.towns.forEach((t) => t.houses.forEach((h) => {
+      const i = at(h.x, h.y)
+      const kind = hash(a.seed, 'house', i) % 7
+      const old = (a.hour - h.since) / DAY
+      houses.set(i, h.burning !== undefined && a.hour > h.burning - 7 ? 'T6,2' : old < 0.35 ? 'T2,2' : `${kind === 0 ? 'T1,3' : kind < 4 ? 'T5,5' : 'T5,4'}${QUARTER[t.color]}`)
+      city = Math.max(city, ring(a.site, h.x, h.y))
+    }))
+    const COLORS: Record<string, RGB> = {
+      sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], sand: [150, 108, 62], road: [112, 80, 50],
+      soil: [78, 50, 35], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
+    }
+    for (let i = 0; i < W * H; i++) {
+      const key = this.tile(a, i, wave, houses, city)
+      if (key === this.keys[i]) continue
+      const [base, art] = key.split('|')
+      const g = this.lg
+      const x = (i % W) * 16
+      const y = Math.floor(i / W) * 16
+      {
+        g.fillStyle = rgb(COLORS[base])
+        g.fillRect(x, y, 16, 16)
+        for (let k = 0; k < 7; k++) {
+          const h = hash('speck', i, k)
+          g.fillStyle = rgb(COLORS[base], k < 4 ? 1.16 : 0.86)
+          g.fillRect(x + (h % 8) * 2, y + ((h >> 4) % 8) * 2, 2, 2)
+        }
+      }
+      for (const p of art.split(' ')) if (p) g.drawImage(pic(p), x, y)
+      this.keys[i] = key
+    }
+    // The volcano, drawn at double size.
+    for (let v = 0; v < 2; v++) for (let u = 0; u < 2; u++) this.lg.drawImage(pic(`T${7 + u},${22 + v}`), 26 * 16 + u * 32, v * 32 + 8, 32, 32)
+  }
+
+  // ---- People, who are only for show -------------------------------------
+  private people(a: Age, dt: number) {
+    const count = (t: Town) => (a.phase === 'build' && hauling(a, t) ? Math.min(9, 1 + Math.floor(t.people / 3.6)) : a.phase === 'settle' ? 2 : a.phase === 'gold' ? 3 : 0)
+    a.towns.forEach((t, n) => {
+      const mine = this.walkers.filter((p) => p.town === n)
+      // They set out one by one, so the line stays spread out.
+      const gap = Math.max(1.6, (t.road.length * 2) / Math.max(1, count(t)))
+      const newest = mine[mine.length - 1]
+      if (mine.length < count(t) && (!newest || newest.way < 0 || newest.step > gap)) this.walkers.push({ town: n, step: 0, way: 1, load: a.phase === 'build', speed: 1.15 + noise('speed', this.last, n) * 0.25, look: t.look, x: 0, y: 0 })
+    })
+    this.walkers = this.walkers.filter((p) => {
+      const t = a.towns[p.town]
+      p.step += p.way * p.speed * dt
+      const end = t.road.length - 1
+      if (p.step >= end) { p.step = end; p.way = -1; p.load = false }
+      if (p.step <= 0 && p.way < 0) {
+        if (this.walkers.filter((o) => o.town === p.town).length > count(t)) return false
+        p.way = 1
+        p.step = 0
+        p.load = hauling(a, t)
+      }
+      const k = Math.floor(p.step)
+      const [ax, ay] = t.road[k]
+      const [bx, by] = t.road[Math.min(end, k + 1)]
+      const f = p.step - k
+      p.x = (ax + (bx - ax) * f) * 16
+      p.y = (ay + (by - ay) * f) * 16 - 3
+      return !wet(a, at(Math.round(p.x / 16), Math.min(H - 1, Math.round((p.y + 3) / 16))))
+    })
+  }
+
+  draw(a: Age, now: number) {
+    if (a !== this.age) this.begin(a)
+    const dt = Math.min(0.2, (now - this.last) / 1000)
+    this.last = now
+    const g = this.g
+    this.ground(a, now)
+    this.people(a, dt)
+    g.drawImage(this.land, 0, 0)
+    const built = progress(a)
+    const frame = Math.floor(now / 260) % 2
+    // Things farther up the screen are drawn first.
+    const queue: { y: number; draw: () => void }[] = []
+    this.wonders.forEach((s, n) => {
+      const isNew = n === this.wonders.length - 1
+      const lost = s.update(isNew ? built : 1, n === 0 && this.wonders.length > 2 ? a.fallen : 0, isNew ? 0 : this.wonders.length - 1 - n)
+      const z = ART[s.w.kind].scale * 2
+      for (const o of lost.slice(0, 40)) this.falling.push({ kind: s.w.kind, s: o, x: s.w.x * 16 + o.x * z, y: s.w.y * 16 + o.y * z, vx: (noise(o.x, o.y, now) - 0.5) * 46, vy: -12 - noise(o.y, now) * 26, floor: (s.w.y + SIZE[s.w.kind][1]) * 16 - 4 + noise(now, o.x) * 10 })
+      queue.push({ y: (s.w.y + SIZE[s.w.kind][1]) * 16 - 6, draw: () => { s.draw(g); if (isNew) this.site(a, s, built, frame); this.sunk(a, s.w, now) } })
+    })
+    for (const p of this.walkers) queue.push({ y: p.y + 14, draw: () => {
+      g.drawImage(pic(`C${1 + ((frame + p.town) % 2)},${p.look}`), Math.round(p.x), Math.round(p.y))
+      if (p.load) g.drawImage(pic('T0,30'), Math.round(p.x) + 3, Math.round(p.y) - 7, 10, 10)
+    } })
+    for (const t of a.towns) for (const h of t.houses) if (h.burning !== undefined) queue.push({ y: h.y * 16 + 17, draw: () => g.drawImage(pic(`A${frame},18`), h.x * 16, h.y * 16 - 5) })
+    this.scenes(a, queue, frame, now)
+    for (const q of queue.sort((p, o) => p.y - o.y)) q.draw()
+    this.rubble(a, dt)
+    this.sky(a, now, dt)
+  }
+
+  /** Scaffolding and builders on the unfinished wonder. */
+  private site(a: Age, s: Standing, built: number, frame: number) {
+    if (built <= 0 || built >= 1) return
+    const g = this.g
+    const f = s.front(built)
+    for (const x of [f.left - 15, f.right - 1]) for (let y = f.y - 6; y < f.base - 6; y += 16) g.drawImage(pic('T6,28'), x, y)
+    for (let x = f.left - 4; x < f.right - 8; x += 16) g.drawImage(pic('T7,28'), x, f.y - 13)
+    if (a.phase !== 'build') return
+    a.towns.forEach((t, n) => {
+      if (!hauling(a, t)) return
+      const x = f.left + (f.right - f.left - 16) * (0.15 + 0.35 * n)
+      g.drawImage(pic(`C${(frame + n) % 2 ? 3 : 4},${t.look}`), Math.round(x), f.y - 15)
+    })
+  }
+
+  /** Water rising up the walls. */
+  private sunk(a: Age, w: Wonder, now: number) {
+    if (!a.water) return
+    const [cols, rows] = SIZE[w.kind]
+    const own = a.height[at(Math.min(W - 1, w.x + (cols >> 1)), Math.min(H - 1, w.y + rows - 1))]
+    const deep = Math.max(0, Math.min(1, (a.water - own * 0.9) / 0.22)) * (w === a.site ? 0.42 : 0.55)
+    const n = Math.round(rows * deep * 4) * 4
+    if (!n) return
+    const g = this.g
+    const y = (w.y + rows) * 16 - n
+    g.fillStyle = 'rgba(28,45,100,.93)'
+    g.fillRect(w.x * 16, y, cols * 16, n)
+    for (let x = 0; x < cols; x++) for (let b = y; b < (w.y + rows) * 16 - 8; b += 16) g.drawImage(pic(`A${(Math.floor(now / 900) + x) % 2},4`), 0, 0, 16, Math.min(16, (w.y + rows) * 16 - b), (w.x + x) * 16, b, 16, Math.min(16, (w.y + rows) * 16 - b))
+  }
+
+  private scenes(a: Age, queue: { y: number; draw: () => void }[], frame: number, now: number) {
+    const g = this.g
+    const put = (name: string, x: number, y: number) => queue.push({ y: y + 15, draw: () => g.drawImage(pic(name), Math.round(x), Math.round(y)) })
+    const [w, h] = SIZE[a.site.kind]
+    const [left, top] = [a.site.x * 16, a.site.y * 16]
+    const looks = a.towns.map((t) => t.look)
+    const beside = (n: number): Cell => {
+      // Places around the yard, clockwise from the front.
+      const list = Array.from({ length: W * H }, (_, i) => i).filter((i) => i >= TOP * W && ring(a.site, i % W, Math.floor(i / W)) === 1 && !inLake(i % W, Math.floor(i / W)) && !a.standing.some((o) => ring(o, i % W, Math.floor(i / W)) === 0))
+      const i = list[(n * 7) % Math.max(1, list.length)] ?? 0
+      return [(i % W) * 16, Math.floor(i / W) * 16]
+    }
+    if (a.phase === 'camp' || a.phase === 'settle') {
+      for (let n = 0; n < 3; n++) { const [x, y] = beside(n); put('T2,2', x, y) }
+      put(`A${frame},19`, ...beside(3))
+      for (let n = 0; n < 5; n++) { const [x, y] = beside(4 + n); put(`C${1 + ((frame + n) % 2)},${[...looks, 7, 10][n]}`, x + Math.sin(now / 1900 + n) * 5, y) }
+    }
+    if (a.phase === 'build' && progress(a) > 0.4) this.sphinx(a, queue)
+    if (a.phase === 'gold') {
+      this.sphinx(a, queue)
+      for (let n = 0; n < 7; n++) put(`A${(frame + n) % 2},19`, ...beside(n * 2))
+      for (let n = 0; n < 9; n++) { const [x, y] = beside(n * 2 + 1); put(`C${[1, 4][(frame + n) % 2]},${[...looks, 10, 7][n % 5]}`, x, y - 2) }
+      if (a.told.includes('king')) put(`C1,11`, left + (w * 16) / 2 - 8, top - 12)
+      else put(`A${frame},20`, left + (w * 16) / 2 - 8, top - 13)
+    }
+    if (a.phase === 'flood') {
+      const f = (a.hour - a.since) / (4 * DAY)
+      const up = Math.floor(Math.max(0, f - 0.5) * 26)
+      for (let n = 0; n < Math.min(11, up); n++) {
+        const side = n % 2 ? 1 : -1
+        const level = Math.floor(n / 2)
+        const [x, y] = [left + (w * 16) / 2 - 8 + side * (6 + level * 9), top + 8 + level * 13 - (n % 3)]
+        queue.push({ y: 999, draw: () => g.drawImage(pic(`C${1 + ((frame + n) % 2)},${[...looks, 7, 10][n % 5]}`), x, y) })
+      }
+    }
+    // Rafts lashed around whatever still stands above the water.
+    const f = (a.hour - a.since) / DAY
+    const rafts = a.phase === 'flood' ? Math.floor((f / 4 - 0.84) * 40) : a.phase === 'crumble' ? 6 + f * 3 : a.phase === 'after' ? 11 + f * 5 : 0
+    if (rafts > 0) {
+      const spots = Array.from({ length: W * H }, (_, i) => i).filter((i) => {
+        const [x, y] = [i % W, Math.floor(i / W)]
+        return y >= a.site.y + Math.ceil(h * 0.6) && ring(a.site, x, y) <= 3 && !a.standing.some((o, n) => n > 0 && ring(o, x, y) === 0)
+      })
+      // They gather along the waterline first.
+      const far = (i: number) => Math.hypot(((i % W) - a.site.x - w / 2 + 0.5) * 0.6, Math.floor(i / W) - a.site.y - h * 0.6) + noise('raft', i) * 1.6
+      spots.sort((p, q) => far(p) - far(q))
+      spots.slice(0, Math.floor(rafts)).forEach((i, n) => {
+        const x = (i % W) * 16
+        const y = Math.floor(i / W) * 16
+        queue.push({ y: 900 + y, draw: () => g.drawImage(pic('T4,26'), x, y) })
+        const put = (name: string, u: number, v: number) => queue.push({ y: 915 + y, draw: () => g.drawImage(pic(name), u, v) })
+        if (n % 4 === 1) put(`T1,3${QUARTER[a.towns[n % 3].color]}`, x, y - 3)
+        else if (n % 7 === 2) put(`A${frame},19`, x, y - 2)
+        else if (n % 2 === 0) put(`C${1 + ((frame + n) % 2)},${[...looks, 7, 10][n % 5]}`, x, y - 4)
+      })
+    }
+  }
+  private sphinx(a: Age, queue: { y: number; draw: () => void }[]) {
+    // On whichever side of the front door is free.
+    const [w, h] = SIZE[a.site.kind]
+    const y = a.site.y + h - 1
+    const x = [a.site.x - 1, a.site.x + w].find((c) => c >= 0 && c < W && !inLake(c, y) && !a.standing.some((o) => ring(o, c, y) === 0))
+    if (x !== undefined) queue.push({ y: y * 16 + 13, draw: () => { this.g.drawImage(pic('T4,4'), x * 16, y * 16 - 16); this.g.drawImage(pic('T4,5'), x * 16, y * 16) } })
+  }
+
+  private rubble(a: Age, dt: number) {
+    const g = this.g
+    this.falling = this.falling.filter((f) => {
+      f.vy += 150 * dt
+      f.x += f.vx * dt
+      f.y += f.vy * dt
+      if (f.y > f.floor) {
+        if (a.water > 0.5) this.splashes.push({ x: Math.round(f.x), y: Math.round(f.floor), t: 0 })
+        return false
+      }
+      const z = ART[f.kind].scale * 2
+      g.drawImage(building(f.kind).art, f.s.x * 2, f.s.y * 2, 2, 2, Math.round(f.x), Math.round(f.y), z, z)
+      return true
+    })
+    this.splashes = this.splashes.filter((s) => {
+      s.t += dt
+      g.fillStyle = css('W')
+      const r = Math.floor(s.t * 12)
+      g.fillRect(s.x - r, s.y, 2, 2)
+      g.fillRect(s.x + r + 4, s.y, 2, 2)
+      return s.t < 0.5
+    })
+  }
+
+  /** Slow changes of light only. Nothing here may flash. */
+  private sky(a: Age, now: number, dt: number) {
+    const g = this.g
+    const p = progress(a)
+    const f = (a.hour - a.since) / DAY
+    const want = a.phase === 'flood' ? 0.3 : a.phase === 'crumble' ? 0.24 : a.phase === 'after' ? 0.05 : a.phase === 'build' && p > 0.9 ? 0.1 : a.phase === 'gold' && f > 2.4 ? 0.12 : 0
+    this.gloom += (want - this.gloom) * Math.min(1, dt * 0.5)
+    this.gold += ((a.phase === 'gold' && f < 2.4 ? 0.12 : 0) - this.gold) * Math.min(1, dt * 0.5)
+    if (this.gold > 0.005) { g.fillStyle = `rgba(255,190,80,${this.gold})`; g.fillRect(0, 0, PW, PH) }
+    if (this.gloom > 0.005) { g.fillStyle = `rgba(20,26,58,${this.gloom * 1.3})`; g.fillRect(0, 0, PW, PH) }
+    const rain = a.phase === 'flood' ? Math.min(150, 30 + f * 70) : a.phase === 'crumble' ? 90 : a.phase === 'after' ? Math.max(0, 60 - f * 60) : 0
+    g.fillStyle = 'rgba(138,143,196,.6)'
+    for (let n = 0; n < rain; n++) {
+      const y = ((now / 1000) * (250 + (n % 5) * 30) + n * 71) % PH
+      g.fillRect(Math.floor((n * 97 - y * 0.12 + PW) % PW), Math.floor(y), 1, 6)
+    }
+  }
+}
+
+// ---- The side: how far along, and who has given what ----------------------
+export class Side {
+  readonly pic: Pic
+  private g: CanvasRenderingContext2D
+  private key = ''
+  constructor() { [this.pic, this.g] = canvas(160, 800) }
+  draw(a: Age) {
+    const p = progress(a)
+    const given = a.towns.map((t) => Math.min(10, Math.round(t.given / 55)))
+    const key = [a.seed, Math.floor(p * 200), given, a.phase, a.towns.map((t) => hauling(a, t))].join()
+    if (key === this.key) return
+    this.key = key
+    const g = this.g
+    g.clearRect(0, 0, 160, 800)
+    const b = building(a.site.kind)
+    const z = 4
+    const left = 78 - (b.art.width * z) / 2
+    g.globalAlpha = 0.25
+    g.drawImage(b.art, left, 20, b.art.width * z, b.art.height * z)
+    g.globalAlpha = 1
+    for (const s of b.stones.slice(0, Math.floor(b.stones.length * p + 1e-6))) g.drawImage(b.art, s.x * 2, s.y * 2, 2, 2, left + s.x * 2 * z, 20 + s.y * 2 * z, 2 * z, 2 * z)
+    letters(g, `${Math.floor(p * 100)}%`, 78, 166, 4, css('S'))
+    g.fillStyle = css('b')
+    g.fillRect(14, 214, 128, 4)
+    a.towns.forEach((t, n) => {
+      const y = 236 + n * 82
+      g.globalAlpha = a.phase === 'build' && !hauling(a, t) ? 0.35 : 1
+      g.drawImage(pic(`C0,${t.look}`), 10, y, 48, 48)
+      g.globalAlpha = 1
+      for (let k = 0; k < 10; k++) {
+        g.globalAlpha = k < given[n] ? 1 : 0.13
+        g.drawImage(pic('T0,30'), 64 + (k % 5) * 17, y + 28 - Math.floor(k / 5) * 18, 15, 15)
+      }
+      g.globalAlpha = 1
+    })
+    // The wonders of earlier ages that still stand, newest first.
+    g.fillStyle = css('b')
+    g.fillRect(14, 488, 128, 4)
+    const old = a.standing.filter((_, n) => n > 0 || a.phase !== 'after').reverse()
+    old.forEach((w, n) => {
+      const { art } = building(w.kind)
+      g.globalAlpha = n ? 0.45 : 0.75
+      g.drawImage(art, 78 - art.width, 520 + n * 100, art.width * 2, art.height * 2)
+      g.globalAlpha = 1
+    })
+  }
+}
+const PERCENT = ['11001', '11010', '00010', '00100', '01000', '01011', '10011']
+function letters(g: CanvasRenderingContext2D, text: string, cx: number, y: number, z: number, color: string) {
+  const width = [...text].reduce((n, c) => n + (c === '%' ? 6 : c === ' ' ? 4 : glyph(c)[0].length + 1), -1)
+  let x = Math.round(cx - (width * z) / 2)
+  g.fillStyle = color
+  for (const c of text) {
+    if (c === ' ') { x += 4 * z; continue }
+    const rows = c === '%' ? PERCENT : glyph(c)
+    rows.forEach((r, b) => [...r].forEach((v, a) => { if (v === '1') g.fillRect(x + a * z, y + b * z, z, z) }))
+    x += (rows[0].length + 1) * z
+  }
+}
+
+const INK: Record<Kind, string> = { good: 'Y', gold: 'S', bad: 'O', sad: 'B', water: 'B' }
+/** The latest news, one message at a time, faded in and out. */
+export class Bar {
+  readonly pic: Pic
+  private g: CanvasRenderingContext2D
+  private seen = 0
+  private age: Age | null = null
+  private queue: { text: string; kind: Kind }[] = []
+  private since = -9e9
+  constructor() { [this.pic, this.g] = canvas(1120, 94) }
+  update(a: Age, now: number) {
+    if (a !== this.age) { this.age = a; this.seen = 0; this.queue = [] }
+    // After a jump, only the newest is worth telling.
+    if (a.news.length - this.seen > 4) { this.seen = a.news.length - 1; this.queue = []; this.since = -9e9 }
+    this.queue.push(...a.news.slice(this.seen))
+    this.seen = a.news.length
+    // Old news is no news: small things give way first.
+    while (this.queue.length > 2) this.queue.splice(Math.max(0, this.queue.findIndex((n) => n.kind === 'good')), 1)
+    if (!this.queue.length || now - this.since < 3600) return
+    const n = this.queue.shift()!
+    this.since = now
+    this.pic.style.opacity = '0'
+    setTimeout(() => {
+      this.g.clearRect(0, 0, 1120, 94)
+      const text = n.text.toUpperCase()
+      letters(this.g, text, 560, 24, Math.min(7, Math.floor(1100 / textWidth(text))), css(INK[n.kind]))
+      this.pic.style.opacity = '1'
+    }, 700)
+  }
+}

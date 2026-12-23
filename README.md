@@ -51,3 +51,11 @@ The family is saved in the tablet's browser. Clearing the browser's data ends it
 
 Pixel art by Aleksandr Makarov (IKnowKingRabbit)
 https://iknowkingrabbit.itch.io/
+
+## Ages of wonders (a trial)
+
+`wonders.html` is a sped-up trial of a different idea: one city builds a wonder, reaches its golden age, and drowns. Run `npm run dev` and open `/wonders.html`. Add `?seed=7` to see the same valley again.
+
+- `src/wonders/land.ts` finds ground for the wonder and lays out the city around it.
+- `src/wonders/sim.ts` runs the age an hour at a time.
+- `src/wonders/view.ts` draws it. The people walking about are only for show.
