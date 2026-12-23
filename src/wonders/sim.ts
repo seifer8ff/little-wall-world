@@ -1,5 +1,5 @@
 import { hash, noise } from '../core/rng'
-import { W, findSite, heights, settle, type Cell, type Plot, type Wonder } from './land'
+import { W, findSite, heights, settle, type Cell, type City, type Field, type Plot, type Wonder, type WonderKind } from './land'
 
 /**
  * One age of the world: one city of three peoples builds a wonder,
@@ -21,8 +21,7 @@ export type Kind = 'good' | 'bad' | 'sad' | 'water' | 'gold'
 export interface News { hour: number; text: string; kind: Kind }
 export interface House { plot: number; since: number; burning?: number }
 /** One field, which keeps its own time. */
-export interface Farm {
-  cells: Cell[]
+export interface Farm extends Field {
   /** The hour it was first plowed, or null while it's still wild. */
   opened: number | null
   sown: number
@@ -54,15 +53,18 @@ export interface Age {
   phase: Phase
   since: number
   towns: Town[]
-  /** Earlier wonders, oldest first, and the one being built. Each finds its own ground. */
+  /** The last age's wonder, and the one being built. Each finds its own ground. */
   standing: Wonder[]
   site: Wonder
   lanes: Cell[]
+  canals: Cell[][]
+  /** How many tiles of each canal have been dug. */
+  dug: number[]
   height: number[]
   stones: number
   /** From 0, a small lake, to 1, everything but the mountains. */
   water: number
-  /** How much of the oldest wonder has fallen, from 0 to 1. Three stand at once: this one and two before it. */
+  /** How much of the last age's wonder has fallen, from 0 to 1. It stands beside the new one until the end. */
   fallen: number
   news: News[]
   nextEvent: number
@@ -76,23 +78,34 @@ const TOWNS = [
   { name: 'Greenham', color: 'G', look: 9 },
 ] as const
 
-/** The two wonders already standing when this first test age begins. */
-export function ruins(seed: number): Wonder[] {
-  const angel = findSite(seed + 101, 'angel', [], [])
-  return [angel, findSite(seed + 202, 'tree', [angel], [angel])]
+/** The last age's wonder, already standing when this first test age begins. */
+export const ruins = (seed: number): Wonder[] => [findSite(seed + 202, 'tree', [], [])]
+
+/** Looks at a few places for the wonder, and takes the first that can house and feed a city. */
+function choose(seed: number, kind: WonderKind, standing: Wonder[]) {
+  let best: { site: Wonder; city: City } | null = null
+  let top = -1
+  for (let n = 0; n < 9; n++) {
+    const site = findSite(seed + n * 7919, kind, standing, standing.slice(1))
+    const city = settle(seed, standing, site, TOWNS.length)
+    const food = city.quarters.reduce((m, q) => m + q.fields.reduce((k, f) => k + f.cells.length, 0), 0)
+    const homes = city.quarters.reduce((m, q) => m + q.plots.length, 0)
+    const good = Math.min(1, food / 60) + Math.min(1, homes / 18)
+    if (good > top) { top = good; best = { site, city } }
+    if (good >= 2) break
+  }
+  return best!
 }
 
-/** `standing` is oldest first. When this age ends, the first of three falls. */
 export function newAge(seed: number, standing = ruins(seed)): Age {
-  const site = findSite(seed, 'pyramid', standing, standing.slice(1))
-  const city = settle(seed, standing, site, TOWNS.length)
+  const { site, city } = choose(seed, 'pyramid', standing)
   return {
     seed, hour: 0, phase: 'camp', since: 0, stones: 0, water: 0, fallen: 0.03, nextEvent: 8 * DAY, lastEvent: '', told: [],
-    standing, site, lanes: city.lanes, height: heights(site),
+    standing, site, lanes: city.lanes, canals: city.canals, dug: city.canals.map(() => 0), height: heights(site),
     news: [{ hour: 0, text: 'The jungle turns to dust', kind: 'sad' }],
     towns: city.quarters.map(({ road, plots, fields }, i) => ({
       ...TOWNS[i], road, plots, houses: [],
-      farms: fields.map((cells, n) => ({ cells, opened: null, sown: 0, ripens: ROUND, turn: ((n * TOWNS.length + i) * 0.618 + noise(seed, 'turn')) % 1 })),
+      farms: fields.map((f, n) => ({ ...f, opened: null, sown: 0, ripens: ROUND, turn: ((n * TOWNS.length + i) * 0.618 + noise(seed, 'turn')) % 1 })),
       people: 3, food: 60, given: 0, idleUntil: 0, richUntil: 0, drowned: false,
     })),
   }
@@ -139,7 +152,7 @@ function enter(a: Age, phase: Phase) {
   if (phase === 'build') say(a, 'The first stone is laid', 'gold')
   if (phase === 'gold') say(a, 'The pyramid is finished!', 'gold')
   if (phase === 'flood') say(a, 'It has begun to rain', 'water')
-  if (phase === 'crumble') say(a, 'The old angel is falling!', 'bad')
+  if (phase === 'crumble') say(a, 'The great tree is falling!', 'bad')
   if (phase === 'after') say(a, 'The pyramid is an island', 'water')
 }
 
@@ -173,7 +186,11 @@ function live(a: Age, t: Town) {
   const open = t.farms.filter((f) => f.opened !== null)
   const tiles = open.reduce((n, f) => n + f.cells.length, 0)
   const wild = t.farms.find((f) => f.opened === null)
-  if (wild && age > 2.5 && tiles < 3 + t.people && open.every((f) => a.hour - f.opened! > 30)) { wild.opened = a.hour; sow(wild, a.hour) }
+  if (wild && age > 1.5 && tiles < 3 + t.people && open.every((f) => a.hour - f.opened! > 30)) {
+    // First the canal has to reach it.
+    if (wild.canal >= 0 && a.dug[wild.canal] <= wild.reach) a.dug[wild.canal] += 0.34
+    else { wild.opened = a.hour; sow(wild, a.hour) }
+  }
   // Poor land is worked harder.
   const worth = Math.max(21, (t.people * 13) / Math.max(1, tiles))
   for (const f of open) {
@@ -185,7 +202,8 @@ function live(a: Age, t: Town) {
   t.food -= t.people * 0.082
   if (t.food < 0) {
     t.food = 0
-    t.people = Math.max(4, t.people - 0.045)
+    // There are always fish and dates for a few.
+    t.people = Math.max(12, t.people - 0.045)
     if (t.people > 9 && a.phase === 'build') once(a, `hunger${t.name}`, `${t.name} is hungry`, 'sad')
   } else if (t.people < CROWD && a.phase !== 'camp') t.people += 0.028 + t.people * 0.0026
   // Houses follow the people.
@@ -195,7 +213,7 @@ function live(a: Age, t: Town) {
     if (free >= 0) t.houses.push({ plot: free, since: a.hour })
   }
   if (hauling(a, t)) {
-    const n = Math.min(t.people, 26) * 0.044 * (t.food > 0 ? 1 : 0.45) * (a.hour < t.richUntil ? 1.6 : 1)
+    const n = Math.min(t.people, 26) * 0.039 * (t.food > 0 ? 1 : 0.45) * (a.hour < t.richUntil ? 1.6 : 1)
     t.given += n
     a.stones = Math.min(STONES, a.stones + n)
   }
@@ -212,7 +230,7 @@ function drown(a: Age) {
 export function step(a: Age) {
   a.hour++
   const days = (a.hour - a.since) / DAY
-  // The oldest wonder weathers a little all through the age.
+  // The old wonder weathers a little all through the age.
   if (a.fallen < 0.16) a.fallen += 0.00018
   for (const t of a.towns) live(a, t)
   switch (a.phase) {

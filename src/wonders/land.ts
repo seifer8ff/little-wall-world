@@ -14,8 +14,11 @@ export interface Wonder { kind: WonderKind; x: number; y: number }
 /** A house two tiles square, by its top left corner, with bits and pieces around it. */
 export interface Plot { x: number; y: number; yard: { x: number; y: number; what: string }[] }
 /** One people's quarter of the city. Its road runs from the quarry to the wonder. */
-export interface Quarter { road: Cell[]; plots: Plot[]; fields: Cell[][] }
-export interface City { quarters: Quarter[]; lanes: Cell[] }
+export interface Quarter { road: Cell[]; plots: Plot[]; fields: Field[] }
+/** A field beside the lake, or beside a canal once it has been dug far enough to reach. */
+export interface Field { cells: Cell[]; canal: number; reach: number }
+/** Canals run outward from the lake. */
+export interface City { quarters: Quarter[]; lanes: Cell[]; canals: Cell[][] }
 
 export const at = (x: number, y: number) => y * W + x
 export const inLake = (x: number, y: number) => (x - 3) ** 2 / 9 + (y - 12) ** 2 / 3 < 1.1
@@ -69,7 +72,7 @@ export function findSite(seed: number, kind: WonderKind, standing: Wonder[], sta
 }
 
 /** An easy way between two tiles: around rough ground, so it winds, and along roads where it can. */
-function route(seed: number, from: Cell, to: Cell, blocked: (x: number, y: number) => boolean, roads: Set<number>): Cell[] | null {
+function route(seed: number, from: Cell, to: Cell, blocked: (x: number, y: number) => boolean, roads: Set<number>, avoid?: Set<number>): Cell[] | null {
   const cost = new Map([[at(...from), 0]])
   const back = new Map<number, number>()
   const open: Cell[] = [from]
@@ -86,7 +89,7 @@ function route(seed: number, from: Cell, to: Cell, blocked: (x: number, y: numbe
       const [a, b] = [x + dx, y + dy]
       if (!inside(a, b) || blocked(a, b)) continue
       const turns = last !== undefined && at(x, y) - last !== at(a, b) - at(x, y)
-      const c = cost.get(at(x, y))! + (roads.has(at(a, b)) ? 0.35 : 0.5 + noise(seed, 'rough', a >> 1, b >> 1) * 2.4) + (turns ? 0.25 : 0)
+      const c = cost.get(at(x, y))! + (roads.has(at(a, b)) ? 0.35 : 0.5 + noise(seed, 'rough', a >> 1, b >> 1) * 2.4) + (turns ? 0.25 : 0) + (avoid?.has(at(a, b)) ? 5 : 0)
       if (c < (cost.get(at(a, b)) ?? Infinity)) { cost.set(at(a, b), c); back.set(at(a, b), at(x, y)); open.push([a, b]) }
     }
   }
@@ -146,7 +149,34 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
     const gate = yard.reduce((a, b) => (between(b, from) < between(a, from) ? b : a))
     for (const c of route(seed, from, gate, wall, roads) ?? []) if (!roads.has(at(...c))) { lanes.push(c); roads.add(at(...c)) }
   }
-  const used = new Set(roads)
+  // Canals lead from the lake to open ground, the first toward the city and the next well away from it.
+  const canals: Cell[][] = []
+  const wet = new Map<number, [number, number]>()
+  const besideLake = (x: number, y: number) => inLake(x + 1, y) || inLake(x - 1, y) || inLake(x, y + 1) || inLake(x, y - 1)
+  const mouths = tiles.filter(([x, y]) => besideLake(x, y))
+  const dry = (x: number, y: number) => wall(x, y) || ring(site, x, y) < 2
+  for (let n = 0; n < 3 && mouths.length; n++) {
+    let best: Cell | null = null
+    let top = -Infinity
+    for (const [x, y] of tiles) {
+      const long = between([3, 12], [x, y])
+      if (dry(x, y) || roads.has(at(x, y)) || long < 7 || long > 21) continue
+      let open = 0
+      for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) if (free(x + u, y + v) && !roads.has(at(x + u, y + v)) && ring(site, x + u, y + v) > 2) open++
+      const near = Math.min(9, ...canals.flat().map((c) => between(c, [x, y])))
+      const score = open * 0.05 + near * 0.3 - Math.abs(long - 14) * 0.08 + noise(seed, 'canal', n, x, y) * 0.7
+      if (score > top) { top = score; best = [x, y] }
+    }
+    if (!best) break
+    const to = best
+    // Crossing a road is fine, but running along one is not.
+    const r = mouths.sort((a, b) => between(a, to) - between(b, to)).filter(([x, y], k) => !dry(x, y) && k % 4 === 0)
+      .map((from) => route(seed + n, from, to, dry, new Set(wet.keys()), roads)).find((c) => c)
+    if (!r) continue
+    canals.push(r)
+    r.forEach((c, k) => { if (!wet.has(at(...c))) wet.set(at(...c), [canals.length - 1, k]) })
+  }
+  const used = new Set([...roads, ...wet.keys()])
   const plots: Plot[][] = paths.map(() => [])
   const spots = tiles.filter(([x, y]) => ring(site, x, y) <= EDGE)
     .map(([x, y]) => ({ x, y, far: Math.min(ring(site, x, y), ring(site, x + 1, y + 1)) + noise(seed, 'plot', x, y) * 2.6 })).sort((a, b) => a.far - b.far)
@@ -188,29 +218,45 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
       p.yard.push({ x, y, what })
     }
   }
-  // Fields lie outside the houses, in blocks with a path between them.
-  const shapes: Cell[] = [[5, 2], [3, 3], [4, 2], [2, 4], [4, 3], [3, 2], [2, 3], [2, 2]]
-  const fields: Cell[][][] = paths.map(() => [])
-  const size = (f: Cell[][]) => f.reduce((n, b) => n + b.length, 0)
-  for (let tries = 0; tries < 24; tries++) {
-    let best: Cell[] | null = null
+  // Nothing grows here without water, so every field touches the lake or a canal.
+  const shapes: Cell[] = [[5, 2], [3, 3], [4, 2], [2, 4], [4, 3], [3, 2], [2, 3], [2, 2], [3, 1], [1, 3]]
+  const fields: Field[][] = paths.map(() => [])
+  const size = (f: Field[]) => f.reduce((n, b) => n + b.cells.length, 0)
+  for (let tries = 0; tries < 30; tries++) {
+    let best: Field | null = null
     let top = -Infinity
     for (const [w, h] of shapes) for (let y = TOP; y <= H - h; y++) for (let x = 0; x <= W - w; x++) {
-      const away = ring(site, x + (w >> 1), y + (h >> 1))
-      if (away < 5 || away > 15) continue
+      if (ring(site, x + (w >> 1), y + (h >> 1)) < 3) continue
+      const cells: Cell[] = []
+      let banks = 0
+      let canal = -1
+      let reach = 0
       let clear = true
-      for (let b = y; b < y + h && clear; b++) for (let a = x; a < x + w; a++) if (!free(a, b) || used.has(at(a, b))) { clear = false; break }
-      if (!clear) continue
-      const score = w * h * 0.35 - Math.abs(away - 8) * 0.3 + noise(seed, 'field', tries, x, y, w) * 1.5
-      if (score > top) { top = score; best = Array.from({ length: w * h }, (_, i): Cell => [x + (i % w), y + Math.floor(i / w)]) }
+      for (let i = 0; i < w * h && clear; i++) {
+        const [a, b] = [x + (i % w), y + Math.floor(i / w)]
+        if (!free(a, b) || used.has(at(a, b))) { clear = false; break }
+        cells.push([a, b])
+        if (besideLake(a, b)) banks += 1.4
+        for (const [u, v] of [[a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]]) {
+          const c = u >= 0 && u < W && wet.get(at(u, v))
+          if (c) { banks++; if (canal < 0 || c[1] < reach) [canal, reach] = c }
+        }
+      }
+      if (!clear || !banks) continue
+      if (cells.some(([a, b]) => besideLake(a, b))) { canal = -1; reach = 0 }
+      const score = w * h * 0.3 + banks * 0.45 - reach * 0.05 + noise(seed, 'field', tries, x, y, w) * 1.2
+      if (score > top) { top = score; best = { cells, canal, reach } }
     }
     if (!best) break
     // Shared out evenly, so nobody goes without.
     const least = fields.reduce((a, f, n) => (size(f) < size(fields[a]) ? n : a), 0)
     fields[least].push(best)
-    for (const [a, b] of best) for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if (u === 0 || v === 0) used.add(at(a + u, b + v))
+    // A footpath's width between neighbors, so fields don't run together.
+    for (const [x, y] of best.cells) for (const [u, v] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (inside(x + u, y + v)) used.add(at(x + u, y + v))
   }
-  return { lanes, quarters: paths.map((road, n) => ({ road, plots: plots[n], fields: fields[n] })) }
+  // The land nearest the lake is worked first.
+  for (const f of fields) f.sort((a, b) => a.reach - b.reach)
+  return { lanes, canals, quarters: paths.map((road, n) => ({ road, plots: plots[n], fields: fields[n] })) }
 }
 
 /** How high each tile stands, from 0 in the lake to 1 beside the new wonder. The mountains never flood. */

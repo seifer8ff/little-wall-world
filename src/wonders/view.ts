@@ -129,6 +129,10 @@ export class View {
   private splashes: { x: number; y: number; t: number }[] = []
   private walkers: Walker[] = []
   private owner: (['field' | 'road' | 'lane' | 'quarry', number, number?, number?] | undefined)[] = []
+  /** Which canal runs through a tile, and how far along it. */
+  private canal = new Map<number, [number, number]>()
+  /** Tiles beside water, which stay green. */
+  private banks: [number, number][][] = []
   private last = 0
   private gold = 0
   private gloom = 0
@@ -144,6 +148,10 @@ export class View {
     this.walkers = []
     this.wonders = [...a.standing, a.site].map((w) => new Standing(w))
     this.owner = []
+    this.canal.clear()
+    this.banks = []
+    a.canals.forEach((c, n) => c.forEach((t, k) => { if (!this.canal.has(at(...t))) this.canal.set(at(...t), [n, k]) }))
+    for (const [i, c] of this.canal) for (const [u, v] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if ((i % W) + u >= 0 && (i % W) + u < W) (this.banks[i + u + v * W] ??= []).push(c)
     for (const [x, y] of a.lanes) this.owner[at(x, y)] = ['lane', 0]
     a.towns.forEach((t, n) => {
       t.farms.forEach((f, b) => f.cells.forEach(([x, y], k) => { this.owner[at(x, y)] = ['field', n, b, k] }))
@@ -176,6 +184,8 @@ export class View {
     const dry = this.dry(a, i)
     const ground = dry ? (wear > 0.86 ? 'earth' : wear > 0.62 ? 'packed' : wear > 0.36 ? 'dune2' : '') : wear > 0.86 ? 'sand' : wear > 0.62 ? 'dust' : wear > 0.36 ? 'worn' : ''
     const own = this.owner[i]
+    const ditch = this.canal.get(i)
+    if (ditch && a.dug[ditch[0]] > ditch[1]) return own?.[0] === 'road' || own?.[0] === 'lane' ? 'deep|T4,26' : `deep|${n < 0.5 ? `A${(wave + x + y) % 2},4` : ''}`
     if (own?.[0] === 'quarry') return `stone|${days > 5 && n < 0.6 ? 'T0,30' : 'T3,23'}`
     if (own?.[0] === 'road') {
       const { road } = a.towns[own[1]]
@@ -214,14 +224,20 @@ export class View {
     const n = noise(a.seed, 'look', i)
     // A little green holds on beside the lake.
     const shore = Math.sqrt((x - 3) ** 2 / 9 + (y - 12) ** 2 / 3)
+    const bank = this.banks[i]?.some(([c, k]) => a.dug[c] > k)
+    if (bank && !this.owner[i] && ground !== 'earth') return `g3|${n < 0.16 ? 'T0,18' : n < 0.62 ? 'A0,1' : n < 0.72 ? 'T1,18' : ''}`
     if (shore < 1.75 && !ground) return `g3|${n < 0.34 ? 'T0,18' : n < 0.7 ? 'A0,1' : n < 0.8 ? 'T1,18' : ''}`
-    if (ground) return `${ground}|${n < 0.05 ? 'T7,3' : n > 0.9 ? 'T6,29' : ''}`
+    if (ground) return `${ground}|${n < 0.05 ? 'T7,3' : n > 0.8 ? 'T1,29@kn' : n > 0.5 ? 'T0,29@kn' : ''}`
     const base = `dune${1 + (Math.floor(noise('dune', Math.floor((x + y * 2) / 5), y >> 1) * 2.4) % 2)}`
     const far = ring(a.site, x, y) > city + 2
+    // The pack's own dunes, waves and specks, in sand colors. Dunes gather in bands.
+    const band = noise('band', Math.floor((x - y) / 3), (x + y) >> 3)
+    const mark = band < 0.42 ? (n < 0.55 ? 'T2,29@kn' : n < 0.8 ? 'T2,29@kN' : 'T1,30@kn') : n < 0.4 ? 'T0,29@kn' : n < 0.5 ? 'T1,29@kN' : n < 0.62 ? 'T1,30@kn' : ''
     // Dead trees are left from the jungle. People burn them, so they go as the days pass.
     const wood = noise(a.seed, 'wood', x >> 2, y >> 1) < 0.6 && noise('tree', i) < 0.42 * Math.max(0.16, 1 - a.hour / (16 * DAY))
     if (wood && far) return `${base}|${n < 0.4 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T4,18'}`
-    return `${base}|${n < 0.035 ? 'T6,3' : n < 0.06 ? 'T7,3' : n < 0.07 && far ? 'T6,5' : n < 0.1 && far ? 'T0,18' : ''}`
+    const plant = noise(a.seed, 'plant', i)
+    return `${base}|${plant < 0.035 ? 'T6,3' : plant < 0.06 ? 'T7,3' : plant < 0.068 && far ? 'T6,5' : mark}`
   }
 
   private ground(a: Age, now: number) {
@@ -252,7 +268,7 @@ export class View {
     for (let i = TOP * W; i < W * H; i++) { const r = ring(a.site, i % W, Math.floor(i / W)); if (r <= 3) worn[i] = Math.max(worn[i], busy * [1.05, 0.92, 0.66, 0.45][r]) }
     const COLORS: Record<string, RGB> = {
       sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], worn: [74, 84, 44], dust: [108, 92, 54], sand: [142, 106, 62], road: [112, 80, 50], lane: [122, 92, 58],
-      dune1: [172, 128, 74], dune2: [160, 117, 67], packed: [142, 101, 59], earth: [126, 88, 53],
+      dune1: [202, 160, 92], dune2: [193, 151, 86], packed: [172, 131, 76], earth: [150, 111, 66],
       soil: [78, 50, 35], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
     }
     for (let i = 0; i < W * H; i++) {
@@ -265,19 +281,10 @@ export class View {
       {
         g.fillStyle = rgb(COLORS[base])
         g.fillRect(x, y, 16, 16)
-        for (let k = 0; k < 7; k++) {
+        for (let k = 0; k < (base.startsWith('dune') ? 0 : 7); k++) {
           const h = hash('speck', i, k)
           g.fillStyle = rgb(COLORS[base], k < 4 ? 1.16 : 0.86)
           g.fillRect(x + (h % 8) * 2, y + ((h >> 4) % 8) * 2, 2, 2)
-        }
-      }
-      if (base.startsWith('dune')) {
-        // Wind ripples run on from tile to tile.
-        for (let v = y; v < y + 16; v++) for (let u = x; u < x + 16; u++) {
-          const w = (((v + Math.floor(u * 0.28 + Math.sin(u / 23 + v / 31) * 3)) % 9) + 9) % 9
-          if (w > 1) continue
-          g.fillStyle = rgb(COLORS[base], w ? 1.09 : 0.88)
-          g.fillRect(u, v, 1, 1)
         }
       }
       for (const p of art.split(' ')) if (p) g.drawImage(pic(p), x, y)
@@ -332,7 +339,7 @@ export class View {
     const queue: { y: number; draw: () => void }[] = []
     this.wonders.forEach((s, n) => {
       const isNew = n === this.wonders.length - 1
-      const lost = s.update(isNew ? built : 1, n === 0 && this.wonders.length > 2 ? a.fallen : 0, isNew ? 0 : this.wonders.length - 1 - n)
+      const lost = s.update(isNew ? built : 1, !isNew ? a.fallen : 0, isNew ? 0 : this.wonders.length - 1 - n)
       const z = ART[s.w.kind].scale * 2
       for (const o of lost.slice(0, 40)) this.falling.push({ kind: s.w.kind, s: o, x: s.w.x * 16 + o.x * z, y: s.w.y * 16 + o.y * z, vx: (noise(o.x, o.y, now) - 0.5) * 46, vy: -12 - noise(o.y, now) * 26, floor: (s.w.y + SIZE[s.w.kind][1]) * 16 - 4 + noise(now, o.x) * 10 })
       queue.push({ y: (s.w.y + SIZE[s.w.kind][1]) * 16 - 6, draw: () => { s.draw(g); if (isNew) this.site(a, s, built, frame); this.sunk(a, s.w, now) } })
@@ -438,7 +445,7 @@ export class View {
     if (rafts > 0) {
       const spots = Array.from({ length: W * H }, (_, i) => i).filter((i) => {
         const [x, y] = [i % W, Math.floor(i / W)]
-        return y >= a.site.y + Math.ceil(h * 0.6) && ring(a.site, x, y) <= 3 && !a.standing.some((o, n) => n > 0 && ring(o, x, y) === 0)
+        return y >= a.site.y + Math.ceil(h * 0.6) && ring(a.site, x, y) <= 3
       })
       // They gather along the waterline first.
       const far = (i: number) => Math.hypot(((i % W) - a.site.x - w / 2 + 0.5) * 0.6, Math.floor(i / W) - a.site.y - h * 0.6) + noise('raft', i) * 1.6
@@ -540,10 +547,10 @@ export class Side {
       }
       g.globalAlpha = 1
     })
-    // The wonders of earlier ages that still stand, newest first.
+    // The last age's wonder, for as long as it stands.
     g.fillStyle = css('b')
     g.fillRect(14, 488, 128, 4)
-    const old = a.standing.filter((_, n) => n > 0 || a.phase !== 'after').reverse()
+    const old = a.phase === 'after' ? [] : a.standing
     old.forEach((w, n) => {
       const { art } = building(w.kind)
       g.globalAlpha = n ? 0.45 : 0.75

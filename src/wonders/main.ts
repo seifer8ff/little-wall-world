@@ -46,7 +46,7 @@ async function start() {
   for (const b of speeds) b.onclick = () => { speed = Number(b.dataset.speed); for (const o of speeds) o.setAttribute('aria-pressed', String(o === b)) }
   $('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Play' : 'Pause' }
 
-  const DAYS: Record<Phase, string> = { camp: 'The camp', settle: 'The city begins', build: 'Building', gold: 'Golden age', flood: 'The flood', crumble: 'The oldest wonder falls', after: 'The next age' }
+  const DAYS: Record<Phase, string> = { camp: 'The camp', settle: 'The city begins', build: 'Building', gold: 'Golden age', flood: 'The flood', crumble: 'The old wonder falls', after: 'The next age' }
   let last = performance.now()
   let drawn = 0
   const tick = (now: number) => {
