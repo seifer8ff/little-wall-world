@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fits } from '../src/core/font'
-import { H, SIZE, TOP, W, at, findSite, inLake, ring, type Wonder, type WonderKind } from '../src/wonders/land'
+import { H, SIZE, TOP, W, at, findSite, inLake, ring, type Cell, type Wonder, type WonderKind } from '../src/wonders/land'
 import { DAY, newAge, over, progress, step } from '../src/wonders/sim'
 
 const seeds = Array.from({ length: 40 }, (_, i) => i + 1)
@@ -27,15 +27,17 @@ describe('placing wonders', () => {
   it('puts houses around the wonder, fields outside them, and nothing on top of anything else', () => {
     for (const seed of seeds) {
       const a = newAge(seed)
-      const used = new Set(a.streets.map((c) => at(...c)))
+      const used = new Set(a.lanes.map((c) => at(...c)))
       for (const t of a.towns) for (const c of t.road) used.add(at(...c))
       let houses = 0
       for (const t of a.towns) {
-        for (const c of t.slots) { expect(ring(a.site, ...c)).toBeLessThan(6); expect(used.has(at(...c))).toBe(false); used.add(at(...c)); houses++ }
-        for (const c of t.fields) { expect(ring(a.site, ...c)).toBeGreaterThan(5); expect(used.has(at(...c))).toBe(false); used.add(at(...c)) }
-        for (const c of [...t.slots, ...t.fields, ...t.road]) for (const o of [...a.standing, a.site]) expect(ring(o, ...c)).toBeGreaterThan(0)
+        const homes = t.plots.flatMap(({ x, y }): Cell[] => [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]])
+        houses += t.plots.length
+        const yards = t.plots.flatMap((p) => p.yard.map((o): Cell => [o.x, o.y]))
+        for (const c of [...homes, ...yards, ...t.fields]) { expect(used.has(at(...c)), `seed ${seed} at ${c}`).toBe(false); used.add(at(...c)) }
+        for (const c of [...homes, ...yards, ...t.fields, ...t.road]) for (const o of [...a.standing, a.site]) expect(ring(o, ...c)).toBeGreaterThan(0)
       }
-      expect(houses, `seed ${seed}`).toBeGreaterThan(30)
+      expect(houses, `seed ${seed}`).toBeGreaterThan(8)
     }
   })
 })

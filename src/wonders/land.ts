@@ -11,9 +11,11 @@ export type WonderKind = 'pyramid' | 'ring' | 'spires' | 'angel' | 'tree'
 /** Size on the map, in tiles. */
 export const SIZE: Record<WonderKind, [number, number]> = { pyramid: [8, 8], ring: [9, 6], spires: [9, 6], angel: [6, 6], tree: [9, 6] }
 export interface Wonder { kind: WonderKind; x: number; y: number }
+/** A house two tiles square, by its top left corner, with bits and pieces around it. */
+export interface Plot { x: number; y: number; yard: { x: number; y: number; what: string }[] }
 /** One people's quarter of the city. Its road runs from the quarry to the wonder. */
-export interface Quarter { road: Cell[]; slots: Cell[]; fields: Cell[] }
-export interface City { quarters: Quarter[]; streets: Cell[] }
+export interface Quarter { road: Cell[]; plots: Plot[]; fields: Cell[] }
+export interface City { quarters: Quarter[]; lanes: Cell[] }
 
 export const at = (x: number, y: number) => y * W + x
 export const inLake = (x: number, y: number) => (x - 3) ** 2 / 9 + (y - 12) ** 2 / 3 < 1.1
@@ -66,8 +68,8 @@ export function findSite(seed: number, kind: WonderKind, standing: Wonder[], sta
   return best.site
 }
 
-/** Shortest way between two tiles, walking on roads where it can. */
-function route(from: Cell, to: Cell, blocked: (x: number, y: number) => boolean, roads: Set<number>): Cell[] | null {
+/** An easy way between two tiles: around rough ground, so it winds, and along roads where it can. */
+function route(seed: number, from: Cell, to: Cell, blocked: (x: number, y: number) => boolean, roads: Set<number>): Cell[] | null {
   const cost = new Map([[at(...from), 0]])
   const back = new Map<number, number>()
   const open: Cell[] = [from]
@@ -84,7 +86,7 @@ function route(from: Cell, to: Cell, blocked: (x: number, y: number) => boolean,
       const [a, b] = [x + dx, y + dy]
       if (!inside(a, b) || blocked(a, b)) continue
       const turns = last !== undefined && at(x, y) - last !== at(a, b) - at(x, y)
-      const c = cost.get(at(x, y))! + (roads.has(at(a, b)) ? 0.4 : 1) + (turns ? 0.6 : 0)
+      const c = cost.get(at(x, y))! + (roads.has(at(a, b)) ? 0.35 : 0.5 + noise(seed, 'rough', a >> 1, b >> 1) * 2.4) + (turns ? 0.25 : 0)
       if (c < (cost.get(at(a, b)) ?? Infinity)) { cost.set(at(a, b), c); back.set(at(a, b), at(x, y)); open.push([a, b]) }
     }
   }
@@ -92,9 +94,10 @@ function route(from: Cell, to: Cell, blocked: (x: number, y: number) => boolean,
 }
 
 const YARD = 1
-/** A street runs all the way round, between the inner houses and the outer ones. */
-const STREET = 4
-const EDGE = 6
+/** How far out houses go. */
+const EDGE = 9
+/** Fences, sheds, vegetables, trees, wood and jars. */
+const GARDEN = ['T2,2', 'T1,2', 'A0,1', '=seedling', '=seedling', 'T4,21', 'T1,18', 'T8,28', 'T4,28', 'A0,2@OY', 'T4,20', 'A0,1']
 
 export function settle(seed: number, standing: Wonder[], site: Wonder, count: number): City {
   const wall = (x: number, y: number) => inLake(x, y) || [...standing, site].some((o) => covers(o, x, y))
@@ -122,7 +125,7 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
   const roads = new Set<number>()
   const paths = quarries.map((from) => {
     const gate = yard.filter((c) => reach.has(at(...c))).reduce((a, b) => (between(b, from) < between(a, from) ? b : a))
-    const r = route(from, gate, wall, roads) ?? [from]
+    const r = route(seed, from, gate, wall, roads) ?? [from]
     for (const t of r) roads.add(at(...t))
     return r
   })
@@ -132,14 +135,59 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
     paths.forEach((r, n) => r.forEach((t) => { const d = between(t, [x, y]); if (d < near) { near = d; best = n } }))
     return best
   }
-  const streets = tiles.filter(([x, y]) => ring(site, x, y) === STREET && reach.has(at(x, y)) && !roads.has(at(x, y)))
-  const used = new Set([...roads, ...streets.map((c) => at(...c))])
-  const slots: Cell[][] = paths.map(() => [])
-  for (const [x, y] of tiles) {
-    const r = ring(site, x, y)
-    if (r > YARD && r < EDGE && !used.has(at(x, y)) && noise(seed, 'gap', x, y) < 0.94) slots[owner(x, y)].push([x, y])
+  // Lanes wander in from the edge of the city, so there's no square street.
+  const lanes: Cell[] = []
+  const ends = tiles.filter(([x, y]) => ring(site, x, y) === EDGE - 2 && reach.has(at(x, y)))
+  for (let n = 0; n < 4 && ends.length; n++) {
+    const from = ends.reduce((a, b) => {
+      const score = (c: Cell) => Math.min(6, ...[...roads].map((i) => between(c, [i % W, Math.floor(i / W)]))) + noise(seed, 'lane', n, ...c) * 2
+      return score(b) > score(a) ? b : a
+    })
+    const gate = yard.reduce((a, b) => (between(b, from) < between(a, from) ? b : a))
+    for (const c of route(seed, from, gate, wall, roads) ?? []) if (!roads.has(at(...c))) { lanes.push(c); roads.add(at(...c)) }
   }
-  const far = (c: Cell) => ring(site, ...c) + noise(seed, 'slot', ...c) * 1.7
+  const used = new Set(roads)
+  const plots: Plot[][] = paths.map(() => [])
+  const spots = tiles.filter(([x, y]) => ring(site, x, y) <= EDGE)
+    .map(([x, y]) => ({ x, y, far: Math.min(ring(site, x, y), ring(site, x + 1, y + 1)) + noise(seed, 'plot', x, y) * 2.6 })).sort((a, b) => a.far - b.far)
+  const homes: Cell[] = []
+  // First with room to breathe, then once more to fill the gaps between.
+  for (const tight of [false, true]) for (const { x, y } of spots) {
+    const body: Cell[] = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]]
+    if (body.some(([a, b]) => !free(a, b) || used.has(at(a, b)) || ring(site, a, b) <= YARD)) continue
+    if (homes.some(([a, b]) => {
+      const [dx, dy] = [Math.abs(a - x), Math.abs(b - y)]
+      // Never wall to wall, and seldom in line.
+      return tight ? (dx < 3 && dy < 2) || (dx < 2 && dy < 3) || (!dy && dx < 4 && noise(seed, 'row', x, y) < 0.7) : (dx < 3 && dy < 3) || ((dx === 0 || dy === 0) && dx + dy < 4)
+    })) continue
+    homes.push([x, y])
+    for (const c of body) used.add(at(...c))
+    plots[owner(x, y)].push({ x, y, yard: [] })
+  }
+  // Nobody is squeezed out: a small quarter takes over its neighbors' nearest houses.
+  for (;;) {
+    const big = plots.reduce((a, p, n) => (p.length > plots[a].length ? n : a), 0)
+    const small = plots.reduce((a, p, n) => (p.length < plots[a].length ? n : a), 0)
+    if (plots[small].length * 2 >= plots[big].length) break
+    const away = (p: Plot) => Math.min(...paths[small].map((c) => between(c, [p.x, p.y])), ...plots[small].map((o) => Math.hypot(o.x - p.x, o.y - p.y) - 2))
+    const p = plots[big].reduce((a, b) => (away(b) < away(a) ? b : a))
+    plots[big].splice(plots[big].indexOf(p), 1)
+    plots[small].push(p)
+  }
+  for (const p of plots.flat()) {
+    for (let v = -1; v <= 2; v++) for (let u = -1; u <= 2; u++) {
+      const [x, y] = [p.x + u, p.y + v]
+      if (!free(x, y) || used.has(at(x, y)) || ring(site, x, y) <= YARD) continue
+      // The way to the door stays clear.
+      if (v === 2 && u === 0) continue
+      const k = noise(seed, 'yard', x, y)
+      if (k > 0.62) continue
+      used.add(at(x, y))
+      // Fences stand in front, gardens anywhere.
+      const what = v === 2 && k < 0.4 ? 'T7,5' : GARDEN[Math.floor((k / 0.62) * GARDEN.length)]
+      p.yard.push({ x, y, what })
+    }
+  }
   // Fields lie outside the houses, in blocks with a path between them.
   const shapes: Cell[] = [[5, 2], [3, 3], [4, 2], [2, 4], [4, 3], [3, 2], [2, 3], [2, 2]]
   const fields: Cell[][] = paths.map(() => [])
@@ -148,11 +196,11 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
     let top = -Infinity
     for (const [w, h] of shapes) for (let y = TOP; y <= H - h; y++) for (let x = 0; x <= W - w; x++) {
       const away = ring(site, x + (w >> 1), y + (h >> 1))
-      if (away < EDGE || away > 14) continue
+      if (away < 5 || away > 15) continue
       let clear = true
-      for (let b = y; b < y + h && clear; b++) for (let a = x; a < x + w; a++) if (!free(a, b) || used.has(at(a, b)) || ring(site, a, b) < EDGE) { clear = false; break }
+      for (let b = y; b < y + h && clear; b++) for (let a = x; a < x + w; a++) if (!free(a, b) || used.has(at(a, b))) { clear = false; break }
       if (!clear) continue
-      const score = w * h * 0.35 - away * 0.35 + noise(seed, 'field', tries, x, y, w) * 1.5
+      const score = w * h * 0.35 - Math.abs(away - 8) * 0.3 + noise(seed, 'field', tries, x, y, w) * 1.5
       if (score > top) { top = score; best = Array.from({ length: w * h }, (_, i): Cell => [x + (i % w), y + Math.floor(i / w)]) }
     }
     if (!best) break
@@ -161,7 +209,7 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
     fields[least].push(...best)
     for (const [a, b] of best) for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) if (u === 0 || v === 0) used.add(at(a + u, b + v))
   }
-  return { streets, quarters: paths.map((road, n) => ({ road, slots: slots[n].sort((a, b) => far(a) - far(b)), fields: fields[n] })) }
+  return { lanes, quarters: paths.map((road, n) => ({ road, plots: plots[n], fields: fields[n] })) }
 }
 
 /** How high each tile stands, from 0 in the lake to 1 beside the new wonder. The mountains never flood. */

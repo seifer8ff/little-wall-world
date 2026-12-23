@@ -1,5 +1,5 @@
 import { hash, noise } from '../core/rng'
-import { W, findSite, heights, settle, type Cell, type Wonder } from './land'
+import { W, findSite, heights, settle, type Cell, type Plot, type Wonder } from './land'
 
 /**
  * One age of the world: one city of three peoples builds a wonder,
@@ -12,19 +12,21 @@ export const STONES = 1000
 
 export type Phase = 'camp' | 'settle' | 'build' | 'gold' | 'flood' | 'crumble' | 'after'
 export const PHASES: Phase[] = ['camp', 'settle', 'build', 'gold', 'flood', 'crumble', 'after']
+/** As many people as a quarter can hold. */
+const CROWD = 28
 /** Days each part lasts. Building takes as long as it takes. */
 const LASTS: Partial<Record<Phase, number>> = { camp: 2, settle: 4, gold: 3, flood: 4, crumble: 1.5, after: 3 }
 
 export type Kind = 'good' | 'bad' | 'sad' | 'water' | 'gold'
 export interface News { hour: number; text: string; kind: Kind }
-export interface House { x: number; y: number; since: number; burning?: number }
+export interface House { plot: number; since: number; burning?: number }
 export interface Town {
   name: string
   color: 'R' | 'b' | 'G'
   /** Row of the character sheet its people come from. */
   look: number
   road: Cell[]
-  slots: Cell[]
+  plots: Plot[]
   fields: Cell[]
   houses: House[]
   /** How many of its field tiles are in use, and the hour they were last sown. */
@@ -47,7 +49,7 @@ export interface Age {
   /** Earlier wonders, oldest first, and the one being built. Each finds its own ground. */
   standing: Wonder[]
   site: Wonder
-  streets: Cell[]
+  lanes: Cell[]
   height: number[]
   stones: number
   /** From 0, a small lake, to 1, everything but the mountains. */
@@ -78,7 +80,7 @@ export function newAge(seed: number, standing = ruins(seed)): Age {
   const city = settle(seed, standing, site, TOWNS.length)
   return {
     seed, hour: 0, phase: 'camp', since: 0, stones: 0, water: 0, fallen: 0.03, nextEvent: 8 * DAY, lastEvent: '', told: [],
-    standing, site, streets: city.streets, height: heights(site),
+    standing, site, lanes: city.lanes, height: heights(site),
     news: [{ hour: 0, text: 'A new age begins', kind: 'good' }],
     towns: city.quarters.map((p, i) => ({
       ...TOWNS[i], ...p, houses: [], plowed: 0, sown: 0, people: 3, food: 60, given: 0, idleUntil: 0, richUntil: 0, drowned: false,
@@ -117,7 +119,7 @@ type Shock = (a: Age, t: Town) => void
 const SHOCKS: Record<string, Shock> = {
   locusts(a, t) { t.food *= 0.2; t.sown = a.hour; say(a, `Locusts strip ${t.name}`, 'bad') },
   fire(a, t) {
-    for (const h of t.houses.slice(0, 2 + hash(a.seed, a.hour) % 3)) h.burning = a.hour + 14
+    for (const h of t.houses.slice(0, 1 + hash(a.seed, a.hour) % 2)) h.burning = a.hour + 14
     say(a, `Fire in ${t.name}!`, 'bad')
   },
   slide(a) { a.stones -= Math.min(a.stones * 0.4, 60 + roll(a, 'slide') * 60); say(a, 'The stones slip and fall!', 'bad') },
@@ -147,12 +149,12 @@ function live(a: Age, t: Town) {
     t.food = 0
     t.people = Math.max(4, t.people - 0.045)
     if (t.people > 9 && a.phase === 'build') once(a, `hunger${t.name}`, `${t.name} is hungry`, 'sad')
-  } else if (t.people < t.slots.length * 1.1 + 2 && a.phase !== 'camp') t.people += 0.028 + t.people * 0.0026
+  } else if (t.people < CROWD && a.phase !== 'camp') t.people += 0.028 + t.people * 0.0026
   // Houses follow the people.
   t.houses = t.houses.filter((h) => h.burning === undefined || a.hour < h.burning)
-  if (a.phase !== 'camp' && t.houses.length < Math.min(t.slots.length, Math.ceil(t.people)) && a.hour % 3 === 0) {
-    const free = t.slots.find(([x, y]) => !t.houses.some((h) => h.x === x && h.y === y))
-    if (free) t.houses.push({ x: free[0], y: free[1], since: a.hour })
+  if (a.phase !== 'camp' && t.houses.length < Math.ceil((t.plots.length * t.people) / (CROWD - 3)) && a.hour % 5 === 0) {
+    const free = t.plots.findIndex((_, n) => !t.houses.some((h) => h.plot === n))
+    if (free >= 0) t.houses.push({ plot: free, since: a.hour })
   }
   if (hauling(a, t)) {
     const n = Math.min(t.people, 26) * 0.044 * (t.food > 0 ? 1 : 0.45) * (a.hour < t.richUntil ? 1.6 : 1)
@@ -163,7 +165,7 @@ function live(a: Age, t: Town) {
 
 function drown(a: Age) {
   for (const t of a.towns) {
-    t.houses = t.houses.filter((h) => !wet(a, h.y * W + h.x))
+    t.houses = t.houses.filter((h) => !wet(a, (t.plots[h.plot].y + 1) * W + t.plots[h.plot].x))
     if (!t.drowned && !t.houses.length) { t.drowned = true; t.plowed = 0; say(a, `${t.name} is under water`, 'water') }
   }
 }

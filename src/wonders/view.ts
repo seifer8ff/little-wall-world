@@ -2,7 +2,7 @@ import { hash, noise } from '../core/rng'
 import { glyph, textWidth } from '../core/font'
 import { canvas, css, pic, readTile, type Pic } from '../view/art'
 import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder, type WonderKind } from './land'
-import { DAY, growth, hauling, progress, wet, type Age, type Kind, type Town } from './sim'
+import { DAY, growth, hauling, progress, wet, type Age, type House, type Kind, type Town } from './sim'
 
 const PW = W * 16
 const PH = H * 16
@@ -111,7 +111,9 @@ class Standing {
 
 interface Walker { town: number; step: number; way: 1 | -1; load: boolean; speed: number; look: number; x: number; y: number }
 
-const QUARTER: Record<Town['color'], string> = { R: '', b: '@RbrkOB', G: '@RGrkOG' }
+/** Houses come in several shapes. Each people paints its roofs: first for pitched ones, then flat. */
+const SHAPES = ['T1,2', 'T1,3', 'T1,3', 'T5,5', 'T5,4', 'T1,2', 'T2,3']
+const ROOF: Record<Town['color'], [string, string]> = { R: ['', ''], b: ['@OBBb', '@RBrb'], G: ['@OG', '@RG'] }
 
 export class View {
   readonly pic: Pic
@@ -124,7 +126,7 @@ export class View {
   private falling: Falling[] = []
   private splashes: { x: number; y: number; t: number }[] = []
   private walkers: Walker[] = []
-  private owner: (['field' | 'road' | 'street' | 'quarry', number] | undefined)[] = []
+  private owner: (['field' | 'road' | 'lane' | 'quarry', number] | undefined)[] = []
   private last = 0
   private gold = 0
   private gloom = 0
@@ -140,7 +142,7 @@ export class View {
     this.walkers = []
     this.wonders = [...a.standing, a.site].map((w) => new Standing(w))
     this.owner = []
-    for (const [x, y] of a.streets) this.owner[at(x, y)] = ['street', 0]
+    for (const [x, y] of a.lanes) this.owner[at(x, y)] = ['lane', 0]
     a.towns.forEach((t, n) => {
       for (const [x, y] of t.fields) this.owner[at(x, y)] = ['field', n]
       for (const [x, y] of t.road) this.owner[at(x, y)] = ['road', n]
@@ -151,7 +153,7 @@ export class View {
   }
 
   // ---- The land, one tile at a time -------------------------------------
-  private tile(a: Age, i: number, wave: number, houses: Map<number, string>, city: number): string {
+  private tile(a: Age, i: number, wave: number, yards: Map<number, string>, worn: Float32Array, city: number): string {
     const x = i % W
     const y = Math.floor(i / W)
     const n = noise(a.seed, 'look', i)
@@ -165,18 +167,19 @@ export class View {
     }
     const r = ring(a.site, x, y)
     const days = a.hour / DAY
-    const house = houses.get(i)
-    // The yard is trodden bare first, and the ground around it as the city grows.
-    const bare = r <= Math.min(1 + noise('bare', i) * 0.8, days / 2) || (r < 7 && r <= city + 0.4 + noise('bare', i) * 0.8)
+    // Grass wears away only where people walk. Nothing is cleared in a square.
+    const wear = worn[i] + (noise('wear', i) - 0.5) * 0.36 + (noise('patch', x >> 1, y >> 1) - 0.5) * 0.2
+    const ground = wear > 0.86 ? 'sand' : wear > 0.62 ? 'dust' : wear > 0.36 ? 'worn' : ''
     const own = this.owner[i]
     if (own?.[0] === 'quarry') return `stone|${days > 5 && n < 0.6 ? 'T0,30' : 'T3,23'}`
     if (own?.[0] === 'road') {
       const { road } = a.towns[own[1]]
       const reached = (days - 3) * 9
-      if (road.length - road.findIndex(([u, v]) => u === x && v === y) < reached) return 'road|T8,30'
+      if (road.length - road.findIndex(([u, v]) => u === x && v === y) < reached) return `road|${n < 0.55 ? 'T8,30' : ''}`
     }
-    if (house) return `${bare ? 'sand' : 'g3'}|${house}`
-    if (own?.[0] === 'street' && city >= 3) return 'road|T8,30'
+    if (own?.[0] === 'lane' && r <= city) return `lane|${n < 0.2 ? 'T6,30' : ''}`
+    const thing = yards.get(i)
+    if (thing) return `${ground || 'g3'}|${thing}`
     if (own?.[0] === 'field') {
       const t = a.towns[own[1]]
       const k = t.fields.findIndex(([u, v]) => u === x && v === y)
@@ -185,31 +188,46 @@ export class View {
         return `soil|T8,29 ${grown < 0.18 ? '' : grown < 0.45 ? '=seedling' : grown < 0.85 ? 'A0,1' : 'A0,2@OY'}`
       }
     }
-    if (bare) return 'sand|'
-    // Woods stand back as the city spreads, then come to nothing near it.
-    const wild = r > city + 1.5
-    const shade = r < city + 5 ? 'g3' : n < 0.7 ? 'g2' : 'g1'
-    if (wild && noise(a.seed, 'wood', x >> 2, y >> 1) < 0.42 && n < 0.62) return `${shade}|T4,${19 + (hash(i) % 3)}`
-    return `${shade}|${n < 0.2 ? 'A0,1' : n < 0.27 ? 'T1,18' : ''}`
+    if (ground) return `${ground}|${ground === 'worn' && n < 0.3 ? 'A0,1' : n > 0.94 && ground !== 'sand' ? 'T1,18' : ''}`
+    // Woods stand back as the city spreads, and thin out rather than stop.
+    const shade = r < city + 4 + noise('edge', i) * 3 ? 'g3' : n < 0.7 ? 'g2' : 'g1'
+    const thick = 0.12 + 0.34 * Math.min(1, Math.max(0, r - city) / 5)
+    if (noise(a.seed, 'wood', x >> 2, y >> 1) < 0.6 && noise('tree', i) < thick * 1.5) return `${shade}|T4,${19 + (hash(i) % 3)}`
+    return `${shade}|${n < 0.24 ? 'A0,1' : n < 0.3 ? 'T1,18' : ''}`
   }
 
   private ground(a: Age, now: number) {
     const wave = Math.floor(now / 900) % 2
-    const houses = new Map<number, string>()
-    let city = 0
-    a.towns.forEach((t) => t.houses.forEach((h) => {
-      const i = at(h.x, h.y)
-      const kind = hash(a.seed, 'house', i) % 7
-      const old = (a.hour - h.since) / DAY
-      houses.set(i, h.burning !== undefined && a.hour > h.burning - 7 ? 'T6,2' : old < 0.35 ? 'T2,2' : `${kind === 0 ? 'T1,3' : kind < 4 ? 'T5,5' : 'T5,4'}${QUARTER[t.color]}`)
-      city = Math.max(city, ring(a.site, h.x, h.y))
-    }))
+    const yards = new Map<number, string>()
+    const worn = new Float32Array(W * H)
+    const tread = (cx: number, cy: number, reach: number, strength: number) => {
+      for (let y = Math.max(TOP, Math.floor(cy - reach)); y <= Math.min(H - 1, cy + reach); y++) for (let x = Math.max(0, Math.floor(cx - reach)); x <= Math.min(W - 1, cx + reach); x++) {
+        const d = Math.hypot(x - cx, y - cy) / reach
+        if (d < 1) worn[at(x, y)] = Math.max(worn[at(x, y)], strength * (1 - d * d * 0.8))
+      }
+    }
+    const days = a.hour / DAY
+    let city = 1
+    for (const t of a.towns) {
+      for (const h of t.houses) {
+        const p = t.plots[h.plot]
+        city = Math.max(city, ring(a.site, p.x, p.y))
+        const lived = Math.min(1, (a.hour - h.since) / (2 * DAY))
+        tread(p.x + 0.5, p.y + 1.6, 2.4, 0.4 + 0.3 * lived)
+        p.yard.forEach((o, n) => { if (lived > (n + 1) / (p.yard.length + 1)) yards.set(at(o.x, o.y), o.what) })
+      }
+      if (days > 4) for (const [x, y] of t.road) tread(x, y, 1.7, 0.6)
+    }
+    for (const [x, y] of a.lanes) if (ring(a.site, x, y) <= city) tread(x, y, 1.5, 0.55)
+    // The work itself tramples the ground beside the wonder.
+    const busy = Math.min(1, days / 5)
+    for (let i = TOP * W; i < W * H; i++) { const r = ring(a.site, i % W, Math.floor(i / W)); if (r <= 3) worn[i] = Math.max(worn[i], busy * [1.05, 0.92, 0.66, 0.45][r]) }
     const COLORS: Record<string, RGB> = {
-      sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], sand: [150, 108, 62], road: [112, 80, 50],
+      sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], worn: [74, 84, 44], dust: [108, 92, 54], sand: [142, 106, 62], road: [112, 80, 50], lane: [122, 92, 58],
       soil: [78, 50, 35], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
     }
     for (let i = 0; i < W * H; i++) {
-      const key = this.tile(a, i, wave, houses, city)
+      const key = this.tile(a, i, wave, yards, worn, city)
       if (key === this.keys[i]) continue
       const [base, art] = key.split('|')
       const g = this.lg
@@ -285,11 +303,30 @@ export class View {
       g.drawImage(pic(`C${1 + ((frame + p.town) % 2)},${p.look}`), Math.round(p.x), Math.round(p.y))
       if (p.load) g.drawImage(pic('T0,30'), Math.round(p.x) + 3, Math.round(p.y) - 7, 10, 10)
     } })
-    for (const t of a.towns) for (const h of t.houses) if (h.burning !== undefined) queue.push({ y: h.y * 16 + 17, draw: () => g.drawImage(pic(`A${frame},18`), h.x * 16, h.y * 16 - 5) })
+    for (const t of a.towns) for (const h of t.houses) this.house(a, t, h, queue, frame)
     this.scenes(a, queue, frame, now)
     for (const q of queue.sort((p, o) => p.y - o.y)) q.draw()
     this.rubble(a, dt)
     this.sky(a, now, dt)
+  }
+
+  /** A house at double size, set a little off the grid, with its own shape and roof. */
+  private house(a: Age, t: Town, h: House, queue: { y: number; draw: () => void }[], frame: number) {
+    const p = t.plots[h.plot]
+    const id = at(p.x, p.y)
+    const x = p.x * 16 + (hash(a.seed, 'dx', id) % 7) - 3
+    const y = p.y * 16 + (hash(a.seed, 'dy', id) % 5) - 2
+    const kind = SHAPES[hash(a.seed, 'shape', id) % SHAPES.length]
+    const fresh = (a.hour - h.since) / DAY
+    const burnt = h.burning !== undefined && a.hour > h.burning - 7
+    const look = burnt ? 'T6,2' : fresh < 0.4 ? 'T6,28' : fresh < 0.9 ? 'T2,2' : `${kind}${ROOF[t.color][kind.startsWith('T5') ? 1 : 0]}`
+    queue.push({ y: y + 31, draw: () => {
+      const g = this.g
+      g.fillStyle = 'rgba(4,3,3,.28)'
+      g.fillRect(x + 2, y + 28, 30, 5)
+      g.drawImage(pic(look), x, y, 32, 32)
+      if (h.burning !== undefined) { g.drawImage(pic(`A${frame},18`), x + 1, y - 4); g.drawImage(pic(`A${1 - frame},18`), x + 14, y + 4) }
+    } })
   }
 
   /** Scaffolding and builders on the unfinished wonder. */
@@ -373,7 +410,7 @@ export class View {
         const y = Math.floor(i / W) * 16
         queue.push({ y: 900 + y, draw: () => g.drawImage(pic('T4,26'), x, y) })
         const put = (name: string, u: number, v: number) => queue.push({ y: 915 + y, draw: () => g.drawImage(pic(name), u, v) })
-        if (n % 4 === 1) put(`T1,3${QUARTER[a.towns[n % 3].color]}`, x, y - 3)
+        if (n % 4 === 1) put(`T1,3${ROOF[a.towns[n % 3].color][0]}`, x, y - 3)
         else if (n % 7 === 2) put(`A${frame},19`, x, y - 2)
         else if (n % 2 === 0) put(`C${1 + ((frame + n) % 2)},${[...looks, 7, 10][n % 5]}`, x, y - 4)
       })
