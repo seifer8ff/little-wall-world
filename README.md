@@ -56,6 +56,10 @@ After that, `npm run deploy` or `npm run restart` is all it takes. Screens that 
 Pixel art by Aleksandr Makarov (IKnowKingRabbit)
 https://iknowkingrabbit.itch.io/
 
+## License
+
+The code is under the [MIT License](LICENSE). **The artwork is not.** It belongs to Aleksandr Makarov, and may not be taken from this project or its site. See [ARTWORK.md](ARTWORK.md).
+
 ## Older versions
 
 Both still run from here.
