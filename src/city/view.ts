@@ -3,9 +3,9 @@ import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder } from '../wo
 import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera } from './camera'
-import { Crew, canalKey, fieldKey, houseKey, laneKey, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey } from './crew'
-import { door, golden, type Golden } from './layout'
-import { DAY, buried, crop, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
+import { Crew, canalKey, fieldKey, graveKey, houseKey, laneKey, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, type Worker } from './crew'
+import { door, golden, rafts, sphinxAt, type Golden } from './layout'
+import { DAY, buried, crop, depth, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
 const PW = W * 16
 const PH = H * 16
@@ -29,6 +29,8 @@ const PAINT: [string, string][] = [['', ''], ['', ''], ['@OBBb', '@RBrb'], ['@OG
 
 interface Hauler { road: number; step: number; way: 1 | -1; load: boolean; speed: number; look: number; x: number; y: number }
 interface Falling { kind: Wonder['kind']; s: { x: number; y: number }; x: number; y: number; vx: number; vy: number; floor: number }
+/** Someone who has just died, or something the water has taken. */
+interface Lost { x: number; y: number; t: number; look: string; big: number; how: 'dies' | 'swept' | 'adrift' }
 interface Puff { x: number; y: number; t: number; n: number }
 
 /** Mist that drifts and folds, on a coarse grid, cheap enough to redraw many times a second. */
@@ -72,6 +74,11 @@ export class View {
   /** When the sand reaches each tile, from 0 to 1. */
   private late = new Float32Array(W * H)
   private puffs: Puff[] = []
+  private losses: Lost[] = []
+  private washed = 0
+  private clouds = 0
+  private rolled = 0
+  private pall = shroud()
   private dust = dustcloud()
   /** The sickness in the air, four pixels to a block. */
   private mist: Pic
@@ -94,11 +101,17 @@ export class View {
     this.falling = []
     this.haulers = []
     this.puffs = []
+    this.losses = []
+    this.washed = v.hour
+    this.clouds = 0
+    this.paved = false
     this.ruins.clear()
     this.thick.fill(0)
     this.lateness(v)
     this.fine = golden(v.seed, v.site, v.standing)
+    if (v.rings) this.pave(v)
     this.crew.now = new Crew()
+    this.crew.now.onLoss = (w: Worker, how) => this.losses.push({ x: w.x * 16, y: w.y * 16 - 3, t: 0, look: `C${how === 'dies' ? 5 : 1},${w.look}`, big: 1, how })
     this.crew.now.onDig = (x, y) => this.puff(x * 16 + 8, y * 16 + 14, 0.4, Math.floor(x * 31 + y * 7 + this.last))
     if (v.phase !== 'dust') this.crew.now.catchUp(v, v.rings ? this.fine : null)
     this.wonders = [...v.standing, v.site].map((w) => new Standing(w))
@@ -114,6 +127,31 @@ export class View {
       this.owner[at(...r[0])] = ['quarry', n, 0]
     })
   }
+  private paved = false
+  /** The golden city is planned once the graves are known, so it can go around them. */
+  private pave(v: Valley) {
+    this.paved = true
+    this.fine = golden(v.seed, v.site, v.standing, v.graves.slice(0, Math.min(v.graves.length, v.yard.length + 5)))
+  }
+
+  /** Can this be seen yet? The message bar holds its news until it can. */
+  ready(v: Valley, waits: string): boolean {
+    const [what, n] = waits.split(':')
+    const crew = this.crew.now
+    if (what === 'house') { const h = v.houses.find((o) => o.plot === Number(n)); return !!h && crew.house(houseKey(h.plot, h.since)) >= 0 }
+    if (what === 'field') return crew.has(fieldKey(Number(n), 0))
+    if (what === 'path') return crew.has(pathKey(Number(n), 0))
+    if (what === 'quarry') return v.roads.some((r, k) => crew.has(roadKey(k, r.length - 1)))
+    if (what === 'climb') return crew.climbed
+    if (what === 'raft') return crew.lashed.size > 0
+    if (what === 'ring') {
+      const r = n === 'last' ? this.fine.last - 2 : Number(n)
+      const all = this.fine.strips.filter((s) => (n === 'last' ? s.ring <= r : s.ring === r)).flatMap((s) => s.cells)
+      return all.filter((c) => crew.golden(at(...c))).length > all.length * 0.9
+    }
+    return true
+  }
+
   private puff(x: number, y: number, t: number, n: number) { if (this.puffs.length < 70) this.puffs.push({ x, y, t, n }) }
 
   // ---- The land, one tile at a time --------------------------------------
@@ -160,6 +198,7 @@ export class View {
       if (t === 'moat' || t === 'pool') return `deep|${ripple}`
       if (t === 'bridge') return 'deep|T4,26'
       if (t === 'field') return `soil|T8,29 ${n < 0.5 ? 'A0,2@OY' : 'A0,1'}`
+      if (t === 'yard') return `lawn|${n < 0.3 ? 'T1,18' : n < 0.62 ? 'A0,1' : ''}`
       return `${t}|${t === 'lawn' ? (n < 0.4 ? 'A0,1' : '') : ''}`
     }
     const own = this.owner[i]
@@ -280,6 +319,7 @@ export class View {
     const dt = Math.min(0.2, (now - this.last) / 1000)
     this.last = now
     const g = this.g
+    if (v.rings && !this.paved) this.pave(v)
     if (v.empty !== null) for (const h of v.houses) if (h.worn) this.ruins.set(h.plot, h.worn)
     this.crew.now.update(v, dt, v.rings ? this.fine : null)
     this.ground(v, now)
@@ -310,10 +350,20 @@ export class View {
       const beat = (frame + n) % 2
       // Whoever is on the way to a job brings the stone for it.
       if (w.path.length && !w.working && (w.job?.what === 'lay' || w.job?.what === 'raise')) queue.push({ y: w.y * 16 + 13.5, draw: () => g.drawImage(pic('T0,30'), Math.round(w.x * 16) + 3, Math.round(w.y * 16) - 10, 10, 10) })
-      const pose = w.down ? 5 : w.working && (w.job?.dust || w.job?.what === 'raise') ? 3 + beat : w.path.length ? 1 + beat : w.working ? 3 : 1
+      const spot = at(Math.max(0, Math.min(W - 1, Math.round(w.x))), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
+      const swim = !w.aloft && (inLake(spot % W, Math.floor(spot / W)) || depth(v, spot) > 0.12)
+      const pose = w.down && !swim ? 5 : w.working && (w.job?.dust || w.job?.what === 'raise') ? 3 + beat : w.path.length ? 1 + beat : w.working ? 3 : 1
       const tint = w.ill ? GREEN : starving > 0.55 && noise('thin', w.who) < starving ? GRAY : ''
       const [x, y] = [w.x * 16, w.y * 16 - 3]
-      put(`C${pose},${w.look}${tint}`, x, y)
+      const art = `C${pose},${w.look}${tint}`
+      if (swim) queue.push({ y: y + 15, draw: () => {
+        // Up to the waist.
+        g.drawImage(pic(art), 0, 0, 16, 9, Math.round(x), Math.round(y + 6), 16, 9)
+        g.fillStyle = 'rgba(249,245,239,.8)'
+        g.fillRect(Math.round(x) + 1 + beat, Math.round(y) + 15, 13, 1)
+      } })
+      else if (w.aloft) queue.push({ y: 930 + w.y, draw: () => g.drawImage(pic(art), Math.round(x), Math.round(y)) })
+      else put(art, x, y)
       if (w.ill) queue.push({ y: 990, draw: () => {
         for (let k = 0; k < 4; k++) {
           const q = (t * 0.45 + k / 4 + n * 0.21) % 1
@@ -322,14 +372,102 @@ export class View {
         }
       } })
     })
-    const graves = Math.min(v.graves.length, Math.ceil(v.buried < 8 ? v.buried : 6 + v.buried / 9))
-    v.graves.slice(0, graves).forEach(([x, y], n) => { if (!this.crew.now.golden(at(x, y)) && !wet(v, at(x, y))) put(n % 4 === 3 ? 'T4,2' : 'T3,2', x * 16, y * 16) })
+    this.graveyard(v, queue)
     this.quarries(v, put, frame, t)
     this.scenes(v, put, queue, frame, now)
     if (v.rings) this.finery(v, put, queue, frame)
     for (const q of queue.sort((p, o) => p.y - o.y)) q.draw()
+    this.lost(v, dt, t)
     this.rubble(v, dt)
     this.air(v, now, dt, starving)
+  }
+
+  /** Draws something standing on a tile, with as much of it under water as the tile is. */
+  private sink(v: Valley, i: number, x: number, y: number, w: number, h: number, draw: () => void) {
+    const d = depth(v, i)
+    if (d >= 1) return
+    if (d <= 0.05) { draw(); return }
+    const g = this.g
+    const line = Math.round(y + h * (1 - d))
+    g.save()
+    g.beginPath()
+    g.rect(x - 24, y - 40, w + 48, line - y + 40)
+    g.clip()
+    draw()
+    g.restore()
+    g.fillStyle = 'rgba(249,245,239,.7)'
+    for (let k = 0; k < w; k += 6) g.fillRect(Math.round(x + k), line, 3, 1)
+  }
+
+  /** Graves, each dug by somebody. New ones are bare earth and a cross, and old ones stone and weeds. */
+  private graveyard(v: Valley, queue: { y: number; draw: () => void }[]) {
+    const g = this.g
+    v.yard.forEach((dug, n) => {
+      if (!this.crew.now.has(graveKey(n))) return
+      const [cx, cy] = v.graves[n]
+      const i = at(cx, cy)
+      const [x, y] = [cx * 16 + (hash('gx', n) % 5) - 2, cy * 16 + (hash('gy', n) % 3) - 2]
+      const days = (v.hour - dug) / DAY
+      const kept = this.crew.now.golden(i)
+      const look = days < 9 ? 'T3,2' : days < 20 ? 'T4,2' : noise('stone', n) < 0.6 ? 'T3,3' : 'T4,3'
+      queue.push({ y: y + 14, draw: () => this.sink(v, i, x, y, 16, 16, () => {
+        if (days < 4 && !kept && snow(v) < 0.5) {
+          // Fresh earth.
+          g.fillStyle = `rgba(104,72,44,${Math.min(0.9, (4 - days) * 0.5)})`
+          g.fillRect(x + 2, y + 12, 12, 4)
+          g.fillRect(x + 4, y + 10, 8, 2)
+        }
+        g.drawImage(pic(look), x, y)
+        if (kept) { if (n % 2) g.drawImage(pic(n % 4 === 1 ? 'A0,1@GO' : 'A0,1@GR'), 2, 4, 12, 10, x + 2, y + 9, 12, 8) }
+        else if (days > 14 && snow(v) < 0.5) g.drawImage(pic(days > 28 ? 'A0,1' : 'A0,1@Gn'), x + (n % 2 ? 4 : -4), y + 3)
+      }) })
+    })
+  }
+
+  /** The dead fade where they lay. What the water takes drifts off and goes under. */
+  private lost(v: Valley, dt: number, t: number) {
+    const g = this.g
+    for (const o of v.washed) if (o.hour > this.washed) {
+      const p = v.plots[o.plot]
+      this.losses.push({ x: p.x * 16, y: p.y * 16, t: 0, look: this.houseLook(v, o.plot), big: 2, how: 'adrift' })
+      for (let k = 0; k < 6; k++) this.splashes.push({ x: p.x * 16 + k * 6, y: p.y * 16 + 26 + (k % 3) * 3, t: -k * 0.05 })
+    }
+    this.washed = Math.max(this.washed, ...v.washed.map((o) => o.hour))
+    this.losses = this.losses.filter((o) => {
+      o.t += dt
+      const size = 16 * o.big
+      if (o.how === 'dies') {
+        g.globalAlpha = Math.min(1, Math.max(0, 3 - o.t))
+        g.drawImage(pic(o.look), Math.round(o.x), Math.round(o.y))
+        g.globalAlpha = 1
+        return o.t < 3
+      }
+      const long = o.how === 'adrift' ? 7 : 3
+      const down = Math.max(0, (o.t - long * 0.35) / (long * 0.65))
+      o.x += dt * (o.how === 'adrift' ? 9 : 14)
+      const y = o.y + Math.sin(t * 2.4 + o.x * 0.02) * 1.5
+      const base = o.how === 'adrift' ? size - 6 : 9
+      const show = Math.round(base * (1 - down))
+      if (show <= 0) { this.splashes.push({ x: Math.round(o.x + size / 2), y: Math.round(y + base), t: 0 }); return false }
+      g.save()
+      g.beginPath()
+      g.rect(o.x - 12, y - 24, size + 30, 24 + base)
+      g.clip()
+      g.translate(o.x + size / 2, y + base)
+      // It leans further as it goes.
+      if (o.how === 'adrift') g.rotate(Math.min(0.32, o.t * 0.05) + Math.sin(t * 1.7) * 0.03)
+      g.drawImage(pic(o.look), -size / 2, -base + (base - show), size, size)
+      g.restore()
+      g.fillStyle = 'rgba(249,245,239,.75)'
+      g.fillRect(Math.round(o.x) - 2, Math.round(y + base), size + 4, 1)
+      g.fillRect(Math.round(o.x) - 9, Math.round(y + base) + 3, 7, 1)
+      return true
+    })
+  }
+  private houseLook(v: Valley, plot: number): string {
+    const id = at(v.plots[plot].x, v.plots[plot].y)
+    const shape = plot === 0 ? 'T1,3' : SHAPES[hash(v.seed, 'shape', id) % SHAPES.length]
+    return shape + PAINT[plot === 0 ? 0 : hash(v.seed, 'paint', id) % PAINT.length][shape.startsWith('T5') ? 1 : 0]
   }
 
   /** A house at double size, set a little off the grid, with its own shape and roof. */
@@ -337,22 +475,21 @@ export class View {
     const crew = this.crew.now
     const built = crew.house(houseKey(h.plot, h.since))
     const p = v.plots[h.plot]
-    if (built < 0 || [[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => crew.golden(at(p.x + a, p.y + b))) || wet(v, at(p.x, p.y + 1))) return
+    if (built < 0 || [[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => crew.golden(at(p.x + a, p.y + b))) || v.washed.some((o) => o.plot === h.plot && v.hour - o.hour < 4)) return
     const id = at(p.x, p.y)
     const x = p.x * 16 + (hash(v.seed, 'dx', id) % 7) - 3
     const y = p.y * 16 + (hash(v.seed, 'dy', id) % 5) - 2
-    const shape = h.plot === 0 ? 'T1,3' : SHAPES[hash(v.seed, 'shape', id) % SHAPES.length]
-    const paint = PAINT[h.plot === 0 ? 0 : hash(v.seed, 'paint', id) % PAINT.length][shape.startsWith('T5') ? 1 : 0]
+    const plain = this.houseLook(v, h.plot)
     const fresh = Math.min((v.hour - h.since) / DAY, built)
     if (this.ruins.has(h.plot) && !h.worn && crew.has(patchKey(h.plot, v.again))) this.ruins.delete(h.plot)
     const worn = h.worn || this.ruins.get(h.plot) || 0
     const cold = snow(v)
     const white = cold > 0.35 ? '@OWYWGW' : ''
     const burnt = h.burning !== undefined && v.hour > h.burning - 7
-    const look = burnt ? 'T6,2' : fresh < 0.4 ? (h.plot ? 'T6,28' : 'T2,2') : fresh < 0.9 ? 'T2,2' : worn === 2 ? (h.plot % 2 ? 'T7,2' : 'T6,2') : `${shape}${paint}${worn ? '@ORRrBbYO' : ''}${white}`
+    const look = burnt ? 'T6,2' : fresh < 0.4 ? (h.plot ? 'T6,28' : 'T2,2') : fresh < 0.9 ? 'T2,2' : worn === 2 ? (h.plot % 2 ? 'T7,2' : 'T6,2') : `${plain}${worn ? '@ORRrBbYO' : ''}${white}`
     const ill = sickHome(v, h)
     const g = this.g
-    queue.push({ y: y + 31, draw: () => {
+    queue.push({ y: y + 31, draw: () => this.sink(v, at(p.x, Math.min(H - 1, p.y + 1)), x, y, 32, 32, () => {
       g.fillStyle = 'rgba(4,3,3,.28)'
       g.fillRect(x + 2, y + 28, 30, 5)
       g.drawImage(pic(look), x, y, 32, 32)
@@ -371,7 +508,7 @@ export class View {
         }
       }
       if (h.burning !== undefined) { g.drawImage(pic(`A${frame},18`), x + 1, y - 4); g.drawImage(pic(`A${1 - frame},18`), x + 14, y + 4) }
-    } })
+    }) })
     if (worn || fresh < 0.9) return
     // Smoke tells you how the house is doing: gray is supper, green is fever, none is hunger.
     const fire = h.burning !== undefined
@@ -416,13 +553,20 @@ export class View {
       // They set out one by one, so the line stays spread out.
       const gap = Math.max(1.6, (end * 2) / Math.max(1, count))
       const newest = mine[mine.length - 1]
-      if (this.crew.now.has(roadKey(n, road.length - 1)) && mine.length < Math.min(count, Math.ceil(end / 1.2)) && (!newest || newest.way < 0 || newest.step > gap)) this.haulers.push({ road: n, step: 0, way: 1, load: true, speed: 1.15 + noise('speed', this.last, n) * 0.25, look: lookOf(hash(this.last, n)), x: 0, y: 0 })
+      if (this.crew.now.has(roadKey(n, road.length - 1)) && !(v.high && depth(v, at(...road[0])) > 0.2) && !stormy(v) && snow(v) < 0.6 && mine.length < Math.min(count, Math.ceil(end / 1.2)) && (!newest || newest.way < 0 || newest.step > gap)) this.haulers.push({ road: n, step: 0, way: 1, load: true, speed: 1.15 + noise('speed', this.last, n) * 0.25, look: lookOf(hash(this.last, n)), x: 0, y: 0 })
     })
     this.haulers = this.haulers.filter((p) => {
       const road = v.roads[p.road]
       const end = this.reach(road)
-      if (end < 1 || stormy(v) || snow(v) > 0.7 || v.empty !== null) return false
-      p.step += p.way * p.speed * dt * (on ? (v.phase === 'gold' ? 1.4 : 1) : 1.6)
+      if (v.empty !== null) { this.losses.push({ x: p.x, y: p.y, t: 0, look: `C5,${p.look}`, big: 1, how: 'dies' }); return false }
+      if (end < 1) return false
+      // In a storm they make for whichever end is nearer, and take cover there.
+      const cover = stormy(v) || snow(v) > 0.7
+      if (cover) { p.way = p.step > end / 2 ? 1 : -1; if ((p.way > 0 && p.step >= end - 0.1) || (p.way < 0 && p.step <= 0.1)) return false }
+      // Nobody carries stone through deep water: they turn around.
+      const ahead = road[Math.max(0, Math.min(end, Math.floor(p.step) + (p.way > 0 ? 1 : 0)))]
+      if (v.high && !cover && depth(v, at(...ahead)) > 0.3) { p.way = p.way > 0 ? -1 : 1; p.step = Math.max(0, Math.min(end, p.step + p.way * 0.05)) }
+      p.step += p.way * p.speed * dt * (cover ? 2.4 : on ? (v.phase === 'gold' ? 1.4 : 1) : 1.6)
       if (p.step >= end) { p.step = end; p.way = -1; p.load = false }
       if (p.step <= 0 && p.way < 0) {
         if (this.haulers.filter((o) => o.road === p.road).length > count) return false
@@ -435,7 +579,8 @@ export class View {
       const [bx, by] = road[Math.min(end, k + 1)]
       p.x = (ax + (bx - ax) * (p.step - k)) * 16
       p.y = (ay + (by - ay) * (p.step - k)) * 16 - 3
-      return !wet(v, at(Math.round(p.x / 16), Math.min(H - 1, Math.round((p.y + 3) / 16))))
+      if (v.water > 0 && depth(v, at(Math.round(p.x / 16), Math.min(H - 1, Math.round((p.y + 3) / 16)))) > 0.5) { this.losses.push({ x: p.x, y: p.y, t: 0, look: `C1,${p.look}`, big: 1, how: 'swept' }); return false }
+      return true
     })
   }
 
@@ -492,36 +637,24 @@ export class View {
     if (progress(v) > 0.4) {
       // A sphinx, on whichever side of the front door is free. In golden times, one on each.
       const y = v.site.y + h - 1
-      const spots = this.crew.now.golden(at(v.site.x + 1, Math.min(H - 1, y + 1))) ? [v.site.x + 1, v.site.x + w - 2].map((x): Cell => [x, y + 1]) : [v.site.x - 1, v.site.x + w].map((x): Cell => [x, y]).filter(([x]) => x >= 0 && x < W && !inLake(x, y) && !v.standing.some((o) => ring(o, x, y) === 0)).slice(0, 1)
-      for (const [x, b] of spots) if (b < H && !(v.water && wet(v, at(x, b)))) queue.push({ y: b * 16 + 13, draw: () => { g.drawImage(pic('T4,4'), x * 16, b * 16 - 16); g.drawImage(pic('T4,5'), x * 16, b * 16) } })
+      const one = sphinxAt(v.site, v.standing)
+      const spots: Cell[] = this.crew.now.golden(at(v.site.x + 1, Math.min(H - 1, y + 1))) ? [[v.site.x + 1, y + 1], [v.site.x + w - 2, y + 1]] : one ? [one] : []
+      for (const [x, b] of spots) if (b < H) queue.push({ y: b * 16 + 13, draw: () => this.sink(v, at(x, b), x * 16, b * 16 - 16, 16, 32, () => { g.drawImage(pic('T4,4'), x * 16, b * 16 - 16); g.drawImage(pic('T4,5'), x * 16, b * 16) }) })
     }
     if (v.phase === 'gold') put(v.rings > 14 ? 'C1,11' : `A${frame},20`, left + (w * 16) / 2 - 8, top - 12)
-    if (v.phase === 'flood') {
-      const f = (v.hour - v.since) / (4 * DAY)
-      const up = Math.floor(Math.max(0, f - 0.5) * 26)
-      for (let n = 0; n < Math.min(11, up); n++) {
-        const side = n % 2 ? 1 : -1
-        const level = Math.floor(n / 2)
-        const [x, y] = [left + (w * 16) / 2 - 8 + side * (6 + level * 9), top + 8 + level * 13 - (n % 3)]
-        queue.push({ y: 899, draw: () => g.drawImage(pic(`C${1 + ((frame + n) % 2)},${lookOf(n)}`), x, y) })
-      }
-    }
-    // Rafts lashed around whatever still stands above the water.
-    const f = (v.hour - v.since) / DAY
-    const rafts = v.phase === 'flood' ? Math.floor((f / 4 - 0.84) * 40) : v.phase === 'crumble' ? 6 + f * 3 : v.phase === 'after' ? 11 + f * 5 : 0
-    if (rafts <= 0) return
-    const far = (i: number) => Math.hypot(((i % W) - v.site.x - w / 2 + 0.5) * 0.6, Math.floor(i / W) - v.site.y - h * 0.6) + noise('raft', i) * 1.6
-    Array.from({ length: W * H }, (_, i) => i).filter((i) => Math.floor(i / W) >= v.site.y + Math.ceil(h * 0.6) && ring(v.site, i % W, Math.floor(i / W)) <= 3)
-      .sort((p, q) => far(p) - far(q)).slice(0, Math.floor(rafts)).forEach((i, n) => {
-        const x = (i % W) * 16
-        const y = Math.floor(i / W) * 16
-        queue.push({ y: 900 + y / 10, draw: () => g.drawImage(pic('T4,26'), x, y) })
-        const on = (name: string, up: number) => queue.push({ y: 940 + y / 10, draw: () => g.drawImage(pic(name), x, y - up) })
-        if (n % 4 === 1) on(`T1,3${PAINT[n % 4][0]}`, 3)
-        else if (n % 7 === 2) on(`A${frame},19`, 2)
-        else if (n % 2 === 0) on(`C${1 + ((frame + n) % 2)},${lookOf(n)}`, 4)
-      })
+    // Rafts, each there from the moment somebody has lashed it on. Later ones carry a fire or a hut.
+    const { lashed } = this.crew.now
+    if (lashed.size) rafts(v.site).forEach(([a, b], n) => {
+      if (!lashed.has(n)) return
+      const [x, y] = [a * 16, b * 16]
+      queue.push({ y: 900 + b, draw: () => g.drawImage(pic('T4,26'), x, y) })
+      const grown = lashed.size - n
+      if (n % 5 === 2 && grown > 2) queue.push({ y: 929 + b, draw: () => g.drawImage(pic(grown > 4 ? `T1,3${PAINT[n % 4][0]}` : 'T6,28'), x, y - 4) })
+      else if (n % 7 === 3 && grown > 2) queue.push({ y: 929 + b, draw: () => g.drawImage(pic(`A${frame},19`), x, y - 2) })
+    })
     void now
+    void top
+    void left
   }
 
   /** Everything that stands in the golden city, as each ring is finished. */
@@ -531,14 +664,18 @@ export class View {
     this.fine.things.forEach((o, n) => {
       const big = o.what === 'house' || o.what === 'palace'
       const fresh = big ? crew.house(raiseKey(n)) : crew.golden(at(o.x, o.y)) ? 1 : -1
-      if (fresh < 0 || wet(v, at(o.x, Math.min(H - 1, o.y + (big ? 1 : 0))))) return
+      if (fresh < 0) return
       const [x, y] = [o.x * 16, o.y * 16]
-      if (o.what === 'house') put(fresh < 0.5 ? 'T6,28' : fresh < 1 ? 'T2,2' : `T5,${4 + (o.look % 2)}${o.look === 1 ? '@RBrb' : ''}`, x, y - 2, 2)
+      const tile = at(o.x, Math.min(H - 1, o.y + (big ? 1 : 0)))
+      const add = (name: string, a: number, b: number, z = 1) => queue.push({ y: b + 16 * z - 1, draw: () => this.sink(v, tile, a, b, 16 * z, 16 * z, () => g.drawImage(pic(name), a, b, 16 * z, 16 * z)) })
+      if (o.what === 'house') add(fresh < 0.5 ? 'T6,28' : fresh < 1 ? 'T2,2' : `T5,${4 + (o.look % 2)}${o.look === 1 ? '@RBrb' : ''}`, x, y - 2, 2)
       else if (o.what === 'palace') {
-        if (fresh < 1) { put('T6,28', x, y + 16); put('T7,28', x + 16, y + 16); put('T6,28', x + 32, y + 16) }
-        else queue.push({ y: y + 31, draw: () => { for (let b = 0; b < 2; b++) for (let a = 0; a < 3; a++) g.drawImage(pic(`T${6 + a},${14 + b}`), x + a * 16, y + b * 16) } })
-      } else put(o.what === 'tree' ? 'T4,21' : o.what === 'fir' ? 'T4,20' : o.what === 'palm' ? 'T0,18' : `A${(frame + o.x) % 2},19`, x, y)
+        if (fresh < 1) { add('T6,28', x, y + 16); add('T7,28', x + 16, y + 16); add('T6,28', x + 32, y + 16) }
+        else queue.push({ y: y + 31, draw: () => this.sink(v, tile, x, y, 48, 32, () => { for (let b = 0; b < 2; b++) for (let a = 0; a < 3; a++) g.drawImage(pic(`T${6 + a},${14 + b}`), x + a * 16, y + b * 16) }) })
+      } else if (o.what === 'gate') return
+      else add(o.what === 'wall' ? 'T7,5@BYbO' : o.what === 'tree' ? 'T4,21' : o.what === 'fir' ? 'T4,20' : o.what === 'palm' ? 'T0,18' : `A${(frame + o.x) % 2},19`, x, y)
     })
+    void put
   }
 
   private rubble(v: Valley, dt: number) {
@@ -557,6 +694,7 @@ export class View {
     })
     this.splashes = this.splashes.filter((s) => {
       s.t += dt
+      if (s.t < 0) return true
       g.fillStyle = css('W')
       const r = Math.floor(s.t * 12)
       g.fillRect(s.x - r, s.y, 2, 2)
@@ -597,6 +735,17 @@ export class View {
       }
     }
     const f = (v.hour - v.since) / DAY
+    // Dark clouds come up from the west before the last flood, and stay until it's over.
+    const pall = v.phase === 'gold' ? Math.max(0, (f - 10) / 1) : v.phase === 'flood' ? 1 + f : v.phase === 'crumble' ? 5 : 0
+    this.clouds += (Math.min(1.6, pall) - this.clouds) * Math.min(1, dt * (pall ? 1.4 : 0.6))
+    if (this.clouds > 0.01) {
+      // They roll in from the edge, and thin out where they are.
+      this.rolled = pall ? Math.max(this.rolled, this.clouds) : this.clouds < 0.05 ? 0 : this.rolled
+      const x = Math.min(-PW * 0.15, -PW * 2 + this.rolled * PW * 1.25)
+      g.globalAlpha = pall ? 0.62 : Math.min(0.62, this.clouds * 0.4)
+      g.drawImage(this.pall, Math.round(x + Math.sin(t * 0.12) * 10), 0)
+      g.globalAlpha = 1
+    }
     const want = v.phase === 'flood' ? 0.3 : v.phase === 'crumble' ? 0.24 : v.phase === 'after' ? 0.05 : v.phase === 'gold' && f > 7 ? 0.13 : v.high && v.hour < v.high.to ? 0.13 : 0
     this.gloom += (want - this.gloom) * slow
     this.gold += ((v.phase === 'gold' && f < 7 ? 0.08 : 0) - this.gold) * slow
@@ -748,4 +897,25 @@ export class View {
     const move = `translate(${Math.round(PW - x * 32 * zoom)}px, ${Math.round(PH - y * 32 * zoom)}px) scale(${zoom})`
     if (move !== this.camera) { this.camera = move; this.pic.style.transform = move }
   }
+}
+
+/** A bank of storm clouds, ragged at its front edge, cut from small blocks. */
+function shroud(): Pic {
+  const cols = (PW * 2) / 4
+  const rows = PH / 4
+  const [small, sg] = canvas(cols, rows)
+  for (let n = 0; n < 260; n++) {
+    const u = noise('cx', n)
+    const x = u * cols
+    const y = noise('cy', n) * rows * (0.4 + 0.75 * (1 - u))
+    const r = 7 + noise('cr', n) * 12
+    sg.fillStyle = n % 3 ? 'rgba(34,36,58,.16)' : 'rgba(20,20,36,.2)'
+    for (let b = Math.ceil(-r * 0.5); b <= r * 0.5; b++) {
+      const half = Math.round(Math.sqrt(1 - (b / (r * 0.5 + 0.01)) ** 2) * r)
+      sg.fillRect(Math.round(x) - half, Math.round(y) + b, half * 2, 1)
+    }
+  }
+  const [big, g] = canvas(PW * 2, PH)
+  g.drawImage(small, 0, 0, PW * 2, PH)
+  return big
 }

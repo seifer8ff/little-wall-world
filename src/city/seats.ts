@@ -4,13 +4,13 @@ import { living, type Person, type Valley } from './sim'
 /** How big faces are, for how many people. */
 export interface Rows { size: number; most: number; cols: number; rows: number; dx: number; dy: number }
 export const WIDTH = 150
-export const HEIGHT = 556
+export const HEIGHT = 530
 const PLANS: Rows[] = [
   { size: 128, most: 2, cols: 1, rows: 2, dx: 1, dy: 150 },
   { size: 64, most: 8, cols: 2, rows: 5, dx: 74, dy: 82 },
-  { size: 48, most: 24, cols: 3, rows: 10, dx: 50, dy: 55 },
-  { size: 32, most: 48, cols: 4, rows: 14, dx: 37, dy: 39 },
-  { size: 24, most: 168, cols: 7, rows: 24, dx: 21, dy: 23 },
+  { size: 48, most: 24, cols: 3, rows: 10, dx: 50, dy: 53 },
+  { size: 32, most: 48, cols: 4, rows: 13, dx: 37, dy: 39 },
+  { size: 24, most: 168, cols: 7, rows: 24, dx: 21, dy: 22 },
 ]
 export interface Seat { col: number; row: number; who: Person | null; /** Someone sat here once. */ gap: boolean }
 

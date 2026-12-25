@@ -62,13 +62,20 @@ export function layGround(seed: number): Ground {
   // Graves go on open ground, a little way off.
   const used = new Set([...houses, ...trodden, ...city.lanes.map((c) => at(...c)), ...city.canals.flat().map((c) => at(...c)),
     ...city.quarters.flatMap((q) => [...q.road, ...q.fields.flatMap((f) => f.cells), ...q.plots.flatMap((p) => p.yard.map((o): Cell => [o.x, o.y]))]).map((c) => at(...c))])
-  const open = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => inside(x, y) && y < H - 1 && !wall(x, y) && !used.has(at(x, y)) && ring(site, x, y) > 1)
+  const open = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => inside(x, y) && y < H - 1 && !wall(x, y) && !used.has(at(x, y)) && ring(site, x, y) > 3 && shore(x, y) > 1.9)
   const home: Cell = [plots[0].x, plots[0].y]
   const middle = open.length ? open.reduce((a, b) => {
     const score = (c: Cell) => open.filter((o) => far(o, c) < 2.6).length - Math.abs(far(c, home) - 9) * 0.5
     return score(b) > score(a) ? b : a
   }) : home
-  const graves = open.sort((a, b) => far(a, middle) - far(b, middle)).slice(0, 16)
+  // The graveyard spreads outward from the first grave.
+  const graves: Cell[] = []
+  const spots = [...open]
+  while (graves.length < 40 && spots.length) {
+    // Each one beside another where it can be, so they keep together.
+    const score = (c: Cell) => far(c, middle) + (graves.length && !graves.some((o) => Math.abs(o[0] - c[0]) <= 1 && Math.abs(o[1] - c[1]) <= 1) ? 30 : 0)
+    graves.push(...spots.splice(spots.indexOf(spots.reduce((a, b) => (score(b) < score(a) ? b : a))), 1))
+  }
   const toHome = (f: Field) => far(f.cells[0], home) + (f.canal < 0 ? 0 : 6 + f.reach)
   return {
     site, standing, plots, paths, graves, canals: city.canals, lanes: city.lanes,
@@ -78,8 +85,32 @@ export function layGround(seed: number): Ground {
 }
 
 // ---- The golden city ------------------------------------------------------
-export type Paving = 'plaza' | 'avenue' | 'moat' | 'bridge' | 'lawn' | 'pool' | 'field'
-export interface Fine { x: number; y: number; what: 'house' | 'palace' | 'tree' | 'fir' | 'lamp' | 'palm'; ring: number; look: number }
+/** How far a tile is from the lake: 1.05 is the water's edge. */
+export const shore = (x: number, y: number) => Math.sqrt((x - 3) ** 2 / 9 + (y - 12) ** 2 / 3)
+/** Where the sphinx can sit: beside the front door, on whichever side is free. */
+export function sphinxAt(site: Wonder, standing: Wonder[]): Cell | null {
+  const y = site.y + 7
+  const x = [site.x - 1, site.x + 8].find((c) => c >= 0 && c < W && !inLake(c, y) && !standing.some((o) => ring(o, c, y) === 0))
+  return x === undefined ? null : [x, y]
+}
+/** Where rafts go, in the order they're lashed on: from the front of the pyramid at the waterline, outward. */
+export function rafts(site: Wonder): Cell[] {
+  const first: Cell = [site.x + 3, site.y + 5]
+  const out: Cell[] = []
+  const seen = new Set([at(...first)])
+  const open: Cell[] = [first]
+  while (open.length && out.length < 30) {
+    // The nearest one next, so they stay in one piece.
+    open.sort((a, b) => Math.hypot(a[0] - first[0] - 0.5, (a[1] - first[1]) * 1.6) - Math.hypot(b[0] - first[0] - 0.5, (b[1] - first[1]) * 1.6))
+    const [x, y] = open.shift()!
+    out.push([x, y])
+    for (const [a, b] of [[x + 1, y], [x - 1, y], [x, y + 1]] as Cell[]) if (inside(a, b) && b >= site.y + 5 && !seen.has(at(a, b))) { seen.add(at(a, b)); open.push([a, b]) }
+  }
+  return out
+}
+
+export type Paving = 'yard' | 'plaza' | 'avenue' | 'moat' | 'bridge' | 'lawn' | 'pool' | 'field'
+export interface Fine { x: number; y: number; what: 'house' | 'palace' | 'tree' | 'fir' | 'lamp' | 'palm' | 'wall' | 'gate'; ring: number; look: number }
 /** A stretch of a ring that one person can lay without stopping. */
 export interface Strip { ring: number; cells: Cell[] }
 export interface Golden { tiles: (Paving | null)[]; ring: number[]; things: Fine[]; strips: Strip[]; last: number }
@@ -88,7 +119,7 @@ export interface Golden { tiles: (Paving | null)[]; ring: number[]; things: Fine
  * The same city, straightened: a moat, then avenues and blocks in turn, all
  * mirrored across the wonder's two axes. Built outward, one ring at a time.
  */
-export function golden(seed: number, site: Wonder, standing: Wonder[], gardens = true): Golden {
+export function golden(seed: number, site: Wonder, standing: Wonder[], graves: Cell[] = [], gardens = true): Golden {
   const tiles: (Paving | null)[] = Array(W * H).fill(null)
   const rings: number[] = Array(W * H).fill(0)
   const things: Fine[] = []
@@ -98,6 +129,9 @@ export function golden(seed: number, site: Wonder, standing: Wonder[], gardens =
   const park = (x: number, y: number) => standing.some((o) => ring(o, x, y) <= 1)
   // The lake gets straight edges.
   const basin = (x: number, y: number) => x <= 5 && y >= 10 && y <= 14
+  // The dead aren't built over. Their ground is walled in, and becomes a garden.
+  const yard = new Set(graves.map((c) => at(...c)))
+  const wall = new Set(graves.flatMap(([x, y]) => [-1, 0, 1].flatMap((a) => [-1, 0, 1].map((b): Cell => [x + a, y + b]))).filter(([x, y]) => inside(x, y) && !yard.has(at(x, y)) && !inLake(x, y) && ring(site, x, y) > 3).map((c) => at(...c)))
   let last = 0
   for (let y = TOP; y < H; y++) for (let x = 0; x < W; x++) {
     const i = at(x, y)
@@ -106,7 +140,8 @@ export function golden(seed: number, site: Wonder, standing: Wonder[], gardens =
     last = Math.max(last, r)
     if (r === 0) { tiles[i] = 'plaza'; continue }
     const axis = across(x) === 0 || down(y) === 0
-    if (basin(x, y)) tiles[i] = 'pool'
+    if (yard.has(i) || (wall.has(i) && !standing.some((o) => ring(o, x, y) === 0))) tiles[i] = 'yard'
+    else if (basin(x, y)) tiles[i] = 'pool'
     else if (standing.some((o) => ring(o, x, y) === 0)) tiles[i] = 'lawn'
     else if (r === 1) tiles[i] = 'plaza'
     else if (r === 2) tiles[i] = axis ? 'bridge' : 'moat'
@@ -159,7 +194,7 @@ export function golden(seed: number, site: Wonder, standing: Wonder[], gardens =
     for (const c of cells) taken.add(at(...c))
     things.push({ x, y, what: 'house', ring: Math.max(...cells.map((c) => rings[at(...c)])), look: (x + y) % 3 })
   }
-  if (gardens && things.filter((o) => o.what === 'house' || o.what === 'palace').length < 12) return golden(seed, site, standing, false)
+  if (gardens && things.filter((o) => o.what === 'house' || o.what === 'palace').length < 12) return golden(seed, site, standing, graves, false)
   // Lamps at even steps, where avenues meet.
   for (let y = TOP; y < H; y++) for (let x = 0; x < W; x++) {
     const r = rings[at(x, y)]
@@ -167,6 +202,12 @@ export function golden(seed: number, site: Wonder, standing: Wonder[], gardens =
     const [u, v] = [across(x), down(y)]
     if ((r === 1 && u === 4 && v === 4) || (r === 3 && (u === v ? u === 6 : (u === 6 && v === 2) || (v === 6 && u === 2)))) things.push({ x, y, what: 'lamp', ring: r, look: 0 })
   }
+  // One gap in the wall, on the side nearest the wonder.
+  // Only around the outside. What's between the graves is garden.
+  const outside = (i: number) => [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) => { const [x, y] = [(i % W) + a, Math.floor(i / W) + b]; return inside(x, y) && tiles[at(x, y)] !== 'yard' })
+  const walls = [...wall].filter((i) => tiles[i] === 'yard' && outside(i))
+  const gate = walls.length ? walls.reduce((a, b) => (rings[b] < rings[a] ? b : a)) : -1
+  for (const i of walls) things.push({ x: i % W, y: Math.floor(i / W), what: i === gate ? 'gate' : 'wall', ring: rings[i], look: 0 })
   // The old wonder gets a park of its own.
   for (const o of standing) for (let y = TOP; y < H; y++) for (let x = 0; x < W; x++) {
     if (ring(o, x, y) !== 1 || tiles[at(x, y)] !== 'lawn' || rings[at(x, y)] < 4) continue

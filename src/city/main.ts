@@ -1,7 +1,7 @@
 import { loadArt } from '../view/art'
-import { Bar } from '../wonders/view'
+import { Bar } from './bar'
 import { Side } from './side'
-import { DAY, PHASES, TROUBLE, living, newValley, over, progress, stage, step, type Phase, type Valley } from './sim'
+import { DAY, PHASES, TROUBLE, living, newValley, over, progress, stage, step, villageDay, type Phase, type Valley } from './sim'
 import { View } from './view'
 
 // A sped-up trial of one age, from two people to a golden city. The real thing would run on the clock on the wall.
@@ -76,8 +76,8 @@ async function start() {
     view.draw(valley, now, speed / 5)
     view.aim(valley)
     side.draw(valley, now)
-    bar.update(valley, now)
-    $('day').textContent = `Day ${Math.floor(valley.hour / DAY) + 1} · ${valley.empty !== null ? 'Nobody left' : PARTS[valley.phase] || STAGES[stage(valley)]}`
+    bar.update(valley, now, (waits) => view.ready(valley, waits))
+    $('day').textContent = `${villageDay(valley) ? `Day ${villageDay(valley)} · ` : ''}${valley.empty !== null ? 'Nobody left' : PARTS[valley.phase] || STAGES[stage(valley)]}`
     cost += (performance.now() - began - cost) * 0.05
   }
   requestAnimationFrame(tick)

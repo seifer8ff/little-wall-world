@@ -36,12 +36,24 @@ Only one comes at a time, and each builds up before it hurts.
 ## The side panel
 
 1. **The wonder**, as a dark outline until it's begun.
-2. **The crowd**, one face for each person, with a small count below. Two faces fill the space, and a city packs it. The crowd is the valley: whatever happens there happens to them.
+2. **The crowd**, one face for each person, with the number of people below it, and how many days the village has stood. Two faces fill the space, and a city packs it. The crowd is the valley: whatever happens there happens to them.
    - **Each face shows what's happening to that person.** The sick turn green and bubble, the hungry go gray and hollow, the cold turn blue under a cap of snow, and those whose house has burned are sooty. In the golden age they smile and wear gold.
    - **Weather falls on all of them.** Snow piles up from the bottom, floodwater rises, and sand drifts in from the left. The more of the crowd it swallows, the worse it is, but never more than half.
    - **Families sit together,** and neighbors sit near neighbors, so a fever spreads through the crowd in patches as it does through the streets. People keep their seats.
    - **The dead leave a grave marker for a day,** then an empty place until a baby takes it.
    - **Lives are visible.** A life lasts about a month: a baby, a child at two days, grown at five, gray at about three weeks.
+
+## Nothing is told unless it happens
+
+A rule for everything added here: if a message says it, it must be on the screen, when it's said.
+
+- The simulation can tag a message with what it `waits` for, and the message bar holds it until the view says it can be seen.
+- Urgent news goes ahead of the rest, and old news is dropped.
+- People don't appear or vanish. They come in from the edge or out of a door, go home, or are seen to die.
+
+## The graveyard
+
+The first ten dead each get a grave, and after that one stands for every three, up to 40 where there's room. Somebody digs each one. New graves are bare earth and a cross, and old ones weather to stone among weeds. The golden city is planned around them, as a garden with a wall and a gate.
 
 ## The camera
 
@@ -52,10 +64,11 @@ It starts wide for the dust, moves in close on the first two people, and pulls b
 - `src/city/sim.ts` runs the valley an hour at a time and knows nothing about drawing. The same seed always tells the same story.
 - `src/city/layout.ts` decides where things go: houses, footpaths, graves, and the golden city.
 - `src/city/crew.ts` holds the people you see working. Nothing is shown as built until one of them has done it.
+- `src/city/bar.ts` is the message bar.
 - `src/city/camera.ts` decides what the picture shows.
 - `src/city/view.ts` draws the valley, `src/city/side.ts` the panel, `src/city/seats.ts` decides who sits where in it, and `src/city/main.ts` runs the page.
 
-It borrows its ground plan, its stone-by-stone wonders and its message bar from the first wonder trial in `src/wonders`.
+It borrows its ground plan, its stone-by-stone wonders and lettering from the first wonder trial in `src/wonders`.
 
 ## Not in this trial
 

@@ -1,15 +1,17 @@
+import { textWidth } from '../core/font'
 import { hash, noise } from '../core/rng'
 import { building, letters } from '../wonders/view'
 import { COLOR, canvas, css, pic, type Pic } from '../view/art'
 import { LOOKS } from './crew'
 import { HEIGHT, Seats, WIDTH, type Seat } from './seats'
-import { DAY, drifts, hunger, isSick, living, progress, snow, stormy, threat, years, type Person, type Valley, type Years } from './sim'
+import { DAY, drifts, hunger, isSick, living, progress, snow, stormy, threat, villageDay, years, type Person, type Valley, type Years } from './sim'
 
 type RGB = [number, number, number]
 const rgb = (c: RGB | readonly number[], m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * m))).join()})`
 const LEFT = 4
 const TOP = 204
-const COUNT = 770
+const COUNT = 746
+const DAYS = 778
 /** What is happening to somebody, worst first. */
 export type State = 'sick' | 'hungry' | 'cold' | 'sooty' | 'glad' | ''
 
@@ -30,6 +32,7 @@ export class Side {
   private wonder = ''
   private crowd = ''
   private count = -1
+  private day: number | null = null
   private faces: Pic
   private fg: CanvasRenderingContext2D
   private ill: [number, number][] = []
@@ -95,11 +98,29 @@ export class Side {
   }
 
   private people(v: Valley, dt: number) {
+    const day = villageDay(v)
+    if (day !== this.day) {
+      this.day = day
+      this.g.clearRect(0, DAYS - 4, 158, 24)
+      if (day !== null) {
+        const [a, b] = [textWidth('DAY') * 2, textWidth(String(day)) * 2]
+        const left = 79 - (a + 8 + b) / 2
+        letters(this.g, 'DAY', left + a / 2, DAYS, 2, css('B'))
+        letters(this.g, String(day), left + a + 8 + b / 2, DAYS, 2, css('W'))
+      }
+    }
     const n = living(v).length
     if (n !== this.count) {
       this.count = n
-      this.g.clearRect(0, TOP + HEIGHT + 4, 158, 40)
-      if (n) letters(this.g, String(n), 79, COUNT, 3, css('B'))
+      this.g.clearRect(0, TOP + HEIGHT + 4, 158, 29)
+      if (n) {
+        // How many, and of what.
+        const [many, what] = [String(n), n === 1 ? 'PERSON' : 'PEOPLE']
+        const [a, b] = [textWidth(many) * 3, textWidth(what) * 2]
+        const left = 79 - (a + 10 + b) / 2
+        letters(this.g, many, left + a / 2, COUNT, 3, css('W'))
+        letters(this.g, what, left + a + 10 + b / 2, COUNT + 6, 2, css('B'))
+      }
     }
     this.seats.update(v)
     if (this.seats.moves !== this.moves) { this.moves = this.seats.moves; this.light = 0 }
