@@ -4,7 +4,7 @@ import { generate } from './tools/gen-modules.mjs'
 
 export default defineConfig({
   base: './',
-  build: { target: 'chrome100', assetsInlineLimit: 0, rollupOptions: { input: ['index.html', 'wonders.html'] } },
+  build: { target: 'chrome100', assetsInlineLimit: 0, rollupOptions: { input: ['index.html', 'wonders.html', 'city.html'] } },
   plugins: [
     {
       name: 'module-list',

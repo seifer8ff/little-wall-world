@@ -72,7 +72,7 @@ export function findSite(seed: number, kind: WonderKind, standing: Wonder[], sta
 }
 
 /** An easy way between two tiles: around rough ground, so it winds, and along roads where it can. */
-function route(seed: number, from: Cell, to: Cell, blocked: (x: number, y: number) => boolean, roads: Set<number>, avoid?: Set<number>): Cell[] | null {
+export function route(seed: number, from: Cell, to: Cell, blocked: (x: number, y: number) => boolean, roads: Set<number>, avoid?: Set<number>): Cell[] | null {
   const cost = new Map([[at(...from), 0]])
   const back = new Map<number, number>()
   const open: Cell[] = [from]

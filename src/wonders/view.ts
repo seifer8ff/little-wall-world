@@ -3,12 +3,12 @@ import { glyph, textWidth } from '../core/font'
 import { canvas, css, pic, readTile, type Pic } from '../view/art'
 import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder, type WonderKind } from './land'
 import { Crew, canalKey, fieldKey, houseKey, laneKey, roadKey } from './crew'
-import { DAY, buried, crop, hauling, stormy, progress, wet, type Age, type House, type Kind, type Town } from './sim'
+import { DAY, buried, crop, hauling, stormy, progress, wet, type Age, type House, type Kind, type News, type Town } from './sim'
 
 const PW = W * 16
 const PH = H * 16
 /** Where each wonder is in the tileset, and how much bigger it's drawn. */
-const ART: Record<WonderKind, { x: number; y: number; w: number; h: number; scale: number }> = {
+export const ART: Record<WonderKind, { x: number; y: number; w: number; h: number; scale: number }> = {
   pyramid: { x: 2, y: 4, w: 2, h: 2, scale: 4 },
   ring: { x: 0, y: 16, w: 3, h: 2, scale: 3 },
   spires: { x: 3, y: 14, w: 3, h: 2, scale: 3 },
@@ -51,11 +51,11 @@ class Building {
   }
 }
 const buildings = new Map<WonderKind, Building>()
-const building = (k: WonderKind) => buildings.get(k) ?? buildings.set(k, new Building(k)).get(k)!
+export const building = (k: WonderKind) => buildings.get(k) ?? buildings.set(k, new Building(k)).get(k)!
 
 interface Falling { kind: WonderKind; s: Stone; x: number; y: number; vx: number; vy: number; floor: number }
 /** One wonder on the map, redrawn only when a stone is added or lost. */
-class Standing {
+export class Standing {
   private pic: Pic
   private g: CanvasRenderingContext2D
   private key = ''
@@ -317,7 +317,7 @@ export class View {
         for (let k = 0; k < (base.startsWith('dune') ? 0 : 7); k++) {
           const h = hash('speck', i, k)
           g.fillStyle = rgb(COLORS[base], k < 4 ? 1.16 : 0.86)
-          g.fillRect(x + (h % 8) * 2, y + ((h >> 4) % 8) * 2, 2, 2)
+          g.fillRect(x + (h % 8) * 2, y + ((h >>> 4) % 8) * 2, 2, 2)
         }
       }
       for (const p of art.split(' ')) if (p) g.drawImage(pic(p), x, y)
@@ -621,7 +621,7 @@ export class View {
 }
 
 /** A long bank of dust that joins up with itself, cut from small blocks. */
-function dustcloud(): Pic {
+export function dustcloud(): Pic {
   const cols = (PW * 2) / 4
   const rows = PH / 4
   const [small, sg] = canvas(cols, rows)
@@ -692,7 +692,7 @@ export class Side {
   }
 }
 const PERCENT = ['11001', '11010', '00010', '00100', '01000', '01011', '10011']
-function letters(g: CanvasRenderingContext2D, text: string, cx: number, y: number, z: number, color: string) {
+export function letters(g: CanvasRenderingContext2D, text: string, cx: number, y: number, z: number, color: string) {
   const width = [...text].reduce((n, c) => n + (c === '%' ? 6 : c === ' ' ? 4 : glyph(c)[0].length + 1), -1)
   let x = Math.round(cx - (width * z) / 2)
   g.fillStyle = color
@@ -704,17 +704,17 @@ function letters(g: CanvasRenderingContext2D, text: string, cx: number, y: numbe
   }
 }
 
-const INK: Record<Kind, string> = { good: 'Y', gold: 'S', bad: 'O', sad: 'B', water: 'B' }
+const INK: Record<Kind, string> = { good: 'Y', gold: 'S', bad: 'O', sad: 'B', water: 'B', sick: 'Z' }
 /** The latest news, one message at a time, faded in and out. */
 export class Bar {
   readonly pic: Pic
   private g: CanvasRenderingContext2D
   private seen = 0
-  private age: Age | null = null
+  private age: { news: News[] } | null = null
   private queue: { text: string; kind: Kind }[] = []
   private since = -9e9
   constructor() { [this.pic, this.g] = canvas(1120, 94) }
-  update(a: Age, now: number) {
+  update(a: { news: News[] }, now: number) {
     if (a !== this.age) { this.age = a; this.seen = 0; this.queue = [] }
     // After a jump, only the newest is worth telling.
     if (a.news.length - this.seen > 4) { this.seen = a.news.length - 1; this.queue = []; this.since = -9e9 }

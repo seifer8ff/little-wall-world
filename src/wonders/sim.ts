@@ -17,7 +17,7 @@ const CROWD = 28
 /** Days each part lasts. Building takes as long as it takes. */
 const LASTS: Partial<Record<Phase, number>> = { camp: 2, settle: 4, gold: 3, flood: 4, crumble: 1.5, after: 3 }
 
-export type Kind = 'good' | 'bad' | 'sad' | 'water' | 'gold'
+export type Kind = 'good' | 'bad' | 'sad' | 'water' | 'gold' | 'sick'
 export interface News { hour: number; text: string; kind: Kind }
 export interface House { plot: number; since: number; burning?: number }
 /** One field, which keeps its own time. */

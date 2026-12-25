@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cabin to city: the pyramid age</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: rgb(4 3 3); color: rgb(249 245 239); font: 15px system-ui, sans-serif; overflow: hidden; }
+      canvas { display: block; image-rendering: pixelated; }
+      #stage { position: absolute; width: 1280px; height: 800px; transform-origin: 0 0; background: rgb(4 3 3); }
+      #side { position: absolute; left: 0; top: 0; width: 158px; height: 800px; border-right: 2px solid rgb(71 65 107); overflow: hidden; }
+      #map { position: absolute; left: 160px; top: 0; width: 1120px; height: 704px; overflow: hidden; }
+      #map canvas { width: 1120px; height: 704px; transform-origin: 0 0; transition: transform 5s ease-in-out; will-change: transform; }
+      @media (prefers-reduced-motion: reduce) { #map canvas { transition: none; } }
+      #bar { position: absolute; left: 160px; top: 704px; border-top: 2px solid rgb(71 65 107); }
+      #bar canvas { transition: opacity .6s; }
+      #tools { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 8px 12px; background: rgb(28 22 24); }
+      #tools button { min-height: 36px; padding: 4px 12px; border: 1px solid rgb(138 143 196); border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
+      #tools button[aria-pressed='true'] { background: rgb(71 65 107); }
+      #tools .gap { width: 12px; }
+      #day { margin-left: auto; color: rgb(240 212 114); }
+    </style>
+  </head>
+  <body>
+    <main id="stage">
+      <div id="side"></div>
+      <div id="map"></div>
+      <div id="bar" role="status"></div>
+    </main>
+    <div id="tools">
+      <button id="pause">Pause</button>
+      <button data-speed="1.5" aria-pressed="false">Slow</button>
+      <button data-speed="4.6" aria-pressed="true">5 minutes an age</button>
+      <button data-speed="14" aria-pressed="false">Fast</button>
+      <span class="gap"></span>
+      <button data-jump="start">Start</button>
+      <button data-jump="hamlet">Hamlet</button>
+      <button data-jump="city">City</button>
+      <button data-jump="gold">Golden age</button>
+      <button data-jump="end">The end</button>
+      <button data-jump="next">A different valley</button>
+      <span class="gap"></span>
+      <button data-trouble="cold">Blizzard</button>
+      <button data-trouble="hunger">Famine</button>
+      <button data-trouble="sick">Fever</button>
+      <button data-trouble="sand">Sandstorm</button>
+      <button data-trouble="flood">High water</button>
+      <button data-trouble="fire">Fire</button>
+      <button data-trouble="gone">Everyone dies</button>
+      <span id="day"></span>
+    </div>
+    <script type="module" src="/src/city/main.ts"></script>
+  </body>
+</html>

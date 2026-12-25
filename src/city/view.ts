@@ -1,0 +1,722 @@
+import { hash, noise } from '../core/rng'
+import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder } from '../wonders/land'
+import { ART, Standing, building, dustcloud } from '../wonders/view'
+import { canvas, css, pic, type Pic } from '../view/art'
+import { Crew, canalKey, fieldKey, houseKey, laneKey, lookOf, patchKey, pathKey, potAt, roadKey } from './crew'
+import { door, golden, type Golden } from './layout'
+import { DAY, buried, crop, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
+
+const PW = W * 16
+const PH = H * 16
+type RGB = [number, number, number]
+const rgb = (c: RGB, m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * m))).join()})`
+const COLORS: Record<string, RGB> = {
+  sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], worn: [74, 84, 44], dust: [108, 92, 54], sand: [142, 106, 62], road: [112, 80, 50], lane: [122, 92, 58],
+  dune1: [202, 160, 92], dune2: [193, 151, 86], packed: [172, 131, 76], earth: [150, 111, 66],
+  soil: [78, 50, 35], dead: [112, 84, 62], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
+  snow1: [206, 212, 236], snow2: [196, 203, 230], ice: [150, 164, 214],
+  plaza: [206, 168, 108], avenue: [228, 192, 126], lawn: [62, 100, 50],
+}
+/** Tiles drawn without loose specks. */
+const SMOOTH = /^(dune|snow|plaza|avenue)/
+/** The whole of a figure in shades of one color. */
+const GREEN = '@SZWZBZOZYZRzrzbzkz'
+const GRAY = '@SgWgBgOhYgRhrabhka'
+const DESERT: Record<string, string> = { 'T4,21': 'T0,18', 'T4,20': 'T6,3', 'T1,18': 'T7,3' }
+const SHAPES = ['T1,2', 'T1,3', 'T1,3', 'T5,5', 'T5,4', 'T1,2', 'T2,3']
+const PAINT: [string, string][] = [['', ''], ['', ''], ['@OBBb', '@RBrb'], ['@OG', '@RG']]
+
+interface Hauler { road: number; step: number; way: 1 | -1; load: boolean; speed: number; look: number; x: number; y: number }
+interface Falling { kind: Wonder['kind']; s: { x: number; y: number }; x: number; y: number; vx: number; vy: number; floor: number }
+interface Puff { x: number; y: number; t: number; n: number }
+
+/** Mist that drifts and folds, on a coarse grid, cheap enough to redraw many times a second. */
+const WAVE = Uint8Array.from({ length: 256 }, (_, i) => Math.round(127.5 + 127.5 * Math.sin((i / 256) * Math.PI * 2)))
+export function fog(x: number, y: number, t: number, size = 1): number {
+  const a = WAVE[((x * 11) / size + (y * 15) / size - t * 34) & 255]
+  const b = WAVE[((x * 20) / size - (y * 13) / size - t * 21 + 60) & 255]
+  const c = WAVE[((x * 7) / size + (y * 23) / size + t * 27 + 120) & 255]
+  return Math.max(0, Math.min(1, (a + b + c) / 510 - 0.25))
+}
+
+export class View {
+  readonly pic: Pic
+  readonly crew = { now: new Crew() }
+  private g: CanvasRenderingContext2D
+  private land: Pic
+  private lg: CanvasRenderingContext2D
+  private keys: string[] = []
+  private valley: Valley | null = null
+  private fine!: Golden
+  private wonders: Standing[] = []
+  private falling: Falling[] = []
+  private splashes: { x: number; y: number; t: number }[] = []
+  private haulers: Hauler[] = []
+  private owner: (['field' | 'road' | 'quarry', number, number] | ['lane'] | undefined)[] = []
+  private canal = new Map<number, [number, number]>()
+  /** Tiles beside water, which stay green. */
+  private banks: [number, number][][] = []
+  /** How ruined each house was when a new family came, until somebody patches it. */
+  private ruins = new Map<number, number>()
+  private last = 0
+  private gold = 0
+  private gloom = 0
+  private wind = 0
+  private drained = 0
+  private crows = 0
+  /** How thick the dust is over each column of the valley. */
+  private haze = new Float32Array(W)
+  private gale = new Float32Array(W)
+  /** When the sand reaches each tile, from 0 to 1. */
+  private late = new Float32Array(W * H)
+  private puffs: Puff[] = []
+  private dust = dustcloud()
+  /** The sickness in the air, four pixels to a block. */
+  private mist: Pic
+  private mg: CanvasRenderingContext2D
+  private mdata: ImageData
+  private thick = new Float32Array((PW / 4) * (PH / 4))
+  private mistAt = 0
+  private camera = ''
+  constructor() {
+    [this.pic, this.g] = canvas(PW, PH);
+    [this.land, this.lg] = canvas(PW, PH);
+    [this.mist, this.mg] = canvas(PW / 4, PH / 4)
+    this.mdata = this.mg.createImageData(PW / 4, PH / 4)
+  }
+
+  private begin(v: Valley) {
+    this.valley = v
+    this.keys = []
+    this.falling = []
+    this.haulers = []
+    this.puffs = []
+    this.ruins.clear()
+    this.thick.fill(0)
+    this.lateness(v)
+    this.fine = golden(v.seed, v.site, v.standing)
+    this.crew.now = new Crew()
+    this.crew.now.onDig = (x, y) => this.puff(x * 16 + 8, y * 16 + 14, 0.4, Math.floor(x * 31 + y * 7 + this.last))
+    if (v.phase !== 'dust') this.crew.now.catchUp(v)
+    this.wonders = [...v.standing, v.site].map((w) => new Standing(w))
+    this.owner = []
+    this.canal.clear()
+    this.banks = []
+    v.canals.forEach((c, n) => c.forEach((t, k) => { if (!this.canal.has(at(...t))) this.canal.set(at(...t), [n, k]) }))
+    for (const [i, c] of this.canal) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if ((i % W) + a >= 0 && (i % W) + a < W) (this.banks[i + a + b * W] ??= []).push(c)
+    for (const c of v.lanes) this.owner[at(...c)] = ['lane']
+    v.farms.forEach((f, n) => f.cells.forEach((c, k) => { this.owner[at(...c)] = ['field', n, k] }))
+    v.roads.forEach((r, n) => {
+      r.forEach((c, k) => { this.owner[at(...c)] = ['road', n, r.length - 1 - k] })
+      this.owner[at(...r[0])] = ['quarry', n, 0]
+    })
+  }
+  private puff(x: number, y: number, t: number, n: number) { if (this.puffs.length < 70) this.puffs.push({ x, y, t, n }) }
+
+  // ---- The land, one tile at a time --------------------------------------
+  /** How far across the valley the sand has blown: 0 is the left edge, 1 is all of it. */
+  private front(v: Valley) { return (v.hour + 10) / (3.6 * DAY) }
+  /** Sand comes from the left, in long tongues. Ground behind a wonder is sheltered, and stays green the longest. */
+  private lateness(v: Valley) {
+    const smooth = (id: string, a: number) => {
+      const k = Math.floor(a)
+      return noise(v.seed, id, k) * (1 - (a - k)) + noise(v.seed, id, k + 1) * (a - k)
+    }
+    for (let i = 0; i < W * H; i++) {
+      // A mountain is four tiles, and turns as one.
+      const y = Math.floor(i / W)
+      const x = y < TOP ? (i % W) & ~1 : i % W
+      const tongue = smooth('tongue', y < TOP ? 0 : y / 2.3) * 0.7 + noise(v.seed, 'gust', x >> 2, y < TOP ? 0 : y) * 0.3
+      let late = (x / W) * 0.7 + tongue * 0.22 + noise('dries', y < TOP ? x : i) * 0.05
+      for (const o of v.standing) if (ring(o, x, y) > 0) for (let d = 1; d < 11; d++) if (y >= TOP && x - d >= 0 && ring(o, x - d, y) === 0) { late += 0.2 * (1 - d / 11); break }
+      this.late[i] = Math.min(0.97, late)
+    }
+  }
+
+  private tile(v: Valley, i: number, wave: number, yards: Map<number, string>, worn: Float32Array, near: Float32Array, cold: number): string {
+    const x = i % W
+    const y = Math.floor(i / W)
+    const n = noise(v.seed, 'look', i)
+    const dry = this.late[i] < this.front(v)
+    const white = cold > 0 && noise('flake', y < TOP ? x >> 1 : i) * 0.45 + noise('fall', x >> 2, y >> 1) * 0.55 < cold * 1.25
+    if (y < TOP) {
+      const peak = white ? 24 : dry ? 24 : 26
+      const col = white ? 5 : 7
+      if (y < 2) return `sky|T${col + (x % 2)},${peak + (y % 2)}`
+      return `sky|T${col + (x % 2)},${(white || dry ? (white ? 18 : 16) : 18) + (y - 2) + (white ? 0 : 2)}`
+    }
+    const crew = this.crew.now
+    const ripple = `A${(wave + x + y) % 2},4`
+    if (inLake(x, y) || wet(v, i)) {
+      if (white && !v.water) return `ice|${n < 0.25 ? 'T4,30@bI' : ''}`
+      const deep = inLake(x, y) || v.water - v.height[i] > 0.08
+      return `${deep ? 'deep' : 'shallow'}|${n < 0.8 ? ripple : ''}`
+    }
+    if (v.rings > this.fine.ring[i] + noise('turn', i) * 0.7 && this.fine.tiles[i]) {
+      const t = this.fine.tiles[i]!
+      if (t === 'moat' || t === 'pool') return `deep|${ripple}`
+      if (t === 'bridge') return 'deep|T4,26'
+      if (t === 'field') return `soil|T8,29 ${n < 0.5 ? 'A0,2@OY' : 'A0,1'}`
+      return `${t}|${t === 'lawn' ? (n < 0.4 ? 'A0,1' : '') : ''}`
+    }
+    const own = this.owner[i]
+    const days = v.hour / DAY
+    // Grass wears away only where people walk. Nothing is cleared in a square.
+    const wear = worn[i] ? worn[i] + (noise('wear', i) - 0.5) * 0.36 + (noise('patch', x >> 1, y >> 1) - 0.5) * 0.2 : 0
+    const ground = dry ? (wear > 0.86 ? 'earth' : wear > 0.62 ? 'packed' : wear > 0.36 ? 'dune2' : '') : wear > 0.86 ? 'sand' : wear > 0.62 ? 'dust' : wear > 0.36 ? 'worn' : ''
+    const drift = noise('dune', Math.floor((x + y * 2) / 5), y >> 1) < 0.55 ? '1' : '2'
+    const ditch = this.canal.get(i)
+    const bridge = own?.[0] === 'road' || own?.[0] === 'lane'
+    if (ditch && crew.has(canalKey(...ditch)) && !buried(v, i)) return white ? 'ice|' : bridge ? 'deep|T4,26' : `deep|${n < 0.5 ? ripple : ''}`
+    if (own?.[0] !== 'quarry' && buried(v, i)) return `dune1|${n < 0.6 ? 'T2,29@kn' : n < 0.85 ? 'T2,29@kN' : 'T0,29@kn'}`
+    const thing = yards.get(i)
+    if (white) {
+      if (thing) return `snow${drift}|${thing.startsWith('A') || thing.startsWith('=') ? 'T0,29@ki' : dry ? (DESERT[thing] ?? thing) : thing}`
+      if (own?.[0] === 'road' && crew.has(roadKey(own[1], own[2]))) return 'snow2|T8,30@kiri'
+      if (own?.[0] === 'field' && crew.has(fieldKey(own[1], own[2]))) return 'snow2|T8,29@kiri'
+      if (wear > 0.66 && n < 0.5) return `snow2|T1,30@ki`
+      if (this.wood(v, i, n) && near[i] > 2.5) return `snow${drift}|${n < 0.4 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T2,20'}`
+      return `snow${drift}|${n < 0.2 ? 'T2,29@ki' : n < 0.3 ? 'T0,29@ki' : n > 0.95 ? 'T2,20' : ''}`
+    }
+    if (own?.[0] === 'quarry' && v.stones > 0) return `stone|${n < 0.6 ? 'T0,30' : 'T3,23'}`
+    if (own?.[0] === 'road' && crew.has(roadKey(own[1], own[2]))) return `road|${n < 0.55 ? 'T8,30' : ''}`
+    if (own?.[0] === 'lane' && crew.has(laneKey(i))) return `lane|${n < 0.2 ? 'T6,30' : ''}`
+    if (thing) return `${ground || (dry ? 'dune1' : 'g3')}|${dry ? (DESERT[thing] ?? thing) : thing}`
+    if (own?.[0] === 'field' && crew.has(fieldKey(own[1], own[2]))) {
+      const c = crop(v, v.farms[own[1]], own[2])
+      if (c === 'dead') return `dead|${n < 0.75 ? 'A0,3' : 'T8,29'}`
+      if (c === 'weeds') return `soil|${n < 0.6 ? 'A0,1@Gn' : ''}`
+      if (c !== null) return `soil|T8,29 ${c < 0.07 ? '' : c < 0.35 ? '=seedling' : c < 0.85 ? 'A0,1' : 'A0,2@OY'}`
+    }
+    if (dry) {
+      // A little green holds on beside the lake, and along the canals.
+      const shore = Math.sqrt((x - 3) ** 2 / 9 + (y - 12) ** 2 / 3) - noise('edge', i) * 0.35
+      const bank = this.banks[i]?.some(([c, k]) => crew.has(canalKey(c, k)))
+      if ((bank && !own && ground !== 'earth') || (shore < 1.65 && !ground)) return `g3|${n < 0.24 ? 'T0,18' : n < 0.6 ? 'A0,1' : n < 0.78 ? 'T1,18' : ''}`
+      if (ground) return `${ground}|${n > 0.8 ? 'T1,29@kn' : n > 0.5 ? 'T0,29@kn' : ''}`
+      if (this.wood(v, i, n) && near[i] > 2.5 && noise('tree', i) < 0.42 * Math.max(0.2, 1 - days / 40)) return `dune${drift}|${n < 0.4 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T4,18'}`
+      const plant = noise(v.seed, 'plant', i)
+      const band = noise('band', Math.floor((x - y) / 3), (x + y) >> 3)
+      const mark = band < 0.42 ? (n < 0.55 ? 'T2,29@kn' : n < 0.8 ? 'T2,29@kN' : 'T1,30@kn') : n < 0.4 ? 'T0,29@kn' : n < 0.5 ? 'T1,29@kN' : n < 0.62 ? 'T1,30@kn' : ''
+      return `dune${drift}|${plant < 0.035 ? 'T6,3' : plant < 0.06 ? 'T7,3' : mark}`
+    }
+    if (ground) return `${ground}|${ground === 'worn' && n < 0.3 ? 'A0,1' : ''}`
+    const deep = noise(v.seed, 'shade', x >> 2, y >> 1) + (n - 0.5) * 0.12
+    const shade = deep < 0.4 ? 'g3' : deep < 0.86 ? 'g2' : 'g1'
+    if (this.wood(v, i, n)) return `${shade}|T4,${19 + (hash(i) % 3)}`
+    return `${shade}|${n < 0.24 ? 'A0,1' : n < 0.3 ? 'T1,18' : ''}`
+  }
+  private wood(v: Valley, i: number, _n: number) { return noise(v.seed, 'wood', (i % W) >> 2, Math.floor(i / W) >> 1) < 0.6 && noise('tree', i) < 0.5 }
+
+  private ground(v: Valley, now: number) {
+    const wave = Math.floor(now / 900) % 2
+    const yards = new Map<number, string>()
+    const worn = new Float32Array(W * H)
+    const near = new Float32Array(W * H).fill(99)
+    const tread = (cx: number, cy: number, reach: number, strength: number) => {
+      for (let y = Math.max(TOP, Math.floor(cy - reach)); y <= Math.min(H - 1, cy + reach); y++) for (let x = Math.max(0, Math.floor(cx - reach)); x <= Math.min(W - 1, cx + reach); x++) {
+        const d = Math.hypot(x - cx, y - cy) / reach
+        if (d < 1) worn[at(x, y)] = Math.max(worn[at(x, y)], strength * (1 - d * d * 0.8))
+      }
+    }
+    const crew = this.crew.now
+    for (const h of v.houses) {
+      if (crew.house(houseKey(h.plot, h.since)) < 0) continue
+      const p = v.plots[h.plot]
+      const lived = Math.min(1, (v.hour - h.since) / (2 * DAY))
+      tread(p.x + 0.5, p.y + 1.6, 2.2, 0.4 + 0.28 * lived)
+      p.yard.forEach((o, n) => { if (lived > (n + 1) / (p.yard.length + 1)) yards.set(at(o.x, o.y), o.what) })
+      v.paths[h.plot].forEach((c, k) => { if (crew.has(pathKey(h.plot, k))) tread(...c, 1.05, 0.86) })
+      for (let y = Math.max(TOP, p.y - 3); y < Math.min(H, p.y + 5); y++) for (let x = Math.max(0, p.x - 3); x < Math.min(W, p.x + 5); x++) near[at(x, y)] = Math.min(near[at(x, y)], Math.hypot(x - p.x - 0.5, y - p.y - 0.5))
+    }
+    for (const c of v.lanes) if (crew.has(laneKey(at(...c)))) tread(...c, 1.5, 0.55)
+    // The work itself tramples the ground beside the wonder.
+    if (v.stones > 0) {
+      const busy = Math.min(1, v.stones / 60)
+      for (let i = TOP * W; i < W * H; i++) { const r = ring(v.site, i % W, Math.floor(i / W)); if (r <= 3) worn[i] = Math.max(worn[i], busy * [1.05, 0.92, 0.66, 0.45][r]) }
+    }
+    const cold = snow(v)
+    const g = this.lg
+    for (let i = 0; i < W * H; i++) {
+      const key = this.tile(v, i, wave, yards, worn, near, cold)
+      if (key === this.keys[i]) continue
+      const [base, art] = key.split('|')
+      const x = (i % W) * 16
+      const y = Math.floor(i / W) * 16
+      const c = COLORS[base]
+      g.fillStyle = rgb(c)
+      g.fillRect(x, y, 16, 16)
+      if (base === 'plaza' || base === 'avenue') {
+        for (const row of [0, 8]) {
+          g.fillStyle = rgb(c, 0.88)
+          g.fillRect(x, y + row, 16, 1)
+          g.fillRect(x + (row ? 0 : 8), y + row, 1, 8)
+          g.fillStyle = rgb(c, 1.08)
+          g.fillRect(x + (row ? 1 : 9), y + row + 1, 6, 1)
+        }
+      } else if (!SMOOTH.test(base)) for (let k = 0; k < 7; k++) {
+        const s = hash('speck', i, k)
+        g.fillStyle = rgb(c, k < 4 ? 1.16 : 0.86)
+        g.fillRect(x + (s % 8) * 2, y + ((s >>> 4) % 8) * 2, 2, 2)
+      }
+      for (const p of art.split(' ')) if (p) g.drawImage(pic(p), x, y)
+      const was = this.keys[i] ?? ''
+      // A breath of dust where green gives way to sand, and where a street is laid.
+      if ((base.startsWith('dune') && /^(g\d|worn)/.test(was)) || (was && (base === 'avenue' || base === 'plaza') && !was.startsWith(base))) this.puff(x + 8, y + 10, -noise('late', i) * 0.6, i)
+      this.keys[i] = key
+    }
+    // The volcano, drawn at double size.
+    for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(`T${7 + a},${22 + b}`), 26 * 16 + a * 32, b * 32 + 8, 32, 32)
+  }
+
+  // ---- One frame ---------------------------------------------------------
+  draw(v: Valley, now: number) {
+    if (v !== this.valley) this.begin(v)
+    const dt = Math.min(0.2, (now - this.last) / 1000)
+    this.last = now
+    const g = this.g
+    if (v.empty !== null) for (const h of v.houses) if (h.worn) this.ruins.set(h.plot, h.worn)
+    this.crew.now.update(v, dt, v.phase === 'gold' ? this.fine : null)
+    this.ground(v, now)
+    this.haul(v, dt)
+    g.drawImage(this.land, 0, 0)
+    const built = progress(v)
+    const frame = Math.floor(now / 260) % 2
+    const t = now / 1000
+    // Things farther up the screen are drawn first.
+    const queue: { y: number; draw: () => void }[] = []
+    const put = (name: string, x: number, y: number, big = 1) => queue.push({ y: y + 16 * big - 1, draw: () => g.drawImage(pic(name), Math.round(x), Math.round(y), 16 * big, 16 * big) })
+    this.wonders.forEach((s, n) => {
+      const isNew = n === this.wonders.length - 1
+      const lost = s.update(isNew ? built : 1, isNew ? 0 : v.fallen, isNew ? 0 : 1)
+      const z = ART[s.w.kind].scale * 2
+      const base = (s.w.y + SIZE[s.w.kind][1]) * 16
+      for (const o of lost.slice(0, 40)) this.falling.push({ kind: s.w.kind, s: o, x: s.w.x * 16 + o.x * z, y: s.w.y * 16 + o.y * z, vx: (noise(o.x, o.y, now) - 0.5) * 46, vy: -12 - noise(o.y, now) * 26, floor: base - 4 + noise(now, o.x) * 10 })
+      queue.push({ y: base - 6, draw: () => { s.draw(g); if (isNew) this.site(v, s, built, frame); this.sunk(v, s.w, now) } })
+    })
+    for (const p of this.haulers) queue.push({ y: p.y + 14, draw: () => {
+      g.drawImage(pic(`C${1 + ((frame + p.road) % 2)},${p.look}`), Math.round(p.x), Math.round(p.y))
+      if (p.load) g.drawImage(pic('T0,30'), Math.round(p.x) + 3, Math.round(p.y) - 7, 10, 10)
+    } })
+    const starving = hunger(v)
+    for (const h of v.houses) this.house(v, h, queue, frame, t, starving)
+    this.crew.now.workers.forEach((w, n) => {
+      if (w.hidden) return
+      const beat = (frame + n) % 2
+      const pose = w.down ? 5 : w.working && w.job?.dust ? 3 + beat : w.path.length ? 1 + beat : w.working ? 3 : 1
+      const tint = w.ill ? GREEN : starving > 0.55 && noise('thin', w.who) < starving ? GRAY : ''
+      const [x, y] = [w.x * 16, w.y * 16 - 3]
+      put(`C${pose},${w.look}${tint}`, x, y)
+      if (w.ill) queue.push({ y: 990, draw: () => {
+        for (let k = 0; k < 4; k++) {
+          const q = (t * 0.45 + k / 4 + n * 0.21) % 1
+          g.fillStyle = `rgba(${200 - q * 60},${240 - q * 70},100,1)`
+          g.fillRect(Math.round(x + 8 + Math.sin(q * 7 + k) * 5), Math.round(y + 4 - q * 24), k % 2 ? 2 : 3, k % 2 ? 2 : 3)
+        }
+      } })
+    })
+    const graves = Math.min(v.graves.length, Math.ceil(v.buried < 8 ? v.buried : 6 + v.buried / 9))
+    v.graves.slice(0, graves).forEach(([x, y], n) => { if (this.fine.ring[at(x, y)] > v.rings && !wet(v, at(x, y))) put(n % 4 === 3 ? 'T4,2' : 'T3,2', x * 16, y * 16) })
+    this.scenes(v, put, queue, frame, now)
+    if (v.rings) this.finery(v, put, queue, frame)
+    for (const q of queue.sort((p, o) => p.y - o.y)) q.draw()
+    this.rubble(v, dt)
+    this.air(v, now, dt, starving)
+  }
+
+  /** A house at double size, set a little off the grid, with its own shape and roof. */
+  private house(v: Valley, h: House, queue: { y: number; draw: () => void }[], frame: number, t: number, starving: number) {
+    const crew = this.crew.now
+    const built = crew.house(houseKey(h.plot, h.since))
+    const p = v.plots[h.plot]
+    if (built < 0 || (v.rings && v.rings > ring(v.site, p.x, p.y)) || wet(v, at(p.x, p.y + 1))) return
+    const id = at(p.x, p.y)
+    const x = p.x * 16 + (hash(v.seed, 'dx', id) % 7) - 3
+    const y = p.y * 16 + (hash(v.seed, 'dy', id) % 5) - 2
+    const shape = h.plot === 0 ? 'T1,3' : SHAPES[hash(v.seed, 'shape', id) % SHAPES.length]
+    const paint = PAINT[h.plot === 0 ? 0 : hash(v.seed, 'paint', id) % PAINT.length][shape.startsWith('T5') ? 1 : 0]
+    const fresh = Math.min((v.hour - h.since) / DAY, built)
+    if (this.ruins.has(h.plot) && !h.worn && crew.has(patchKey(h.plot, v.again))) this.ruins.delete(h.plot)
+    const worn = h.worn || this.ruins.get(h.plot) || 0
+    const cold = snow(v)
+    const white = cold > 0.35 ? '@OWYWGW' : ''
+    const burnt = h.burning !== undefined && v.hour > h.burning - 7
+    const look = burnt ? 'T6,2' : fresh < 0.4 ? (h.plot ? 'T6,28' : 'T2,2') : fresh < 0.9 ? 'T2,2' : worn === 2 ? (h.plot % 2 ? 'T7,2' : 'T6,2') : `${shape}${paint}${worn ? '@ORRrBbYO' : ''}${white}`
+    const ill = sickHome(v, h)
+    const g = this.g
+    queue.push({ y: y + 31, draw: () => {
+      g.fillStyle = 'rgba(4,3,3,.28)'
+      g.fillRect(x + 2, y + 28, 30, 5)
+      g.drawImage(pic(look), x, y, 32, 32)
+      if (ill) {
+        // A green light in the doorway.
+        g.fillStyle = css('Z')
+        g.fillRect(x + 9, y + 19, 13, 9)
+        g.fillStyle = 'rgb(212,246,110)'
+        g.fillRect(x + 11, y + 21, 9, 7)
+      }
+      if (cold > 0.4) {
+        g.fillStyle = css('I')
+        for (let k = -3; k < 19; k++) {
+          const deep = (cold - 0.3) * (9 + 6 * Math.sin(k * 0.6 + id) + (k < 3 || k > 13 ? 6 : 0))
+          if (deep > 0) g.fillRect(x + k * 2, Math.round(y + 34 - deep), 2, Math.ceil(deep))
+        }
+      }
+      if (h.burning !== undefined) { g.drawImage(pic(`A${frame},18`), x + 1, y - 4); g.drawImage(pic(`A${1 - frame},18`), x + 14, y + 4) }
+    } })
+    if (worn || fresh < 0.9) return
+    // Smoke tells you how the house is doing: gray is supper, green is fever, none is hunger.
+    const fire = h.burning !== undefined
+    if (!ill && !fire && (v.phase === 'gold' || starving > 0.45 || (h.plot + Math.floor(t / 40)) % 3)) return
+    queue.push({ y: 980, draw: () => {
+      const many = ill || fire ? 7 : 4
+      for (let k = 0; k < many; k++) {
+        const q = (t * (ill ? 0.2 : 0.14) + k / many + noise('smoke', id)) % 1
+        const z = 2 + Math.floor(q * (ill || fire ? 8 : 4)) * 1
+        g.fillStyle = `rgba(${ill ? '158,206,62' : fire ? '74,68,72' : '190,188,196'},${(ill ? 0.8 : fire ? 0.7 : 0.4) * (1 - q) * Math.min(1, q * 6)})`
+        g.fillRect(Math.round(x + 21 + Math.sin(q * 5 + k) * 3 + q * 14 - z / 2), Math.round(y + 4 - q * 32 - z / 2), z, z)
+      }
+    } })
+  }
+
+  /** Scaffolding and builders on the unfinished wonder. */
+  private site(v: Valley, s: Standing, built: number, frame: number) {
+    if (built <= 0 || built >= 1) return
+    const g = this.g
+    const f = s.front(built)
+    for (const x of [f.left - 15, f.right - 1]) for (let y = f.y - 6; y < f.base - 6; y += 16) g.drawImage(pic('T6,28'), x, y)
+    for (let x = f.left - 4; x < f.right - 8; x += 16) g.drawImage(pic('T7,28'), x, f.y - 13)
+    if (!hauling(v)) return
+    for (let n = 0; n < 3; n++) g.drawImage(pic(`C${(frame + n) % 2 ? 3 : 4},${lookOf(n + 1)}`), Math.round(f.left + (f.right - f.left - 16) * (0.15 + 0.35 * n)), f.y - 15)
+  }
+
+  /** People bringing stone from the quarries. */
+  private haul(v: Valley, dt: number) {
+    const count = hauling(v) ? Math.min(7, Math.ceil(living(v).length / 13)) : 0
+    v.roads.forEach((road, n) => {
+      const mine = this.haulers.filter((p) => p.road === n)
+      // They set out one by one, so the line stays spread out.
+      const gap = Math.max(1.6, (road.length * 2) / Math.max(1, count))
+      const newest = mine[mine.length - 1]
+      if (this.crew.now.has(roadKey(n, road.length - 1)) && mine.length < count && (!newest || newest.way < 0 || newest.step > gap)) this.haulers.push({ road: n, step: 0, way: 1, load: true, speed: 1.15 + noise('speed', this.last, n) * 0.25, look: lookOf(hash(this.last, n)), x: 0, y: 0 })
+    })
+    this.haulers = this.haulers.filter((p) => {
+      const road = v.roads[p.road]
+      p.step += p.way * p.speed * dt * (hauling(v) ? 1 : 1.6)
+      const end = road.length - 1
+      if (p.step >= end) { p.step = end; p.way = -1; p.load = false }
+      if (p.step <= 0 && p.way < 0) {
+        if (this.haulers.filter((o) => o.road === p.road).length > count) return false
+        p.way = 1
+        p.step = 0
+        p.load = hauling(v)
+      }
+      if (stormy(v) || snow(v) > 0.7 || v.empty !== null) return false
+      const k = Math.max(0, Math.floor(p.step))
+      const [ax, ay] = road[k]
+      const [bx, by] = road[Math.min(end, k + 1)]
+      p.x = (ax + (bx - ax) * (p.step - k)) * 16
+      p.y = (ay + (by - ay) * (p.step - k)) * 16 - 3
+      return !wet(v, at(Math.round(p.x / 16), Math.min(H - 1, Math.round((p.y + 3) / 16))))
+    })
+  }
+
+  /** Water rising up the walls. */
+  private sunk(v: Valley, w: Wonder, now: number) {
+    if (!v.water) return
+    const [cols, rows] = SIZE[w.kind]
+    const own = v.height[at(Math.min(W - 1, w.x + (cols >> 1)), Math.min(H - 1, w.y + rows - 1))]
+    const deep = Math.max(0, Math.min(1, (v.water - own * 0.9) / 0.22)) * (w === v.site ? 0.42 : 0.55)
+    const n = Math.round(rows * deep * 4) * 4
+    if (!n) return
+    const g = this.g
+    const base = (w.y + rows) * 16
+    g.fillStyle = 'rgba(28,45,100,.93)'
+    g.fillRect(w.x * 16, base - n, cols * 16, n)
+    for (let x = 0; x < cols; x++) for (let b = base - n; b < base - 8; b += 16) g.drawImage(pic(`A${(Math.floor(now / 900) + x) % 2},4`), 0, 0, 16, Math.min(16, base - b), (w.x + x) * 16, b, 16, Math.min(16, base - b))
+  }
+
+  private scenes(v: Valley, put: (name: string, x: number, y: number, big?: number) => void, queue: { y: number; draw: () => void }[], frame: number, now: number) {
+    const g = this.g
+    const [w, h] = SIZE[v.site.kind]
+    const [left, top] = [v.site.x * 16, v.site.y * 16]
+    const starving = hunger(v)
+    if ((v.phase === 'grow' || v.phase === 'build') && living(v).length) {
+      const [x, y] = potAt(v)
+      if (!wet(v, at(x, y))) {
+        // The shared fire. In hard times, a big pot with nothing in it.
+        if (starving > 0.6) put('T4,28@BgbakabarrRr', x * 16, y * 16 - 10, 2)
+        else if (v.houses.length < 12) put(`A${frame},19`, x * 16, y * 16)
+      }
+    }
+    if (progress(v) > 0.4) {
+      // A sphinx, on whichever side of the front door is free. In golden times, one on each.
+      const y = v.site.y + h - 1
+      const spots = v.rings > 1 ? [v.site.x + 1, v.site.x + w - 2].map((x): Cell => [x, y + 1]) : [v.site.x - 1, v.site.x + w].map((x): Cell => [x, y]).filter(([x]) => x >= 0 && x < W && !inLake(x, y) && !v.standing.some((o) => ring(o, x, y) === 0)).slice(0, 1)
+      for (const [x, b] of spots) if (b < H && !(v.water && wet(v, at(x, b)))) queue.push({ y: b * 16 + 13, draw: () => { g.drawImage(pic('T4,4'), x * 16, b * 16 - 16); g.drawImage(pic('T4,5'), x * 16, b * 16) } })
+    }
+    if (v.phase === 'gold') put(v.rings > 14 ? 'C1,11' : `A${frame},20`, left + (w * 16) / 2 - 8, top - 12)
+    if (v.phase === 'flood') {
+      const f = (v.hour - v.since) / (4 * DAY)
+      const up = Math.floor(Math.max(0, f - 0.5) * 26)
+      for (let n = 0; n < Math.min(11, up); n++) {
+        const side = n % 2 ? 1 : -1
+        const level = Math.floor(n / 2)
+        const [x, y] = [left + (w * 16) / 2 - 8 + side * (6 + level * 9), top + 8 + level * 13 - (n % 3)]
+        queue.push({ y: 899, draw: () => g.drawImage(pic(`C${1 + ((frame + n) % 2)},${lookOf(n)}`), x, y) })
+      }
+    }
+    // Rafts lashed around whatever still stands above the water.
+    const f = (v.hour - v.since) / DAY
+    const rafts = v.phase === 'flood' ? Math.floor((f / 4 - 0.84) * 40) : v.phase === 'crumble' ? 6 + f * 3 : v.phase === 'after' ? 11 + f * 5 : 0
+    if (rafts <= 0) return
+    const far = (i: number) => Math.hypot(((i % W) - v.site.x - w / 2 + 0.5) * 0.6, Math.floor(i / W) - v.site.y - h * 0.6) + noise('raft', i) * 1.6
+    Array.from({ length: W * H }, (_, i) => i).filter((i) => Math.floor(i / W) >= v.site.y + Math.ceil(h * 0.6) && ring(v.site, i % W, Math.floor(i / W)) <= 3)
+      .sort((p, q) => far(p) - far(q)).slice(0, Math.floor(rafts)).forEach((i, n) => {
+        const x = (i % W) * 16
+        const y = Math.floor(i / W) * 16
+        queue.push({ y: 900 + y / 10, draw: () => g.drawImage(pic('T4,26'), x, y) })
+        const on = (name: string, up: number) => queue.push({ y: 940 + y / 10, draw: () => g.drawImage(pic(name), x, y - up) })
+        if (n % 4 === 1) on(`T1,3${PAINT[n % 4][0]}`, 3)
+        else if (n % 7 === 2) on(`A${frame},19`, 2)
+        else if (n % 2 === 0) on(`C${1 + ((frame + n) % 2)},${lookOf(n)}`, 4)
+      })
+    void now
+  }
+
+  /** Everything that stands in the golden city, as each ring is finished. */
+  private finery(v: Valley, put: (name: string, x: number, y: number, big?: number) => void, queue: { y: number; draw: () => void }[], frame: number) {
+    const g = this.g
+    for (const o of this.fine.things) {
+      const fresh = v.rings - o.ring
+      if (fresh < 0 || wet(v, at(o.x, Math.min(H - 1, o.y + (o.what === 'house' || o.what === 'palace' ? 1 : 0))))) continue
+      const [x, y] = [o.x * 16, o.y * 16]
+      if (o.what === 'house') put(fresh < 0.6 ? 'T6,28' : `T5,${4 + (o.look % 2)}${o.look === 1 ? '@RBrb' : ''}`, x, y - 2, 2)
+      else if (o.what === 'palace') {
+        if (fresh < 0.8) { put('T6,28', x, y + 16); put('T7,28', x + 16, y + 16); put('T6,28', x + 32, y + 16) }
+        else queue.push({ y: y + 31, draw: () => { for (let b = 0; b < 2; b++) for (let a = 0; a < 3; a++) g.drawImage(pic(`T${6 + a},${14 + b}`), x + a * 16, y + b * 16) } })
+      } else put(o.what === 'tree' ? 'T4,21' : o.what === 'fir' ? 'T4,20' : o.what === 'palm' ? 'T0,18' : `A${(frame + o.x) % 2},19`, x, y)
+    }
+  }
+
+  private rubble(v: Valley, dt: number) {
+    const g = this.g
+    this.falling = this.falling.filter((f) => {
+      f.vy += 150 * dt
+      f.x += f.vx * dt
+      f.y += f.vy * dt
+      if (f.y > f.floor) {
+        if (v.water > 0.5) this.splashes.push({ x: Math.round(f.x), y: Math.round(f.floor), t: 0 })
+        return false
+      }
+      const z = ART[f.kind].scale * 2
+      g.drawImage(building(f.kind).art, f.s.x * 2, f.s.y * 2, 2, 2, Math.round(f.x), Math.round(f.y), z, z)
+      return true
+    })
+    this.splashes = this.splashes.filter((s) => {
+      s.t += dt
+      g.fillStyle = css('W')
+      const r = Math.floor(s.t * 12)
+      g.fillRect(s.x - r, s.y, 2, 2)
+      g.fillRect(s.x + r + 4, s.y, 2, 2)
+      return s.t < 0.5
+    })
+  }
+
+  // ---- What's in the air. Nothing here may flash --------------------------
+  private air(v: Valley, now: number, dt: number, starving: number) {
+    const g = this.g
+    const t = now / 1000
+    const slow = Math.min(1, dt * 0.5)
+    // Hunger drains the color out of everything.
+    this.drained += ((starving > 0.25 ? (starving - 0.12) * 0.7 : 0) - this.drained) * slow
+    if (this.drained > 0.02) {
+      g.globalCompositeOperation = 'saturation'
+      g.fillStyle = `rgba(128,128,128,${this.drained})`
+      g.fillRect(0, 0, PW, PH)
+      g.globalCompositeOperation = 'source-over'
+      g.fillStyle = `rgba(40,32,28,${this.drained * 0.22})`
+      g.fillRect(0, 0, PW, PH)
+    }
+    this.murder(v, t, dt, starving)
+    this.sickness(v, now)
+    this.sand(v, now, dt)
+    const cold = snow(v)
+    if (cold > 0.02) {
+      g.fillStyle = `rgba(70,80,140,${cold * 0.17})`
+      g.fillRect(0, 0, PW, PH)
+      g.fillStyle = 'rgba(248,248,252,.92)'
+      const flakes = Math.round(60 + cold * 420)
+      for (let n = 0; n < flakes; n++) {
+        const u = noise('flakes', n)
+        const y = (t * (16 + u * 26) * (0.6 + cold) + n * 61) % PH
+        const x = (n * 97 + t * (6 + 52 * cold) * (0.6 + u) + Math.sin(t * 0.9 + n) * 5) % PW
+        g.fillRect(Math.round(x), Math.round(y), n % 5 ? 1 : 2, n % 5 ? 1 : 2)
+      }
+    }
+    const f = (v.hour - v.since) / DAY
+    const want = v.phase === 'flood' ? 0.3 : v.phase === 'crumble' ? 0.24 : v.phase === 'after' ? 0.05 : v.phase === 'gold' && f > 7 ? 0.13 : v.high && v.hour < v.high.to ? 0.13 : 0
+    this.gloom += (want - this.gloom) * slow
+    this.gold += ((v.phase === 'gold' && f < 7 ? 0.08 : 0) - this.gold) * slow
+    if (this.gold > 0.005) { g.fillStyle = `rgba(255,190,80,${this.gold})`; g.fillRect(0, 0, PW, PH) }
+    if (this.gloom > 0.005) { g.fillStyle = `rgba(20,26,58,${this.gloom * 1.3})`; g.fillRect(0, 0, PW, PH) }
+    const rain = v.phase === 'flood' ? Math.min(150, 30 + f * 70) : v.phase === 'crumble' ? 90 : v.phase === 'after' ? Math.max(0, 60 - f * 60) : v.high && v.hour < v.high.to - 30 ? 70 : 0
+    g.fillStyle = 'rgba(138,143,196,.6)'
+    for (let n = 0; n < rain; n++) {
+      const y = (t * (250 + (n % 5) * 30) + n * 71) % PH
+      g.fillRect(Math.floor((n * 97 - y * 0.12 + PW) % PW), Math.floor(y), 1, 6)
+    }
+  }
+
+  /** Crows. One or two turn up before the food runs out, then more and more. */
+  private murder(v: Valley, t: number, dt: number, starving: number) {
+    this.crows += ((v.blight && v.hour < v.blight.to ? Math.max(0.14, starving) : v.empty !== null ? 0.2 : starving * 0.6) - this.crows) * Math.min(1, dt * 0.6)
+    const many = Math.round(this.crows * 14)
+    if (!many) return
+    const g = this.g
+    const open = v.farms.filter((f) => f.opened !== null)
+    const homes = v.houses.filter((h) => h.burning === undefined && (!v.rings || v.rings < 1))
+    for (let n = 0; n < many; n++) {
+      const [cx, cy] = open.length ? open[n % open.length].cells[0] : door(v.plots[0])
+      const a = t * (0.5 + noise('wing', n) * 0.25) + n * 2.4
+      const [rx, ry] = [30 + noise('rx', n) * 42, 14 + noise('ry', n) * 18]
+      const x = Math.round(cx * 16 + 14 + Math.cos(a) * rx)
+      const y = Math.max(24, Math.round(cy * 16 - 14 + Math.sin(a) * ry))
+      const left = Math.sin(a) > 0
+      g.fillStyle = 'rgba(4,3,3,.2)'
+      g.fillRect(x + 2, y + 26, 9, 2)
+      // They flap for a moment, then glide.
+      const up = Math.sin(a * 2 + n) > 0.2 && Math.floor(t * 6 + n) % 2 === 0
+      g.fillStyle = 'rgb(18,14,18)'
+      for (const [u, b] of up ? [[0, 0], [1, 1], [5, 1], [6, 0]] : [[0, 3], [1, 2], [5, 2], [6, 3]]) g.fillRect(x + u * 2, y + b * 2, 2, 2)
+      g.fillRect(x + 4, y + 4, 6, 3)
+      g.fillStyle = css('O')
+      g.fillRect(left ? x + 2 : x + 10, y + 5, 2, 1)
+    }
+    if (this.crows < 0.4 || !homes.length) return
+    for (let n = 0; n < Math.min(homes.length, many >> 1); n++) {
+      const p = v.plots[homes[(n * 3) % homes.length].plot]
+      g.drawImage(pic(`=perch${Math.floor(t * 0.7 + n * 0.37) % 4 ? 0 : 1}@WkBkbk`), p.x * 16 + 2 + (n % 3) * 5, p.y * 16 - 17, 24, 24)
+    }
+  }
+
+  /** Green mist that gathers around sick houses and spreads down the streets. */
+  private sickness(v: Valley, now: number) {
+    if (now - this.mistAt > 66) {
+      const cols = PW / 4
+      const rows = PH / 4
+      const ill = v.houses.filter((h) => sickHome(v, h))
+      const pass = Math.min(0.3, (now - this.mistAt) / 1000)
+      this.mistAt = now
+      let any = false
+      const d = this.mdata.data
+      for (let y = 16; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const k = y * cols + x
+        let want = 0
+        for (const h of ill) {
+          const p = v.plots[h.plot]
+          const dx = x - p.x * 4 - 4
+          const dy = (y - p.y * 4 - 6) * 1.25
+          const far = dx * dx + dy * dy
+          if (far < 324) want = Math.max(want, 1.2 - Math.sqrt(far) / 15)
+        }
+        const c = (this.thick[k] += (Math.min(1, want) - this.thick[k]) * pass * 0.45)
+        const o = k * 4
+        if (c < 0.02) { d[o + 3] = 0; continue }
+        any = true
+        d[o] = 150
+        d[o + 1] = 196
+        d[o + 2] = 58
+        // In a few steps, so it stays chunky.
+        d[o + 3] = Math.round(Math.min(1, c * (fog(x, y, now / 1000, 0.9) * 1.25 + 0.05)) * 5) * 38
+      }
+      this.mist.dataset.on = any ? '1' : ''
+      if (any) this.mg.putImageData(this.mdata, 0, 0)
+    }
+    if (this.mist.dataset.on) this.g.drawImage(this.mist, 0, 0, PW, PH)
+  }
+
+  /** Sand on the wind: a little always, more while the jungle dries, and a wall of it in a storm. */
+  private sand(v: Valley, now: number, dt: number) {
+    const g = this.g
+    const days = v.hour / DAY
+    const storm = stormy(v)
+    const drying = Math.min(1, 0.45 + days / 3) * Math.max(0, Math.min(1, (6 - days) / 2))
+    const calm = (v.phase === 'grow' || v.phase === 'build' || v.phase === 'gold') && !snow(v) ? 0.08 : 0
+    const ease = Math.min(1, dt * 0.7)
+    this.wind += (Math.max(storm ? 1 : 0, drying * 0.8, calm) - this.wind) * ease
+    // A storm comes in from the left as a wall, and leaves the same way.
+    const front = this.front(v) * 1.25
+    let thick = 0
+    for (let x = 0; x < W; x++) {
+      const from = x ? this.gale[x - 1] : storm ? 1 : 0
+      this.gale[x] += (from - this.gale[x]) * Math.min(1, dt * (x ? 14 : 2))
+      // While the jungle dries, the dust is thickest where the sand is arriving.
+      const off = x / W - front
+      const want = drying * (off > 0 ? 0.75 * Math.max(0, 1 - off * 5) : Math.max(0.16, 0.75 + off * 2))
+      this.haze[x] += (want - this.haze[x]) * ease
+      thick = Math.max(thick, this.gale[x], this.haze[x])
+    }
+    this.puffs = this.puffs.filter((p) => {
+      p.t += dt
+      if (p.t < 0) return true
+      g.fillStyle = `rgba(240,208,146,${0.8 * (1 - p.t / 1.5)})`
+      for (let k = 0; k < 11; k++) {
+        const u = noise('puff', p.n, k)
+        const z = 2 + Math.floor(p.t * 3)
+        g.fillRect(Math.round(p.x + (u - 0.5) * 14 + p.t * (12 + u * 16)), Math.round(p.y - noise('up', p.n, k) * 10 - p.t * 6), z, z)
+      }
+      return p.t < 1.5
+    })
+    if (thick > 0.01) {
+      // Two banks of dust, the nearer one faster.
+      const banks = [[34, 0, 0.42], [70, 60, 0.5]].map(([speed, y, alpha]) => ({ x: Math.floor(((now / 1000) * speed) % (PW * 2) / 2) * 2, y, alpha }))
+      for (let c = 0; c < W; c++) {
+        const haze = Math.max(this.gale[c], this.haze[c])
+        if (haze < 0.01) continue
+        g.globalAlpha = 1
+        g.fillStyle = `rgba(206,160,94,${0.34 * haze})`
+        g.fillRect(c * 16, 0, 16, PH)
+        for (const { x, y, alpha } of banks) {
+          g.globalAlpha = alpha * haze
+          const from = (c * 16 - x + PW * 2) % (PW * 2)
+          const first = Math.min(16, PW * 2 - from)
+          g.drawImage(this.dust, from, 0, first, PH - y, c * 16, y, first, PH - y)
+          if (first < 16) g.drawImage(this.dust, 0, 0, 16 - first, PH - y, c * 16 + first, y, 16 - first, PH - y)
+        }
+      }
+      g.globalAlpha = 1
+    }
+    const grains = Math.round(330 * this.wind)
+    for (let n = 0; n < grains; n++) {
+      const u = noise('grit', n)
+      const fast = 70 + u * 130 * (0.5 + this.wind)
+      const x = ((now / 1000) * fast + n * 137) % (PW + 60) - 30
+      const y = (n * 53 + Math.sin(now / 900 + n) * 5 + (x / PW) * 26 * (u - 0.3)) % (PH - 40) + 40
+      g.fillStyle = n % 3 ? 'rgba(246,220,164,.85)' : 'rgba(140,98,50,.75)'
+      g.fillRect(Math.round(x), Math.round(y), n % 4 ? 3 : 6, 1)
+    }
+  }
+
+  // ---- The camera --------------------------------------------------------
+  /** Close on the first cabin, and back as the valley fills. The browser does the moving, so it costs nothing to draw. */
+  aim(v: Valley) {
+    let zoom = 1
+    let [cx, cy] = [PW / 2, PH / 2]
+    if (v.phase === 'grow' && v.houses.length && v.plots.length) {
+      const [px, py] = potAt(v)
+      const xs = [...v.houses.flatMap((h) => [v.plots[h.plot].x - 1, v.plots[h.plot].x + 3]), px]
+      const ys = [...v.houses.flatMap((h) => [v.plots[h.plot].y - 1, v.plots[h.plot].y + 3]), py + 2]
+      const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]
+      zoom = v.houses.length < 3 && w <= 17 && h <= 11 ? 2 : v.houses.length < 9 && w <= 22 && h <= 14 ? 1.5 : 1
+      cx = ((Math.max(...xs) + Math.min(...xs)) / 2) * 16
+      cy = ((Math.max(...ys) + Math.min(...ys)) / 2) * 16
+    }
+    const half = [PW / 2 / zoom, PH / 2 / zoom]
+    cx = Math.max(half[0], Math.min(PW - half[0], cx))
+    cy = Math.max(half[1], Math.min(PH - half[1], cy))
+    // Whole screen pixels only, so the art stays crisp.
+    const move = `translate(${Math.round((half[0] - cx) * 2 * zoom)}px, ${Math.round((half[1] - cy) * 2 * zoom)}px) scale(${zoom})`
+    if (move !== this.camera) { this.camera = move; this.pic.style.transform = move }
+  }
+}

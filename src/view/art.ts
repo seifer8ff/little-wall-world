@@ -7,6 +7,7 @@ export type Pic = HTMLCanvasElement
 /** The pack's colors, one letter each, and three grays of our own (a, h, g) for smoke and ash. */
 export const COLOR: Record<string, [number, number, number]> = {
   '.': [4, 3, 3], W: [249, 245, 239], R: [161, 61, 59], b: [71, 65, 107], B: [138, 143, 196], r: [78, 40, 46],
+  Z: [174, 214, 74], z: [84, 112, 40], i: [172, 180, 218], I: [226, 230, 246],
   n: [164, 126, 70], N: [224, 184, 116], O: [216, 128, 56], G: [108, 140, 80], k: [28, 22, 24], a: [50, 46, 52], h: [84, 79, 86], g: [132, 126, 131], Y: [227, 210, 69], S: [240, 212, 114],
 }
 export const css = (c: string) => `rgb(${COLOR[c].join(',')})`

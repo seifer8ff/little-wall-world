@@ -1,0 +1,509 @@
+import { hash, noise } from '../core/rng'
+import { W, at, heights, type Cell, type Field, type Plot } from '../wonders/land'
+import { layGround, type Ground } from './layout'
+
+/**
+ * One valley and its people, from the first two to a golden city and its end.
+ * Runs an hour at a time and knows nothing about drawing.
+ */
+export const DAY = 24
+/** Stones in the finished pyramid. */
+export const STONES = 1000
+
+export type Phase = 'dust' | 'grow' | 'build' | 'gold' | 'flood' | 'crumble' | 'after'
+export const PHASES: Phase[] = ['dust', 'grow', 'build', 'gold', 'flood', 'crumble', 'after']
+/** Days each part lasts. Growing and building take as long as they take. */
+const LASTS: Partial<Record<Phase, number>> = { dust: 2, gold: 8, flood: 4, crumble: 1.5, after: 3 }
+export type Stage = 'camp' | 'hamlet' | 'village' | 'city' | 'golden'
+
+export type Kind = 'good' | 'bad' | 'sad' | 'water' | 'gold' | 'sick'
+export interface News { hour: number; text: string; kind: Kind }
+
+export type Danger = 'cold' | 'hunger' | 'sick' | 'flood' | 'sand' | 'fire'
+/** Weather or trouble with a beginning and an end. It takes until `peak` to get bad. */
+export interface Spell { from: number; peak: number; to: number; deadly: boolean }
+
+export interface Person {
+  id: number
+  born: number
+  /** Which house they live in, by plot. */
+  home: number
+}
+export interface House {
+  plot: number
+  since: number
+  burning?: number
+  /** Until this hour, everyone inside is sick. */
+  sick?: number
+  /** They've had this fever, and won't have it again. */
+  immune?: number
+  /** Left empty: 1 is weathered, 2 has lost its roof. */
+  worn: 0 | 1 | 2
+}
+export interface Farm extends Field {
+  opened: number | null
+  sown: number
+  /** Hours from sowing to ripe. */
+  ripens: number
+  /** Its turn in the harvest, from 0 to 1, so the valley's fields are spread evenly. */
+  turn: number
+  /** Nobody has worked it since the last people were here. */
+  weeds: boolean
+}
+export interface Valley extends Ground {
+  seed: number
+  hour: number
+  phase: Phase
+  since: number
+  /** Everyone, each in their own place in the crowd. The dead leave a gap until someone is born. */
+  people: (Person | null)[]
+  houses: House[]
+  farms: Farm[]
+  /** Days of food for everyone. */
+  food: number
+  /** How many tiles of each canal have been dug. */
+  dug: number[]
+  height: number[]
+  stones: number
+  /** From 0, a small lake, to 1, everything but the mountains. */
+  water: number
+  fallen: number
+  /** How many rings of the city have been made golden. */
+  rings: number
+  buried: number
+  /** The most people there have ever been, and when the last of them died. */
+  peak: number
+  empty: number | null
+  /** How often a new family has had to begin again. */
+  again: number
+  cold: Spell | null
+  blight: Spell | null
+  fever: Spell | null
+  storm: Spell | null
+  high: Spell | null
+  news: News[]
+  nextEvent: number
+  seen: string[]
+  told: string[]
+  born: number
+}
+
+export function newValley(seed: number): Valley {
+  const ground = layGround(seed)
+  return {
+    ...ground, seed, hour: 0, phase: 'dust', since: 0, people: [], houses: [], food: 6,
+    farms: ground.fields.map((f, n) => ({ ...f, opened: null, sown: 0, ripens: ROUND, turn: (n * 0.618 + noise(seed, 'turn')) % 1, weeds: false })),
+    dug: ground.canals.map(() => 0), height: heights(ground.site), stones: 0, water: 0, fallen: 0.03, rings: 0, buried: 0, peak: 0, empty: null, again: 0,
+    cold: null, blight: null, fever: null, storm: null, high: null,
+    news: [{ hour: 0, text: 'The jungle turns to dust', kind: 'sad' }], nextEvent: 0, seen: [], told: [], born: 0,
+  }
+}
+
+// ---- Looking at the valley ------------------------------------------------
+export const living = (v: Valley) => v.people.filter((p): p is Person => p !== null)
+export const progress = (v: Valley) => v.stones / STONES
+export const sound = (v: Valley) => v.houses.filter((h) => !h.worn)
+export function stage(v: Valley): Stage {
+  if (v.phase === 'gold') return 'golden'
+  const n = v.houses.length
+  return n < 3 ? 'camp' : n < 8 ? 'hamlet' : v.stones || n >= 16 ? 'city' : 'village'
+}
+const between = (v: Valley, s: Spell | null) => !!s && v.hour >= s.from && v.hour < s.to
+/** How bad a spell is, from 0 to 1: slowly worse, then a while at its worst, then gone. */
+function strength(v: Valley, s: Spell | null): number {
+  if (!s || v.hour < s.from || v.hour >= s.to) return 0
+  if (v.hour < s.peak) return (v.hour - s.from) / (s.peak - s.from)
+  return Math.min(1, (s.to - v.hour) / Math.max(1, (s.to - s.peak) * 0.35))
+}
+export const snow = (v: Valley) => strength(v, v.cold)
+export const stormy = (v: Valley) => between(v, v.storm)
+export const wet = (v: Valley, i: number) => v.height[i] <= Math.max(v.water, strength(v, v.high) * 0.24)
+export const sickHome = (v: Valley, h: House | undefined) => !!h && h.sick !== undefined && v.hour < h.sick
+export function isSick(v: Valley, p: Person) { return sickHome(v, v.houses.find((h) => h.plot === p.home)) }
+/** From 0, plenty, to 1, starving. */
+export const hunger = (v: Valley) => (v.phase === 'dust' || v.empty !== null ? 0 : Math.max(0, Math.min(1, 1 - v.food / (v.blight && v.hour < v.blight.to + 2 * DAY ? 4.6 : 2.2))))
+/** How deep the sand lies after a storm. It takes days to dig out. */
+export function drifts(v: Valley): number {
+  if (!v.storm || v.hour < v.storm.from) return 0
+  const { from, to } = v.storm
+  return v.hour < to ? (v.hour - from) / (to - from) : Math.max(0, 1 - (v.hour - to) / (3.5 * DAY))
+}
+export function buried(v: Valley, i: number): boolean {
+  if (!v.storm) return false
+  // It drifts in from the left, the way the wind blows. Digging out goes on everywhere at once.
+  const deep = stormy(v) ? Math.max(0, Math.min(1, drifts(v) * 1.7 - ((i % W) / W) * 0.7)) : drifts(v)
+  return noise(v.storm.from, 'heap', (i % W) >> 1, Math.floor(i / W)) * 0.55 + noise('grain', i) * 0.45 < 0.5 * deep
+}
+/** The worst thing happening right now, and how bad it is. */
+export function threat(v: Valley): { kind: Danger; level: number } | null {
+  if (v.empty !== null || v.phase === 'dust') return null
+  const n = Math.max(1, living(v).length)
+  const ill = living(v).filter((p) => isSick(v, p)).length / n
+  const burning = v.houses.filter((h) => h.burning !== undefined).length
+  const levels: Record<Danger, number> = {
+    cold: snow(v),
+    hunger: hunger(v),
+    sick: ill ? Math.min(1, 0.22 + ill * 1.5) : 0,
+    flood: v.phase === 'flood' ? Math.min(1, 0.1 + v.water * 1.2) : v.phase === 'crumble' || v.phase === 'after' ? 0.9 : strength(v, v.high) * 0.6,
+    sand: stormy(v) ? Math.min(1, 0.3 + drifts(v) * 0.7) : drifts(v) * 0.7,
+    fire: burning ? Math.min(1, 0.5 + burning * 0.17) : 0,
+  }
+  const kind = (Object.keys(levels) as Danger[]).reduce((a, b) => (levels[b] > levels[a] ? b : a))
+  return levels[kind] > 0.08 ? { kind, level: levels[kind] } : null
+}
+const apart = (v: Valley, a: House, b: House) => Math.hypot(v.plots[a.plot].x - v.plots[b.plot].x, v.plots[a.plot].y - v.plots[b.plot].y)
+const troubled = (v: Valley) => [v.cold, v.blight, v.fever, v.storm, v.high].some((s) => s && v.hour < s.to + 20) || v.houses.some((h) => h.burning !== undefined)
+
+// ---- Fields ---------------------------------------------------------------
+/** From one harvest of a field to the next, how long gathering takes, and how long it rests. */
+const ROUND = 132
+const GATHER = 26
+const REST = 10
+function sow(f: Farm, hour: number) {
+  f.sown = hour
+  f.ripens = Math.round(f.turn * ROUND) - (hour % ROUND)
+  while (f.ripens < ROUND * 0.45) f.ripens += ROUND
+}
+/** One tile of a field: null if it's wild, 'dead' in a blight, 'weeds' if left alone, or from 0 for bare soil to 1 for ripe. */
+export function crop(v: Valley, f: Farm, k: number): number | null | 'dead' | 'weeds' {
+  if (f.opened === null || v.hour - f.opened < k * 3) return null
+  if (f.weeds) return 'weeds'
+  const [x, y] = f.cells[k]
+  const luck = noise(v.seed, 'crop', x, y)
+  if (v.blight && v.hour < v.blight.to && strength(v, v.blight) > luck * 0.8) return 'dead'
+  const age = v.hour - f.sown - luck * 9
+  if (age < 0) return 0
+  if (v.hour - f.sown - f.ripens > ((k + luck) / f.cells.length) * GATHER) return 0
+  return Math.min(1, age / (f.ripens - 9))
+}
+
+// ---- Telling --------------------------------------------------------------
+const say = (v: Valley, text: string, kind: Kind) => v.news.push({ hour: v.hour, text, kind })
+function once(v: Valley, id: string, text: string, kind: Kind) {
+  if (v.told.includes(id)) return
+  v.told.push(id)
+  say(v, text, kind)
+}
+const roll = (v: Valley, ...id: (string | number)[]) => noise(v.seed, v.hour, ...id)
+
+// ---- Living and dying -----------------------------------------------------
+function join(v: Valley, born = v.hour) {
+  const homes = sound(v)
+  const crowd = (h: House) => living(v).filter((p) => p.home === h.plot).length
+  const home = homes.length ? homes.reduce((a, b) => (crowd(b) < crowd(a) ? b : a)).plot : 0
+  const p: Person = { id: v.born++, born, home }
+  const gap = v.people.indexOf(null)
+  if (gap >= 0) v.people[gap] = p
+  else v.people.push(p)
+  v.peak = Math.max(v.peak, living(v).length)
+}
+function die(v: Valley, p: Person) {
+  v.people[v.people.indexOf(p)] = null
+  v.buried++
+  while (v.people.length && v.people[v.people.length - 1] === null) v.people.pop()
+  if (!living(v).length) {
+    v.empty = v.hour
+    v.people = []
+    for (const s of ['cold', 'blight', 'fever', 'high'] as const) if (v[s] && v[s].to > v.hour + 12) v[s].to = v.hour + 12
+    say(v, 'The houses stand empty', 'sad')
+  }
+}
+/** Someone dies if the odds say so. `odds` is how many people an hour, on average. */
+function reap(v: Valley, from: Person[], odds: number, id: string) {
+  const sure = Math.floor(odds + roll(v, id))
+  for (let n = 0; n < sure && from.length; n++) die(v, from.splice(hash(v.seed, v.hour, id, n) % from.length, 1)[0])
+}
+/** A big enough village always has somebody left. */
+const spared = (v: Valley, s: Spell, share: number) => (s.deadly ? 0 : Math.max(2, Math.ceil(v.peak * share)))
+
+function families(v: Valley) {
+  const people = living(v)
+  const n = people.length
+  const t = threat(v)
+  // Hard times mean fewer children.
+  const ease = t ? Math.max(0.15, 1 - t.level * 0.9) : 1
+  const room = v.phase === 'gold' ? 156 : v.houses.length * 5 + 6
+  if (n < room && v.phase !== 'flood') {
+    const rate = (n < 9 ? 0.026 : 0.0108 * n) * ease * (v.phase === 'gold' ? 1.3 : 1)
+    if (roll(v, 'birth') < rate % 1) {
+      join(v)
+      if (n < 9) say(v, 'A baby is born', 'good')
+    }
+  }
+  // Word gets around that there are houses to be had.
+  if (v.again && n < Math.min(v.peak * 0.7, 60) && v.hour % 11 === 0 && !t) { for (let k = 0; k < 2 + Math.floor(v.peak / 34); k++) join(v, v.hour - 20 * DAY) }
+  for (const [at, text] of [[10, 'Ten people live here'], [25, 'It is a village now'], [50, 'Fifty people live here'], [100, 'A hundred people!']] as const) if (n >= at) once(v, `n${at}`, text, 'good')
+}
+
+function eat(v: Valley) {
+  const n = living(v).length
+  const open = v.farms.filter((f) => f.opened !== null && !f.weeds)
+  const tiles = open.reduce((m, f) => m + f.cells.length, 0)
+  // Another field is plowed whenever there are hands and mouths for it.
+  const wild = v.farms.find((f) => f.opened === null || f.weeds)
+  if (wild && n >= 5 && tiles < n * 0.95 && open.every((f) => v.hour - f.opened! > 14) && !snow(v) && !v.blight) {
+    if (wild.canal >= 0 && v.dug[wild.canal] <= wild.reach) v.dug[wild.canal] += 0.5
+    else { wild.opened = v.hour; wild.weeds = false; sow(wild, v.hour); once(v, 'field', 'They plow the first field', 'good') }
+  }
+  const failed = v.blight && between(v, v.blight)
+  const grown = failed ? 0 : open.reduce((m, f) => m + (v.hour - f.opened! > 30 ? f.cells.length : 0), 0)
+  // Berries, fish and dates feed a few. The fields feed everyone else, and poor land is worked harder.
+  const wildfood = Math.min(n, 13) * (snow(v) > 0.5 ? 0.35 : failed ? 0.7 : 1.12)
+  const made = wildfood + (n > 11 ? Math.min((n - wildfood) * 1.16 + 1, grown * 3.4) : 0)
+  // `food` is in days, so it's shared out again as people come and go.
+  v.food = Math.max(0, Math.min(6.5, v.food + (made / Math.max(1, n) - 1) / DAY))
+  for (const f of open) if (v.hour - f.sown - f.ripens > GATHER + REST) sow(f, v.hour)
+  if (v.food <= 0) {
+    once(v, `starve${v.blight?.from ?? 0}`, 'There is nothing to eat', 'sad')
+    const people = living(v)
+    const left = v.blight ? spared(v, v.blight, 0.62) : 2
+    if (people.length > left) reap(v, people, people.length * 0.0042, 'hunger')
+  }
+}
+
+function homes(v: Valley) {
+  const n = living(v).length
+  v.houses = v.houses.filter((h) => {
+    if (h.burning === undefined || v.hour < h.burning) return true
+    // Those who lived there move in with the neighbors.
+    const rest = v.houses.filter((o) => o !== h && o.burning === undefined && !o.worn)
+    living(v).filter((p) => p.home === h.plot).forEach((p, k) => { if (rest.length) p.home = rest[k % rest.length].plot })
+    return false
+  })
+  // Empty houses are patched up before new ones are built.
+  const ruin = v.houses.find((h) => h.worn)
+  if (ruin && v.hour % 5 === 0) {
+    ruin.worn = 0
+    if (living(v).every((p) => p.home !== ruin.plot)) living(v).filter((_, k) => k % 4 === 0).slice(0, 4).forEach((p) => { p.home = ruin.plot })
+  }
+  if (!ruin && v.hour % 7 === 0 && v.houses.length < v.plots.length && !snow(v) && !stormy(v) && (v.houses.length === 0 || n > v.houses.length * 3.3 + 0.8)) {
+    const plot = v.plots.findIndex((p, k) => !v.houses.some((h) => h.plot === k) && !wet(v, at(p.x, p.y + 1)))
+    if (plot >= 0) {
+      v.houses.push({ plot, since: v.hour, worn: 0 })
+      if (v.houses.length === 1) living(v).forEach((p) => { p.home = plot })
+      else living(v).filter((p) => crowded(v, p)).slice(0, 4).forEach((p) => { p.home = plot })
+      if (v.houses.length === 1) once(v, 'cabin', 'They build a cabin', 'good')
+      if (v.houses.length === 4) once(v, 'hamlet', 'Footpaths join the houses', 'good')
+    }
+  }
+}
+const crowded = (v: Valley, p: Person) => living(v).filter((o) => o.home === p.home).length > 3
+
+function haul(v: Valley) {
+  const n = living(v).length
+  if (v.phase === 'grow' && n >= 40 && v.houses.length >= 9 && !troubled(v)) { enter(v, 'build'); return }
+  if (v.phase !== 'build' || stormy(v) || snow(v) > 0.4) return
+  const t = threat(v)
+  v.stones = Math.min(STONES, v.stones + Math.min(n, 90) * 0.043 * (t ? Math.max(0.12, 1 - t.level * 1.1) : 1))
+  const p = progress(v)
+  if (p > 0.25) once(v, '25', 'The base is done', 'gold')
+  if (p > 0.4) once(v, '40', 'A sphinx to guard it', 'gold')
+  if (p > 0.5) once(v, '50', 'Half the pyramid stands', 'gold')
+  if (p > 0.75) once(v, '75', 'It can be seen for miles', 'gold')
+  if (p >= 1) enter(v, 'gold')
+}
+export const hauling = (v: Valley) => v.phase === 'build' && !stormy(v) && snow(v) <= 0.4 && living(v).length > 8 && (threat(v)?.level ?? 0) < 0.85
+
+// ---- Trouble --------------------------------------------------------------
+/** What can come, given how big the valley has grown. The page's buttons use these too. */
+export const TROUBLE: Record<string, (v: Valley) => void> = {
+  cold(v) {
+    const n = living(v).length
+    // About one first family in three doesn't live through their first winter.
+    const deadly = n < 9 && !v.again && noise(v.seed, 'winter') < 0.37
+    v.cold = { from: v.hour, peak: v.hour + 34, to: v.hour + 34 + 46, deadly }
+    say(v, 'It begins to snow', 'sad')
+  },
+  hunger(v) {
+    v.blight = { from: v.hour, peak: v.hour + 30, to: v.hour + 6.2 * DAY, deadly: false }
+    v.food = Math.min(v.food, 3.6)
+    say(v, 'The crops are dying', 'bad')
+  },
+  sick(v) {
+    // Seldom, a fever takes a whole city. It takes days about it.
+    v.fever = { from: v.hour, peak: v.hour + 3 * DAY, to: v.hour + 7.5 * DAY, deadly: !v.again && living(v).length > 30 && noise(v.seed, 'plague') < 0.05 }
+    // It starts where people live closest together.
+    const close = (h: House) => sound(v).filter((o) => apart(v, h, o) < 7).length + noise(v.seed, v.hour, h.plot) * 2
+    const h = sound(v).length ? sound(v).reduce((a, b) => (close(b) > close(a) ? b : a)) : null
+    if (h) h.sick = v.hour + 62
+    for (const o of v.houses) o.immune = undefined
+    say(v, 'Someone has a fever', 'sick')
+  },
+  sand(v) {
+    v.storm = { from: v.hour, peak: v.hour + 20, to: v.hour + 30, deadly: false }
+    v.food *= 0.8
+    for (const f of v.farms) if (f.opened !== null && f.turn < 0.5) sow(f, v.hour + 30)
+    say(v, 'A sandstorm rolls in!', 'bad')
+  },
+  flood(v) {
+    v.high = { from: v.hour, peak: v.hour + 40, to: v.hour + 4 * DAY, deadly: false }
+    say(v, 'The lake is rising', 'water')
+  },
+  fire(v) {
+    const h = sound(v)[hash(v.seed, v.hour, 'spark') % Math.max(1, sound(v).length)]
+    if (h) h.burning = v.hour + 16
+    say(v, 'A house is on fire!', 'bad')
+  },
+  families(v) { for (let n = 0; n < 5; n++) join(v, v.hour - 20 * DAY); say(v, 'Travelers decide to stay', 'good') },
+  feast(v) { v.food = 6.5; say(v, 'The best harvest in years', 'good') },
+}
+
+function choose(v: Valley) {
+  const n = living(v).length
+  const seen = (id: string) => v.seen.filter((s) => s === id).length
+  // The first winter always comes early.
+  const want: Record<string, number> = n < 9
+    ? { cold: seen('cold') ? 0.25 : 9, sick: 0.3, families: 0.6 }
+    : n < 30
+      ? { cold: 0.7, hunger: v.farms.some((f) => f.opened !== null) ? 1.6 : 0, fire: 0.8, sand: 0.8, flood: 0.8, sick: 0.4, families: 0.5 }
+      : { hunger: 1, fire: 0.9, sand: 1.3, flood: 0.7, sick: 1.8, cold: 0.3, feast: 0.4 }
+  let best = ''
+  let top = -1
+  for (const [id, w] of Object.entries(want)) {
+    const score = (w / (1 + seen(id) * 2.2)) * (0.45 + roll(v, id)) * (v.seen[v.seen.length - 1] === id ? 0.2 : 1)
+    if (score > top) { top = score; best = id }
+  }
+  v.seen.push(best)
+  TROUBLE[best](v)
+  v.nextEvent = v.hour + Math.round((n < 9 ? 4.2 : n < 30 ? 5.4 : 4.4) * DAY + roll(v, 'gap') * 2 * DAY)
+}
+
+function suffer(v: Valley) {
+  const people = living(v)
+  if (v.cold) {
+    const { peak, to, deadly } = v.cold
+    if (v.hour === peak) say(v, 'A blizzard snows them in', 'sad')
+    if (v.hour > peak && v.hour < to - 8) {
+      if (deadly) {
+        if (v.hour > peak + 14) reap(v, people, people.length * 0.16 + 0.06, 'cold')
+        // Children don't outlast their parents.
+        const left = living(v)
+        if (left.length && left.every((p) => v.hour - p.born < 9 * DAY)) for (const p of left) die(v, p)
+      }
+      else if (people.length > Math.max(5, spared(v, v.cold, 0.9))) reap(v, people, people.length * 0.0016, 'cold')
+    }
+    if (v.hour >= to) { if (people.length) say(v, 'The snow melts', 'good'); v.cold = null }
+  }
+  if (v.blight) {
+    if (v.hour === v.blight.from + 40) say(v, 'The harvest has failed', 'bad')
+    if (v.hour === v.blight.to) {
+      say(v, 'The fields turn green', 'good')
+      v.food = Math.max(v.food, 2.4)
+      v.farms.forEach((f) => { if (f.opened !== null && !f.weeds) sow(f, v.hour) })
+    }
+    if (v.hour > v.blight.to + 3 * DAY) v.blight = null
+  }
+  if (v.fever) {
+    const { from, to, deadly } = v.fever
+    const ill = v.houses.filter((h) => sickHome(v, h))
+    if (v.hour < to - 30) for (const h of v.houses) {
+      if (h.worn || h.sick !== undefined) continue
+      // It jumps from door to door, mostly to the neighbors.
+      const near = ill.reduce((m, o) => m + Math.max(0, 1 - apart(v, h, o) / 9), 0)
+      if (roll(v, 'catch', h.plot) < near * (deadly ? 0.06 : 0.021)) h.sick = v.hour + (deadly ? 90 : 62)
+    }
+    if (ill.length > 2) once(v, `spread${from}`, stage(v) === 'city' ? 'Fever grips the city' : 'The fever is spreading', 'sick')
+    const abed = people.filter((p) => isSick(v, p))
+    if (v.hour > from + 30 && (deadly || people.length > spared(v, v.fever, 0.7))) reap(v, abed, abed.length * (deadly ? 0.03 : 0.0055), 'fever')
+    if (v.hour > to || (!ill.length && v.hour > from + 60)) {
+      if (deadly && people.length) reap(v, people, people.length, 'last')
+      else say(v, 'The fever has passed', 'good')
+      for (const h of v.houses) h.sick = undefined
+      v.fever = null
+    }
+  }
+  if (v.storm) {
+    if (v.hour === v.storm.to) say(v, 'They dig themselves out', 'good')
+    if (v.hour > v.storm.to + 4 * DAY) v.storm = null
+  }
+  if (v.high) {
+    const gone = v.houses.filter((h) => wet(v, at(v.plots[h.plot].x, v.plots[h.plot].y + 1)))
+    if (v.hour === v.high.peak && v.houses.length > 1) for (const h of gone.slice(0, v.houses.length - 1)) h.burning = v.hour
+    if (gone.length && v.hour === v.high.peak) say(v, 'Houses are washed away', 'water')
+    if (v.hour === v.high.peak) v.farms.forEach((f) => { if (f.opened !== null && f.cells.some((c) => wet(v, at(...c)))) sow(f, v.high!.to) })
+    if (v.hour >= v.high.to) { say(v, 'The water goes down', 'good'); v.high = null }
+  }
+  for (const h of v.houses) {
+    if (h.burning === undefined || v.hour !== h.burning - 8) continue
+    const a = v.plots[h.plot]
+    const next = v.houses.find((o) => o.burning === undefined && Math.hypot(v.plots[o.plot].x - a.x, v.plots[o.plot].y - a.y) < 5 && roll(v, 'jump', o.plot) < 0.45)
+    if (next && v.houses.length > 3) { next.burning = v.hour + 16; once(v, `sparks${v.seen.length}`, 'The fire is spreading', 'bad') }
+  }
+}
+
+/** Nobody lives here now. The weather gets in, until someone else finds the place. */
+function wait(v: Valley) {
+  const gone = v.hour - v.empty!
+  v.houses.forEach((h, n) => {
+    h.sick = undefined
+    if (gone > 8 + n && !h.worn) h.worn = noise(v.seed, 'roof', h.plot) < 0.4 && n ? 2 : 1
+  })
+  if (gone > 24) for (const f of v.farms) f.weeds = f.opened !== null
+  if (gone < (2.1 + noise(v.seed, 'found') * 0.7) * DAY) return
+  v.empty = null
+  v.again++
+  v.food = 5
+  join(v, v.hour - 20 * DAY)
+  join(v, v.hour - 20 * DAY)
+  if (v.houses.length) { v.houses[0].worn = 0; living(v).forEach((p) => { p.home = v.houses[0].plot }) }
+  v.nextEvent = v.hour + 6 * DAY
+  say(v, 'A new family moves in', 'good')
+}
+
+// ---- The age --------------------------------------------------------------
+function enter(v: Valley, phase: Phase) {
+  v.phase = phase
+  v.since = v.hour
+  if (phase === 'grow') { join(v, v.hour - 20 * DAY); join(v, v.hour - 20 * DAY); v.nextEvent = v.hour + Math.round((3.2 + noise(v.seed, 'early') * 1.4) * DAY); say(v, 'Two people settle here', 'good') }
+  if (phase === 'build') say(v, 'The first stone is laid', 'gold')
+  if (phase === 'gold') { v.cold = v.blight = v.fever = v.high = null; v.houses.forEach((h) => { h.sick = h.burning = undefined }); v.food = 6.5; say(v, 'The pyramid is finished!', 'gold') }
+  if (phase === 'flood') say(v, 'It has begun to rain', 'water')
+  if (phase === 'crumble') say(v, 'The great tree is falling!', 'bad')
+  if (phase === 'after') say(v, 'The pyramid is an island', 'water')
+}
+
+/** Moves the world on by one hour. */
+export function step(v: Valley) {
+  v.hour++
+  const days = (v.hour - v.since) / DAY
+  // The old wonder weathers a little all through the age.
+  if (v.fallen < 0.16) v.fallen += 0.00012
+  if (v.phase === 'grow' || v.phase === 'build') {
+    if (v.empty !== null) { wait(v); return }
+    families(v)
+    eat(v)
+    homes(v)
+    suffer(v)
+    if (v.empty !== null) return
+    if (v.hour >= v.nextEvent && !troubled(v) && progress(v) < 0.95) choose(v)
+    haul(v)
+    return
+  }
+  if (v.phase === 'gold') {
+    families(v)
+    v.rings = Math.max(0, days - 0.4) * 3.6
+    if (days > 0.9) once(v, 'straight', 'The streets are straightened', 'gold')
+    if (days > 3) once(v, 'gardens', 'Gardens open to everyone', 'gold')
+    if (days > 5.2) once(v, 'golden', 'The golden age', 'gold')
+    if (days > 7.2) once(v, 'clouds', 'Dark clouds in the west', 'water')
+  }
+  if (v.phase === 'flood') {
+    const f = days / LASTS.flood!
+    v.water = Math.max(0, (f - 0.12) / 0.88)
+    if (f > 0.35) once(v, 'rain', 'The rain will not stop', 'water')
+    if (f > 0.6) once(v, 'flee', 'They climb the pyramid', 'sad')
+    if (f > 0.85) once(v, 'rafts', 'They lash rafts together', 'good')
+    // The water takes most of them.
+    if (f > 0.4) { const people = living(v); if (people.length > 14) reap(v, people, people.length * 0.034, 'water') }
+  }
+  if (v.phase === 'crumble') v.fallen = Math.min(1, 0.16 + days / LASTS.crumble!)
+  if (v.phase === 'after') {
+    v.fallen = 1
+    if (days > 1.2) once(v, 'next', 'The age of water', 'water')
+    return
+  }
+  if (days >= LASTS[v.phase]!) enter(v, PHASES[PHASES.indexOf(v.phase) + 1])
+}
+/** True once the next age is ready to take over. */
+export const over = (v: Valley) => v.phase === 'after' && v.hour - v.since > LASTS.after! * DAY
+export type { Cell, Plot }

@@ -59,3 +59,7 @@ https://iknowkingrabbit.itch.io/
 - `src/wonders/land.ts` finds ground for the wonder and lays out the city around it: winding lanes, plots with yards, and fields along the lake and its canals.
 - `src/wonders/sim.ts` runs the age an hour at a time.
 - `src/wonders/view.ts` draws it. The people walking about are only for show.
+
+## Cabin to city (a trial)
+
+`city.html` is a sped-up trial of the newest idea: two people build a cabin, and their valley grows into a golden city, if the weather, hunger and fever let it. Run `npm run dev` and open `/city.html`. The plan is in [docs/CITY.md](docs/CITY.md).

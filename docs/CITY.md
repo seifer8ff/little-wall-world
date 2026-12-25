@@ -1,0 +1,57 @@
+# Cabin to city: the plan
+
+One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. This trial covers the pyramid age, sped up. Run `npm run dev` and open `/city.html`. Add `?seed=7` to see the same valley again.
+
+## One age
+
+| Stage | Begins when | What you see |
+|---|---|---|
+| The dust | The age begins | Sand blows in from the left and the jungle dries |
+| Two people | Day 2 | A tent, then a cabin. They forage beside the lake |
+| Hamlet | 3 houses | Footpaths between doors, the first fields |
+| Village | 8 houses | Lanes, canals, more fields |
+| The wonder | About 45 people | Quarries and stone roads. Building slows or stops when people suffer |
+| Golden age | The last stone | The city is rebuilt from the wonder outward, one ring at a time, into avenues, pools and gardens |
+| The end | Eight days later | Rain, then a flood. The old wonder falls |
+
+At the speed of the clock on the wall, that's about six weeks.
+
+## Threats
+
+Only one comes at a time, and each builds up before it hurts.
+
+| Threat | In the valley | How it hurts |
+|---|---|---|
+| Cold | Snow covers the land, then drifts against the houses | Deadly to a first family |
+| Hunger | Color drains away, crops die, crows gather | Kills slowly once the food is gone |
+| Sickness | Green mist spreads from house to house | Worst in a crowded city |
+| Flood | The lake climbs over fields and low houses | Takes houses and crops |
+| Sand | A storm from the left buries fields and lanes | Stops work, ruins crops |
+| Fire | Houses burn, and sparks jump to the next | Takes houses |
+
+**How cruel it is:** about one first family in three dies out. Once there's a village, losing everyone is rare. A whole city is never lost without days of visible trouble first.
+
+**When everyone is gone,** the houses stay. After two or three days a new family finds them, patches them up and carries on. Paths, fields and the wonder are kept, so it costs about a week at most.
+
+## The side panel
+
+1. **The wonder**, as a dark outline until it's begun.
+2. **The crowd**, one face for each person. Two faces fill the space, and a city packs it. Sick faces turn green, hungry ones gray, and the dead leave a gap.
+3. **The house**, which shows the worst threat right now by having it happen to the house.
+
+## The camera
+
+It starts wide for the dust, moves in close on the first two people, and pulls back as the valley grows.
+
+## How the code is split
+
+- `src/city/sim.ts` runs the valley an hour at a time and knows nothing about drawing. The same seed always tells the same story.
+- `src/city/layout.ts` decides where things go: houses, footpaths, graves, and the golden city.
+- `src/city/crew.ts` holds the people you see working. Nothing is shown as built until one of them has done it.
+- `src/city/view.ts` draws the valley, `src/city/side.ts` the panel, and `src/city/main.ts` runs the page.
+
+It borrows its ground plan, its stone-by-stone wonders and its message bar from the first wonder trial in `src/wonders`.
+
+## Not in this trial
+
+The other four ages, day and night, saving, running on the real clock, and the tall layout.

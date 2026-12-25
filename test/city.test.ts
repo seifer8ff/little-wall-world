@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest'
+import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
+import { textWidth } from '../src/core/font'
+import { Crew } from '../src/city/crew'
+import { golden, layGround } from '../src/city/layout'
+import { DAY, TROUBLE, living, newValley, over, snow, step, threat, type Danger, type Valley } from '../src/city/sim'
+
+const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
+const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
+  for (let n = 0; n < 110 * DAY && !until(v); n++) { step(v); each(v) }
+  return v
+}
+
+describe('one valley', () => {
+  it('always tells the same story for the same seed', () => {
+    const tell = () => run(newValley(7), over).news
+    expect(tell()).toEqual(tell())
+  }, 60_000)
+
+  it('grows from two people to a finished wonder, and ends', () => {
+    for (const seed of seeds) {
+      const v = run(newValley(seed), (o) => o.phase === 'grow')
+      expect(living(v).length).toBe(2)
+      run(v, (o) => o.phase === 'gold')
+      expect(v.phase, `seed ${seed}`).toBe('gold')
+      expect(v.hour / DAY, `seed ${seed}`).toBeLessThan(90)
+      expect(living(v).length, `seed ${seed}`).toBeGreaterThan(30)
+      run(v, over)
+      expect(over(v)).toBe(true)
+      for (const n of v.news) expect(textWidth(n.text.toUpperCase()), n.text).toBeLessThan(190)
+    }
+  }, 120_000)
+
+  it('loses about one first family in three, but seldom a village', () => {
+    let first = 0
+    let later = 0
+    const many = 120
+    for (let seed = 1; seed <= many; seed++) {
+      const v = newValley(seed)
+      let was = false
+      run(v, (o) => o.phase === 'gold', (o) => {
+        if (o.empty !== null && !was) { if (o.peak < 9) first++; else later++ }
+        was = o.empty !== null
+      })
+    }
+    expect(first / many).toBeGreaterThan(0.22)
+    expect(first / many).toBeLessThan(0.45)
+    expect(later / many).toBeLessThan(0.08)
+  }, 240_000)
+
+  it('is found again within three days, with everything still there, and soon recovers', () => {
+    for (const seed of seeds.slice(0, 15)) {
+      const v = run(newValley(seed), (o) => o.phase === 'build' && o.stones > 300)
+      const [homes, stones, before] = [v.houses.length, v.stones, living(v).length]
+      v.people = []
+      v.empty = v.hour
+      const gone = v.hour
+      run(v, (o) => o.empty === null)
+      expect((v.hour - gone) / DAY).toBeLessThan(3)
+      expect(v.houses.length).toBe(homes)
+      expect(v.stones).toBeGreaterThanOrEqual(stones)
+      run(v, (o) => living(o).length >= before * 0.6)
+      expect((v.hour - gone) / DAY, `seed ${seed}`).toBeLessThan(11)
+    }
+  }, 120_000)
+
+  it('shows trouble well before it does its worst', () => {
+    const wait: Record<string, Danger> = { cold: 'cold', hunger: 'hunger', sick: 'sick', flood: 'flood' }
+    for (const seed of seeds.slice(0, 10)) for (const [id, kind] of Object.entries(wait)) {
+      const v = run(newValley(seed), (o) => o.phase === 'build' && o.stones > 200 && !threat(o))
+      v.nextEvent = 1e9
+      TROUBLE[id](v)
+      const from = v.hour
+      let seen = 0
+      let worst = 0
+      let peak = 0
+      run(v, (o) => o.hour > from + 5 * DAY, (o) => {
+        const t = threat(o)
+        if (t?.kind !== kind) return
+        seen ||= o.hour
+        if (t.level > peak) { peak = t.level; worst = o.hour }
+      })
+      expect(seen, `${id} ${seed}`).toBeGreaterThan(0)
+      expect(worst - seen, `${id} ${seed}`).toBeGreaterThan(10)
+    }
+  }, 240_000)
+
+  it('spreads a fever from house to house', () => {
+    let most = 0
+    for (const seed of seeds.slice(0, 12)) {
+      const v = run(newValley(seed), (o) => o.phase === 'build' && o.stones > 200 && !threat(o))
+      v.nextEvent = 1e9
+      TROUBLE.sick(v)
+      expect(v.houses.filter((h) => h.sick !== undefined).length).toBe(1)
+      let caught = 1
+      run(v, (o) => o.fever === null, (o) => { caught = Math.max(caught, o.houses.filter((h) => h.sick !== undefined).length) })
+      if (caught >= v.houses.length * 0.3) most++
+    }
+    expect(most).toBeGreaterThan(7)
+  }, 120_000)
+})
+
+describe('the ground plan', () => {
+  it('keeps the golden city on the map, whole, and off the water and the wonders', () => {
+    for (const seed of seeds) {
+      const { site, standing, graves, plots } = layGround(seed)
+      const g = golden(seed, site, standing)
+      const used = new Set<number>()
+      let homes = 0
+      for (const o of g.things) {
+        const [w, h] = o.what === 'house' ? [2, 2] : o.what === 'palace' ? [3, 2] : [1, 1]
+        if (w > 1) homes++
+        for (let y = o.y; y < o.y + h; y++) for (let x = o.x; x < o.x + w; x++) {
+          expect(x >= 0 && x < W && y >= TOP && y < H, `seed ${seed}`).toBe(true)
+          expect(ring(site, x, y)).toBeGreaterThan(0)
+          for (const s of standing) expect(ring(s, x, y)).toBeGreaterThan(0)
+          if (w > 1) { expect(used.has(at(x, y)), `seed ${seed} ${o.what} ${x},${y}`).toBe(false); used.add(at(x, y)); expect(inLake(x, y)).toBe(false) }
+        }
+      }
+      expect(homes, `seed ${seed}`).toBeGreaterThan(9)
+      expect(plots.length, `seed ${seed}`).toBeGreaterThan(11)
+      expect(graves.length).toBeGreaterThan(7)
+      expect(site.x + SIZE[site.kind][0]).toBeLessThanOrEqual(W)
+    }
+  }, 60_000)
+})
+
+describe('the people you see', () => {
+  it('do nearly everything by hand, never walk on the lake, and stay in through a blizzard', () => {
+    let hand = 0
+    let hurried = 0
+    for (const seed of seeds.slice(0, 6)) {
+      const v = newValley(seed)
+      const crew = new Crew()
+      let carry = 0
+      while (v.phase !== 'gold') {
+        carry += 0.05 * 4.6
+        for (; carry >= 1; carry--) step(v)
+        crew.update(v, 0.05, null)
+        for (const w of crew.workers) {
+          if (w.hidden) continue
+          expect(w.x >= 0 && w.x < W && w.y >= TOP && w.y < H).toBe(true)
+          expect(inLake(w.x, w.y), `seed ${seed} at ${w.x},${w.y}`).toBe(false)
+        }
+        if (v.cold && v.hour === v.cold.peak + 40 && snow(v) > 0.9) expect(crew.workers.filter((w) => !w.hidden).length, `seed ${seed}`).toBeLessThan(4)
+      }
+      hand += crew.byHand
+      hurried += crew.hurried
+    }
+    expect(hand / (hand + hurried), `${hand} by hand, ${hurried} hurried`).toBeGreaterThan(0.85)
+  }, 240_000)
+})
