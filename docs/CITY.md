@@ -1,4 +1,4 @@
-# Living Valley: the plan
+# Little Wall World: the plan
 
 One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. This covers the pyramid age. Run `npm run dev` and open the page, or `/?seed=7` for a sped-up copy of valley 7.
 

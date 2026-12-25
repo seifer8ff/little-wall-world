@@ -132,7 +132,7 @@ async function start() {
   $('save').onclick = () => {
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([toText(real)], { type: 'application/json' }))
-    link.download = `living-valley-${new Date().toISOString().slice(0, 10)}.json`
+    link.download = `little-wall-world-${new Date().toISOString().slice(0, 10)}.json`
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
   }

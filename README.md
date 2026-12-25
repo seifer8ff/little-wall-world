@@ -1,6 +1,6 @@
-# Living Valley
+# Little Wall World
 
-A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). Two people build a cabin in the sand. If the weather, hunger and fever let them, their valley grows into a city that builds a pyramid, has its golden age, and is lost to a flood. The ruins of the age before stand beside them, until they fall.
+A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). Two people walk into a green valley and build a cabin, and then the sand blows in. If the weather, hunger and fever let them, their valley grows into a city that builds a pyramid, has its golden age, and is lost to a flood. The ruins of the age before stand beside them, until they fall.
 
 It keeps time with the real clock, even while nobody has it open. **Every real day is a year there:** eight days, about three hours each. An age takes about two weeks.
 
@@ -43,8 +43,8 @@ The tiles are from [Roguelike Asset Series: Overworld](https://iknowkingrabbit.i
 
 The site goes on GitHub Pages from your own computer, because the art isn't in git and GitHub couldn't build it.
 
-1. Create an empty repo on GitHub called `living-valley`. It has to be public, unless you have a paid plan.
-2. `git remote add origin https://github.com/seifer8ff/living-valley.git`
+1. Create an empty repo on GitHub called `little-wall-world`. It has to be public, unless you have a paid plan.
+2. `git remote add origin https://github.com/seifer8ff/little-wall-world.git`
 3. `git push -u origin main`
 4. `npm run deploy`
 5. On GitHub, under Settings, Pages, choose the `gh-pages` branch.
@@ -60,7 +60,7 @@ https://iknowkingrabbit.itch.io/
 
 Both still run from here.
 
-- **The family valley** is at `/family.html`: one family through the seasons, on the real clock, with saving. It's described in [PLAN.md](PLAN.md) and [docs/ADDING.md](docs/ADDING.md), and is also kept as it was on the `family-valley` branch.
+- **Living Valley,** the family version this began as, is at `/family.html`: one family through the seasons, on the real clock, with saving. It's described in [PLAN.md](PLAN.md) and [docs/ADDING.md](docs/ADDING.md), and is also kept as it was on the `family-valley` branch.
 - **Ages of wonders** is at `/wonders.html`: one city, a wonder, and a flood. The main version still uses its ground plan (`src/wonders/land.ts`) and stone-by-stone wonders (`src/wonders/view.ts`).
 
 ### The family valley on the wall

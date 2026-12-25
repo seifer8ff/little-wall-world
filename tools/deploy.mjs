@@ -16,7 +16,7 @@ const fresh = process.argv.includes('--new') || seedAt > 0
 
 if (!existsSync('dist/index.html') || !existsSync('dist/rules.mjs')) stop('Run npm run build first.')
 let url
-try { url = git(['remote', 'get-url', 'origin']) } catch { stop('Create an empty repo on GitHub, then: git remote add origin https://github.com/<you>/living-valley.git') }
+try { url = git(['remote', 'get-url', 'origin']) } catch { stop('Create an empty repo on GitHub, then: git remote add origin https://github.com/<you>/little-wall-world.git') }
 
 const now = Date.now()
 const rules = await import(pathToFileURL(join(process.cwd(), 'dist/rules.mjs')).href)
@@ -54,7 +54,7 @@ rmSync('dist/.git', { recursive: true, force: true })
 writeFileSync('dist/.nojekyll', '')
 git(['init', '-q', '-b', 'gh-pages'], 'dist')
 git(['add', '-A'], 'dist')
-git(['commit', '-q', '-m', 'Publish the valley'], 'dist')
+git(['commit', '-q', '-m', 'Publish the world'], 'dist')
 try { git(['push', '-q', '-f', url, 'gh-pages'], 'dist') } catch (e) { stop(`Couldn't publish.\n${e.stderr ?? e.message}`) } finally { rmSync('dist/.git', { recursive: true, force: true }) }
 
 const { valley } = JSON.parse(text)
