@@ -7,8 +7,10 @@ export interface Frame { x: number; y: number; zoom: number }
 const WIDE: Frame = { x: W / 2, y: H / 2, zoom: 1 }
 const ZOOMS = [2, 1.5, 1]
 /** Seconds it stays put after a move, so it never fidgets, and how long someone may be out of the picture. */
-const REST = 6
+const REST = 14
 const MISSED = 0.4
+/** Seconds there has to have been room to come closer. */
+const ROOMY = 18
 
 /**
  * Close on the first cabin, and back as the valley fills. It keeps the houses
@@ -52,17 +54,57 @@ export class Camera {
       const [a, b] = [W / 2 / zoom, H / 2 / zoom]
       return { zoom, x: Math.max(a, Math.min(W - a, (box[0] + box[2]) / 2)), y: Math.max(b, Math.min(H - b, (box[1] + box[3]) / 2)) }
     }
-    const best = ZOOMS.map(at).find((f) => fits(f, 0.5) && (f.zoom < 2 || v.houses.length < 4)) ?? WIDE
+    const best = ZOOMS.map(at).find((f) => fits(f, 1) && (f.zoom < 2 || v.houses.length < 4)) ?? WIDE
     this.lost = fits(this.frame, 0) ? 0 : this.lost + dt
     this.roomy = best.zoom > this.frame.zoom ? this.roomy + dt : 0
     const first = this.moved < 0
     const since = t - this.moved
-    if (first || (this.lost > MISSED && since > 1.5) || (this.roomy > 9 && since > REST)) {
+    if (first || (this.lost > MISSED && since > 1.5) || (this.roomy > ROOMY && since > REST)) {
       // Someone near an edge is no reason to swing about: when it has to move, it may as well step back.
       this.frame = best
       this.moved = t
       this.lost = this.roomy = 0
     }
     return this.frame
+  }
+}
+
+/** Seconds it takes the picture to get most of the way to where it's going. */
+const EASE = 1.5
+/**
+ * Moves the picture smoothly to wherever the camera wants it. It has weight: it
+ * gathers speed, slows down, and if the camera changes its mind it bends toward
+ * the new place without stopping or starting over.
+ */
+export class Glide {
+  /** Middle, and zoom as a power of two, so coming closer looks as even as going back. */
+  private at = [WIDE.x, WIDE.y, 0]
+  private speed = [0, 0, 0]
+  private goal = this.at
+  private last = -1
+
+  aim(f: Frame) { this.goal = [f.x, f.y, Math.log2(f.zoom)] }
+  /** Goes there at once, for a new world. */
+  jump() { this.at = [...this.goal]; this.speed = [0, 0, 0] }
+  get moving() { return this.at.some((a, k) => Math.abs(a - this.goal[k]) > 0.002 || Math.abs(this.speed[k]) > 0.002) }
+
+  step(t: number): Frame {
+    let left = this.last < 0 ? 0 : Math.min(0.25, Math.max(0, t - this.last))
+    this.last = t
+    const w = 2 / EASE
+    // In small steps, so a slow screen follows the same path as a quick one.
+    while (left > 0) {
+      const dt = Math.min(0.02, left)
+      left -= dt
+      for (let k = 0; k < 3; k++) {
+        this.speed[k] += (w * w * (this.goal[k] - this.at[k]) - 2 * w * this.speed[k]) * dt
+        this.at[k] += this.speed[k] * dt
+      }
+    }
+    if (!this.moving) this.jump()
+    // Never past the edge of the map.
+    const zoom = 2 ** Math.max(0, this.at[2])
+    const [a, b] = [W / 2 / zoom, H / 2 / zoom]
+    return { zoom, x: Math.max(a, Math.min(W - a, this.at[0])), y: Math.max(b, Math.min(H - b, this.at[1])) }
   }
 }

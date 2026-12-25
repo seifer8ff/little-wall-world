@@ -326,10 +326,12 @@ function families(v: Valley) {
   const n = people.length
   const t = threat(v)
   // Hard times mean fewer children.
-  const ease = t ? Math.max(0.15, 1 - t.level * 0.9) : 1
+  // Hungry people have few, and starving people none at all.
+  const fed = Math.max(0, 1 - hunger(v) / 0.35)
+  const ease = (t ? Math.max(0.15, 1 - t.level * 0.9) : 1) * fed
   const room = v.phase === 'gold' ? 156 : v.houses.length * 5 + 6
   if (n < room && v.phase !== 'flood') {
-    const rate = (n < 9 ? 0.026 / 1.5 : (0.0108 * n) / LONG) * ease * (v.phase === 'gold' ? 1.3 : 1)
+    const rate = (n < 9 ? 0.026 / 1.5 : (0.0124 * n) / LONG) * ease * (v.phase === 'gold' ? 1.3 : 1)
     if (roll(v, 'birth') < rate % 1) {
       join(v)
       if (n < 9) say(v, 'A baby is born', 'good')

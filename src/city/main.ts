@@ -165,6 +165,7 @@ async function start() {
   let hour = -1
   const tick = (now: number) => {
     requestAnimationFrame(tick)
+    view.pan(now)
     // Twenty frames a second suit the art, and keep a tablet on a wall cool.
     if (now - drawn < (trial && cost < 7 ? 12 : trial && cost < 22 ? 30 : 48)) return
     drawn = now

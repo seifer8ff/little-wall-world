@@ -2,7 +2,7 @@ import { hash, noise } from '../core/rng'
 import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder } from '../wonders/land'
 import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
-import { Camera } from './camera'
+import { Camera, Glide } from './camera'
 import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, shrub, storeAt, STORE, storeTiles, type Worker } from './crew'
 import { door, golden, rafts, type Golden } from './layout'
 import { DAY, LASTS, LONG, SAND, buried, crop, depth, famished, hauling, hunger, living, night, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
@@ -1129,9 +1129,18 @@ export class View {
   // ---- The camera --------------------------------------------------------
   /** The browser does the moving, so it costs nothing to draw. */
   aim(v: Valley) {
-    const { x, y, zoom } = this.lens.aim(v, this.crew.now.workers, this.last / 1000)
-    // Whole screen pixels only, so the art stays crisp.
-    const move = `translate(${Math.round(PW - x * 32 * zoom)}px, ${Math.round(PH - y * 32 * zoom)}px) scale(${zoom})`
+    this.glide.aim(this.lens.aim(v, this.crew.now.workers, this.last / 1000))
+    if (v !== this.aimed) { this.aimed = v; this.glide.jump() }
+  }
+  private aimed: Valley | null = null
+  private glide = new Glide()
+  /** Moves the picture. Cheap enough for every frame the screen can show, even when the valley is drawn less often. */
+  pan(now: number) {
+    const still = !this.glide.moving
+    const { x, y, zoom } = this.glide.step(now / 1000)
+    // Whole screen pixels when it stands still, so the art is crisp.
+    const [a, b] = [PW - x * 32 * zoom, PH - y * 32 * zoom].map((n) => (still ? Math.round(n) : Math.round(n * 100) / 100))
+    const move = `translate(${a}px, ${b}px) scale(${still ? zoom : zoom.toFixed(5)})`
     if (move !== this.camera) { this.camera = move; this.pic.style.transform = move }
   }
 }
