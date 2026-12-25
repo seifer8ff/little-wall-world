@@ -15,6 +15,8 @@ let paused = false
 let carry = 0
 /** When the old wonder is due to fall, if a button asked for it. */
 let falling = 0
+// For looking around from the console, and for tools that take pictures of it.
+Object.defineProperty(window, 'valley', { get: () => valley })
 
 async function start() {
   await loadArt()

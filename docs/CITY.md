@@ -34,11 +34,18 @@ Only one comes at a time, and each builds up before it hurts.
 | Threat | In the valley | How it hurts |
 |---|---|---|
 | Cold | Snow covers the land, then drifts against the houses | Deadly to a first family |
-| Hunger | Color drains away, crops die, crows gather | Kills slowly once the food is gone |
+| Hunger | The food store empties, fields go bare, people strip the bushes, crows gather | Kills slowly once the food is gone |
 | Sickness | Green mist spreads from house to house | Worst in a crowded city |
 | Flood | The lake climbs over fields and low houses | Takes houses and crops |
 | Sand | A storm from the left buries fields and lanes | Stops work, ruins crops |
 | Fire | Houses burn, and sparks jump to the next | Takes houses |
+
+**Hunger never touches the colors of the valley.** You see it in the food, and in what people do about it:
+
+- **The store** stands near the first cabin. It holds as many sacks and baskets as there's food for, in good times too. Every one is carried in by somebody, and carried off by somebody.
+- **The fields** die from one corner outward: brown stalks first, then bare soil.
+- **The bushes and gardens** are stripped, those nearest the houses first. They take up to six days to grow back once everyone is fed.
+- **Work stops** when it gets bad. Stones and tools are left where they were put down, a line forms at the pot, and people sit in their doorways.
 
 **How cruel it is:** about one first family in three dies out. Once there's a village, losing everyone is rare. A whole city is never lost without days of visible trouble first.
 

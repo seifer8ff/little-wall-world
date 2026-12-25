@@ -1,7 +1,7 @@
 import { noise } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
-import { door, given, inside, rafts, type Golden } from './layout'
-import { DAY, buried, cleared, crop, depth, hunger, isSick, living, snow, stormy, wet, years, type Valley } from './sim'
+import { door, given, inside, rafts, rubbleOf, type Golden } from './layout'
+import { DAY, buried, cleared, crop, depth, famished, hunger, isSick, living, snow, stormy, wet, years, type Valley } from './sim'
 
 /**
  * The people who do the work. The simulation decides what gets built and when.
@@ -30,11 +30,15 @@ export interface Worker {
   aloft?: boolean
   /** Which place on the steps is theirs, in the last flood. */
   perch?: number
+  /** Carrying food: into the store, or home from it. */
+  load?: 'in' | 'home'
+  /** How many sacks, up to three. */
+  sacks?: number
   /** Which raft they're lashing together. */
   raft?: number
 }
-type What = 'clear' | 'grave' | 'lay' | 'raise' | 'road' | 'canal' | 'field' | 'house' | 'patch' | 'path' | 'tend' | 'forage'
-interface Job { key: string; x: number; y: number; takes: number; dust: boolean; what: What; cells?: Cell[] }
+type What = 'clear' | 'grave' | 'lay' | 'raise' | 'road' | 'canal' | 'field' | 'house' | 'patch' | 'path' | 'tend' | 'forage' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit'
+interface Job { /** Their place in the line at the pot. */ slot?: number; key: string; x: number; y: number; takes: number; dust: boolean; what: What; cells?: Cell[] }
 
 const PACE = 2.4
 /** If nobody gets to it in this many seconds, it's done out of sight, so the world never falls behind. */
@@ -66,6 +70,15 @@ export class Crew {
   onLoss: (w: Worker, how: 'dies' | 'swept') => void = () => {}
   /** Called where dirt flies. */
   onDig: (x: number, y: number) => void = () => {}
+
+  /** Sacks and baskets in the store. Each was carried in by somebody, and is carried off by somebody. */
+  stock = 0
+  /** Tiles where hungry people have stripped everything that grew, until it grows back. */
+  picked = new Set<number>()
+  /** When there was last too little to eat, in hours. */
+  private lean = -999
+  /** True once something has grown back. */
+  regrown = false
 
   has(key: string) { return this.done.has(key) }
   /** Has this tile been made golden? */
@@ -108,6 +121,8 @@ export class Crew {
     const line = (what: What, key: (k: number) => string, cells: Cell[], upTo: number, takes: number, gangs = 1) => {
       for (let k = 0, open = 0; k < cells.length && k < upTo && open < gangs; k++) if (!under.has(at(...cells[k])) && add(what, key(k), cells[k], takes)) open++
     }
+    // Nobody has the strength to build. They still bury their dead.
+    if (famished(v)) { v.yard.forEach((_, k) => add('grave', graveKey(k), v.graves[k], 0.9)); return out }
     for (const h of v.houses) {
       const p = v.plots[h.plot]
       if (under.has(at(p.x, p.y)) || under.has(at(p.x + 1, p.y)) || under.has(at(p.x, p.y + 1)) || under.has(at(p.x + 1, p.y + 1))) continue
@@ -134,7 +149,14 @@ export class Crew {
   }
 
   /** Marks everything as done, as after a jump in time. */
-  catchUp(v: Valley, golden: Golden | null = null) {
+  catchUp(v: Valley, golden: Golden | null = null, jump = true) {
+    if (jump) {
+      this.stock = Math.round(stores(v))
+      this.picked.clear()
+      this.regrown = false
+      if (hunger(v) > 0.3) { const wild = this.wild(v); for (const c of wild.slice(0, Math.round(wild.length * hunger(v) * 0.6))) this.picked.add(at(...c)) }
+      for (const w of this.workers) w.load = undefined
+    }
     if (golden) for (let more = this.renewal(v, golden); more.length; more = this.renewal(v, golden)) for (const j of more) this.finish(j)
     for (let more = this.wanted(v); more.length; more = this.wanted(v)) for (const j of more) { this.done.add(j.key); if (j.what === 'clear') for (const c of j.cells!) this.tread(j, c) }
     this.waiting.clear()
@@ -152,27 +174,104 @@ export class Crew {
     return h ? door(v.plots[h.plot]) : door(v.plots[0])
   }
 
+  /** Everything that can still be picked, nearest the houses first. */
+  private wild(v: Valley): Cell[] {
+    const homes = v.houses.map((h) => v.plots[h.plot])
+    if (!homes.length) return []
+    const lived = new Set(v.houses.filter((h) => v.hour - h.since > 2 * DAY).map((h) => h.plot))
+    return growth(v).filter(({ cell, canal, plot }) => (plot === undefined || lived.has(plot)) && !this.picked.has(at(...cell)) && (!canal || this.done.has(canalKey(...canal))) && !deep(v, ...cell))
+      .map(({ cell }) => ({ cell, far: homes.reduce((m, p) => Math.min(m, Math.hypot(p.x + 0.5 - cell[0], p.y + 0.5 - cell[1])), 99) }))
+      .sort((a, b) => a.far - b.far).map((o) => o.cell)
+  }
+  /** Once they're fed again, it all grows back, some of it sooner. */
+  private regrow(v: Valley) {
+    if (hunger(v) > 0.15) { this.lean = v.hour; return }
+    if (this.picked.size) for (const i of this.picked) if (v.hour - this.lean > 20 + noise('regrow', i) * 4.5 * DAY) { this.picked.delete(i); this.regrown = true }
+  }
+
+  /** One of the few doors nearest the store. */
+  private nearby(v: Valley, { x, y }: Store, luck: number): Cell {
+    const doors = v.houses.map((h) => door(v.plots[h.plot])).sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y)).slice(0, 6)
+    return doors[Math.floor(luck * doors.length)]
+  }
+
+  /** Food is carried to the store as it comes in, and home again as it's eaten. */
+  private larder(v: Valley, w: Worker): boolean {
+    const place = storeAt(v)
+    if (!place || w.ill || w.leaving || !v.houses.length) return false
+    const to = (what: What, cell: Cell, takes: number) => {
+      w.job = { key: '', x: cell[0], y: cell[1], takes, dust: false, what }
+      if (this.walk(v, w, cell)) return true
+      w.job = null
+      w.load = undefined
+      return false
+    }
+    const front: Cell = [place.x + Math.floor(noise('front', w.who, this.clock) * place.w), Math.min(H - 1, place.y + place.h)]
+    if (w.load === 'in') return to('store', front, 0.4)
+    if (w.load === 'home') return to('eat', this.nearby(v, place, noise('eats', w.who, this.clock)), 0.3)
+    const want = stores(v)
+    const busy = (a: What, b: What, load: 'in' | 'home') => this.workers.filter((o) => o !== w && (o.job?.what === a || o.job?.what === b || o.load === load)).length
+    const coming = busy('gather', 'store', 'in')
+    const going = this.workers.filter((o) => o !== w && o.job?.what === 'fetch').length
+    if (coming < 4 && want - this.stock - coming > 0.6) {
+      const from = [ripe(v), growth(v).filter((o) => o.berries).map((o) => o.cell).filter((c) => !this.picked.has(at(...c)) && !wet(v, at(...c)))].find((l) => l.length)
+      return !!from && to('gather', from[Math.floor(noise('from', w.who, this.clock) * from.length)], 1)
+    }
+    if (going < 7 && this.stock - going - want > 0.6) return to('fetch', front, 0.5)
+    return false
+  }
+
+  /** What the hungry do: strip the bushes, wait at the pot, or sit in a doorway. */
+  private scrape(v: Valley, w: Worker, luck: number): boolean {
+    const bad = hunger(v)
+    if (bad < 0.3 || !v.houses.length || v.phase === 'gold') return false
+    const go = (what: What, cell: Cell, takes: number, slot?: number) => {
+      w.job = { key: '', x: cell[0], y: cell[1], takes, dust: false, what, slot }
+      if (this.walk(v, w, cell)) return true
+      w.job = null
+      return false
+    }
+    if (luck < 0.62 && !w.ill) {
+      const claimed = new Set(this.workers.flatMap((o) => (o.job?.what === 'pick' ? [at(o.job.x, o.job.y)] : [])))
+      const near = this.wild(v).filter((c) => !claimed.has(at(...c))).slice(0, 8)
+      if (near.length) return go('pick', near.reduce((a, b) => (Math.hypot(b[0] - w.x, b[1] - w.y) < Math.hypot(a[0] - w.x, a[1] - w.y) ? b : a)), 0.9)
+    }
+    if (bad < 0.5 || this.stock - stores(v) > 2) return false
+    const line = lineAt(v).slice(0, Math.round(bad * 9))
+    const slot = line.findIndex((_, k) => !this.workers.some((o) => o.job?.slot === k))
+    if (slot >= 0 && luck < 0.9) return go('queue', line[slot], 3, slot)
+    if (bad < 0.6) return false
+    const [x, y] = door(v.plots[(v.houses.find((h) => h.plot === living(v).find((p) => p.id === w.who)?.home) ?? v.houses[0]).plot])
+    return go('sit', [x + (w.who % 2 && x + 1 < W && !inLake(x + 1, y) ? 1 : 0), y], 7 + luck * 8)
+  }
+
   /** Finds a way on foot. False if there isn't one. */
   private walk(v: Valley, w: Worker, to: Cell, swim = false): boolean {
     const blocked = (x: number, y: number) => inLake(x, y) || v.standing.some((o) => ring(o, x, y) === 0) || (v.stones > 0 && ring(v.site, x, y) === 0) || (!swim && (this.water.has(at(x, y)) || deep(v, x, y)))
-    const from: Cell = [Math.round(w.x), Math.round(w.y)]
+    const start = at(Math.round(w.x), Math.round(w.y))
     const goal = at(...to)
-    const back = new Map<number, number>([[at(...from), -1]])
-    const open: Cell[] = [from]
-    for (let n = 0; n < open.length && !back.has(goal); n++) {
-      const [x, y] = open[n]
+    // Where each tile was reached from: -2 if it hasn't been.
+    BACK.fill(-2)
+    BACK[start] = -1
+    OPEN[0] = start
+    let end = 1
+    for (let n = 0; n < end && BACK[goal] === -2; n++) {
+      const x = OPEN[n] % W
+      const y = Math.floor(OPEN[n] / W)
       // Try the long way first, so paths look like someone walked them.
-      const steps: Cell[] = Math.abs(to[0] - x) > Math.abs(to[1] - y) ? [[1, 0], [-1, 0], [0, 1], [0, -1]] : [[0, 1], [0, -1], [1, 0], [-1, 0]]
-      for (const [dx, dy] of steps) {
-        const [a, b] = [x + dx, y + dy]
-        if (!inside(a, b) || back.has(at(a, b)) || (blocked(a, b) && at(a, b) !== goal)) continue
-        back.set(at(a, b), at(x, y))
-        open.push([a, b])
+      for (const [dx, dy] of Math.abs(to[0] - x) > Math.abs(to[1] - y) ? WIDE : TALL) {
+        const a = x + dx
+        const b = y + dy
+        if (!inside(a, b)) continue
+        const i = at(a, b)
+        if (BACK[i] !== -2 || (i !== goal && blocked(a, b))) continue
+        BACK[i] = OPEN[n]
+        OPEN[end++] = i
       }
     }
     w.path = []
-    if (!back.has(goal)) return false
-    for (let i = goal; i !== -1 && i !== at(...from); i = back.get(i)!) w.path.push([i % W, Math.floor(i / W)])
+    if (BACK[goal] === -2) return false
+    for (let i = goal; i !== start; i = BACK[i]) w.path.push([i % W, Math.floor(i / W)])
     w.path.reverse()
     return true
   }
@@ -202,6 +301,7 @@ export class Crew {
       w.busy = 0.2
       return
     }
+    if ((!golden || this.stock || w.load) && this.larder(v, w)) return
     // What's under water waits until it isn't.
     const mine = this.jobs.filter((j) => !this.taken.has(j.key) && !this.done.has(j.key) && !deep(v, j.x, j.y))
     if (mine.length && !w.ill) {
@@ -219,17 +319,12 @@ export class Crew {
       }
       return
     }
-    if (hunger(v) > 0.7 && luck < 0.75 && v.houses.length) {
-      // They gather around the empty pot, and sit down.
-      const [px, py] = potAt(v)
-      const seats = [[-1, 0], [2, 0], [-1, 1], [2, 1], [0, 2], [1, 2], [-2, 1], [3, 1], [0, -1], [1, -1]].map(([a, b]): Cell => [px + a, py + b]).filter(([x, y]) => inside(x, y) && !inLake(x, y))
-      if (seats.length) { go('forage', seats, 5 + luck * 5, false); return }
-    }
+    if (this.scrape(v, w, luck)) return
     // Nothing to build: dig out drifts, bring in the harvest, pick berries, or wander.
     const heap = v.storm ? [...v.houses.flatMap((h) => v.paths[h.plot]), ...(v.stones ? v.roads.flat() : []), ...v.canals.flatMap((c, n) => c.slice(0, v.dug[n]))].filter((c) => buried(v, at(...c))) : []
     if (heap.length && !w.ill) { go('tend', heap, 1.6, true); return }
-    const ripe = v.farms.flatMap((f) => f.cells.filter((c0, k) => { if (deep(v, ...c0)) return false; const c = crop(v, f, k); return typeof c === 'number' && c > 0.86 }))
-    if (ripe.length && luck < 0.55 && !w.ill) { go('tend', ripe, 1.6, false); return }
+    const grain = ripe(v)
+    if (grain.length && luck < 0.55 && !w.ill) { go('tend', grain, 1.6, false); return }
     if (living(v).length < 26 && luck < 0.85 && !w.ill) { go('forage', BUSHES.filter(([x, y]) => !wet(v, at(x, y))).slice(0, 40), 2.2, false); return }
     this.walk(v, w, this.home(v, w, luck))
     w.busy = 1.5 + luck * 4
@@ -246,7 +341,8 @@ export class Crew {
       const passed = this.clock - Math.max(0, this.looked)
       this.looked = this.clock
       this.jobs = !lively ? [] : v.phase === 'gold' ? (golden ? this.renewal(v, golden) : []) : this.wanted(v)
-      if (!lively && !drowning(v)) this.catchUp(v, golden)
+      if (!lively && !drowning(v)) this.catchUp(v, golden, false)
+      this.regrow(v)
       if (golden) for (const i of this.laid) if (golden.tiles[i] === 'moat' || golden.tiles[i] === 'pool') this.water.add(i)
       if (!stormy(v) && snow(v) < 0.5) for (const j of this.jobs) {
         if (deep(v, j.x, j.y)) continue
@@ -473,11 +569,27 @@ export class Crew {
       return
     }
     if (shelter) return
+    // The line at the pot moves up.
+    if (w.job?.slot && w.busy > 0) {
+      const slot = w.job.slot - 1
+      if (!this.workers.some((o) => o.job?.slot === slot)) { const cell = lineAt(v)[slot]; if (cell && this.walk(v, w, cell)) { w.job.slot = slot; return } }
+      // Nobody is served until they're at the front.
+      if (hunger(v) > 0.4) w.busy = Math.max(w.busy, 2)
+    }
     const was = Math.floor(w.busy * 2)
     w.busy -= dt
-    w.down = weak && w.busy > 0 && w.who % 2 === 0 && !w.job?.key
+    w.down = w.busy > 0 && (w.job?.what === 'sit' || (w.ill && w.who % 2 === 0 && !w.job?.key))
     if (w.working && w.job?.dust && Math.floor(w.busy * 2) !== was) this.onDig(w.x, w.y)
     if (w.busy > 0) return
+    if (w.job?.what === 'gather') { w.load = 'in'; w.sacks = Math.max(1, Math.min(3, Math.round((stores(v) - this.stock) / 3))) }
+    else if (w.job?.what === 'store') { this.stock = Math.min(STORE, this.stock + (w.sacks ?? 1)); w.load = undefined }
+    else if (w.job?.what === 'fetch') { const n = Math.min(this.stock, 3, Math.max(1, Math.round((this.stock - stores(v)) / 2))); if (n > 0) { this.stock -= n; w.sacks = n; w.load = 'home' } }
+    else if (w.job?.what === 'eat') w.load = undefined
+    else if (w.job?.what === 'pick') {
+      // This tile, and whatever they can reach from it.
+      const { x, y } = w.job
+      for (const [a, b] of this.wild(v)) if (Math.abs(a - x) + Math.abs(b - y) <= 1) this.picked.add(at(a, b))
+    }
     if (w.job) { if (w.job.key && !this.done.has(w.job.key)) this.byHand++; this.finish(w.job); w.job = null; w.working = false }
     if (!w.leaving) this.next(v, w, golden)
   }
@@ -485,6 +597,10 @@ export class Crew {
 /** Too deep to work or walk in. */
 const deep = (v: Valley, x: number, y: number) => (v.high !== null || v.water > 0) && depth(v, at(Math.round(x), Math.max(TOP, Math.min(H - 1, Math.round(y))))) > 0.3
 const DRY: Cell[] = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => inside(x, y) && !inLake(x, y))
+const WIDE = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+const TALL = [[0, 1], [0, -1], [1, 0], [-1, 0]]
+const BACK = new Int16Array(W * H)
+const OPEN = new Int16Array(W * H)
 /** Off the map by the end of this step. */
 const gone = new Set<Worker>()
 const drowning = (v: Valley) => v.phase === 'flood' || v.phase === 'after'
@@ -498,10 +614,132 @@ export const PERCH: Cell[] = [8, 19, 30, 41, 52, 62].flatMap((y) => {
 /** Ground beside the lake where berries grow. */
 export const BUSHES: Cell[] = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)])
   .filter(([x, y]) => inside(x, y) && !inLake(x, y) && Math.sqrt((x - 3) ** 2 / 9 + (y - 12) ** 2 / 3) < 1.9)
+const pots = new Map<number, Cell>()
 /** Where the shared pot stands: in front of the first cabin. */
 export function potAt(v: Valley): Cell {
+  let found = pots.get(v.seed)
+  if (found) return found
   const [x, y] = door(v.plots[0])
-  return [Math.min(W - 3, x + 1), Math.min(H - 3, y + 1)]
+  const want: Cell = [Math.min(W - 3, x + 1), Math.min(H - 3, y + 1)]
+  // On dry land, with room for a big pot, and not on anybody's doorstep.
+  const used = spare(v, false)
+  found = want
+  let top = Infinity
+  for (let b = TOP + 1; b < H - 2; b++) for (let a = 0; a < W - 2; a++) {
+    if (used[at(a, b)] || used[at(a + 1, b)] || used[at(a, b - 1)] || used[at(a + 1, b - 1)]) continue
+    const score = Math.hypot(a - want[0], b - want[1])
+    if (score < top) { top = score; found = [a, b] }
+  }
+  pots.set(v.seed, found)
+  return found
+}
+
+/** Grain ready to be brought in. */
+const ripe = (v: Valley) => v.farms.flatMap((f) => f.cells.filter((c0, k) => { if (deep(v, ...c0)) return false; const c = crop(v, f, k); return typeof c === 'number' && c > 0.86 }))
+
+/** How many sacks the store should hold: as full as the valley is fed, and bigger for a bigger village. */
+export function stores(v: Valley): number {
+  if ((v.phase !== 'grow' && v.phase !== 'build') || !v.houses.length) return 0
+  return Math.min(STORE, 4 + living(v).length / 7) * Math.min(1, v.food / 6)
+}
+export const STORE = 15
+
+/** Ground nobody has plans for. */
+function spare(v: Valley, yards = true): Uint8Array {
+  const used = new Uint8Array(W * H)
+  const take = (x: number, y: number) => { if (inside(x, y)) used[at(x, y)] = 1 }
+  for (const p of v.plots) { for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) take(p.x + a, p.y + b); if (yards) for (const o of p.yard) take(o.x, o.y) }
+  for (const c of [...v.farms.flatMap((f) => f.cells), ...v.canals.flat(), ...v.roads.flat(), ...v.lanes, ...v.graves]) take(...c)
+  for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (!inside(x, y) || inLake(x, y) || ring(v.site, x, y) === 0 || v.standing.some((o) => ring(o, x, y) === 0)) used[i] = 1 }
+  return used
+}
+export interface Store { x: number; y: number; w: number; h: number }
+const places = new Map<number, Store | null>()
+/** Where food is kept, near the first cabin and the pot. Big if there's room, or small and piled high. */
+export function storeAt(v: Valley): Store | null {
+  let found = places.get(v.seed)
+  if (found !== undefined) return found
+  // Somebody's garden can make way for it.
+  const used = spare(v, false)
+  const [px, py] = potAt(v)
+  for (const [x, y] of [[px, py], [px + 1, py], [px, py - 1], [px + 1, py - 1], ...v.paths[0], ...(v.paths[1] ?? []), door(v.plots[0])]) used[at(x, y)] = 1
+  // Not where the old wonder will come down.
+  const danger = new Set((v.standing[0] ? rubbleOf(v.standing[0], v.way, v.site) : v.rubble).map((c) => at(...c)))
+  let top = Infinity
+  found = null
+  for (const [w, h, cost] of [[3, 2, 0], [2, 2, 1.2], [3, 1, 1.8], [2, 1, 3]]) for (let y = TOP; y < H - h; y++) for (let x = 0; x <= W - w; x++) {
+    const cells = cellsOf({ x, y, w, h })
+    if (cells.some((i) => used[i])) continue
+    const score = cost + Math.hypot(x + w / 2 - 0.5 - px, y + h / 2 - 0.5 - py) + (cells.some((i) => danger.has(i)) ? 40 : 0) + (ring(v.site, x + 1, y) < 3 ? 2 : 0)
+    if (score < top) { top = score; found = { x, y, w, h } }
+  }
+  places.set(v.seed, found)
+  return found
+}
+const cellsOf = (s: Store) => Array.from({ length: s.w * s.h }, (_, k) => at(s.x + (k % s.w), s.y + Math.floor(k / s.w)))
+/** The tiles the store stands on. */
+export const storeTiles = (v: Valley) => { const s = storeAt(v); return s ? cellsOf(s) : [] }
+const lines = new Map<string, Cell[]>()
+/** The line at the pot: straight out from it, whichever way there's most room. */
+export function lineAt(v: Valley): Cell[] {
+  const key = `${v.seed}:${v.houses.length}:${v.standing.length}:${v.fell}`
+  const known = lines.get(key)
+  if (known) return known
+  const [px, py] = potAt(v)
+  const shut = new Set([...v.houses.map((h) => v.plots[h.plot]).flatMap((p) => [at(p.x, p.y), at(p.x + 1, p.y), at(p.x, p.y + 1), at(p.x + 1, p.y + 1)]), ...v.rubble.map((c) => at(...c))])
+  for (const i of storeTiles(v)) shut.add(i)
+  const free = (x: number, y: number) => inside(x, y) && !inLake(x, y) && !shut.has(at(x, y)) && !v.standing.some((o) => ring(o, x, y) === 0) && ring(v.site, x, y) > 0
+  let best: Cell[] = []
+  for (const [x, y, dx, dy] of [[px + 2, py, 1, 0], [px - 1, py, -1, 0], [px, py + 1, 0, 1], [px + 2, py + 1, 1, 0], [px - 1, py + 1, -1, 0]]) {
+    const out: Cell[] = []
+    for (let k = 0; k < 9 && free(x + dx * k, y + dy * k); k++) out.push([x + dx * k, y + dy * k])
+    if (out.length > best.length) best = out
+  }
+  if (best.length < 5) {
+    // No room for a straight one, so it winds between the houses.
+    const from = new Map<number, number>()
+    const open: Cell[] = []
+    const reach = (x: number, y: number, back: number) => { if (free(x, y) && !from.has(at(x, y))) { from.set(at(x, y), back); open.push([x, y]) } }
+    for (let r = 1; r < 4 && !open.length; r++) for (let y = py - 1 - r; y <= py + r; y++) for (let x = px - r; x <= px + 1 + r; x++) reach(x, y, -1)
+    open.splice(1)
+    for (const k of [...from.keys()]) if (!open.length || k !== at(...open[0])) from.delete(k)
+    for (let n = 0; n < open.length; n++) { const [x, y] = open[n]; for (const [dx, dy] of WIDE) reach(x + dx, y + dy, at(x, y)) }
+    const way = (c: Cell) => { const out: Cell[] = []; for (let i = at(...c); i >= 0; i = from.get(i)!) out.push([i % W, Math.floor(i / W)]); return out.reverse() }
+    const longest = open.map(way).reduce<Cell[]>((p, q) => (q.length <= 9 && q.length > p.length ? q : p), [])
+    if (longest.length > best.length) best = longest
+  }
+  lines.clear()
+  lines.set(key, best)
+  return best
+}
+interface Growth { cell: Cell; plot?: number; canal?: [number, number]; berries: boolean }
+const grown = new Map<string, Growth[]>()
+/** Garden plants, by the names of their pictures. */
+export const GREENS = /^(A0,1|A0,2|=seedling|T4,2[01]|T1,18|T0,18)/
+/** Is this tile green because the lake is near? */
+export const lakeside = (i: number) => Math.sqrt(((i % W) - 3) ** 2 / 9 + (Math.floor(i / W) - 12) ** 2 / 3) - noise('edge', i) * 0.35 < 1.65
+/** A cactus or a bush out on the sand. */
+export const shrub = (v: Valley, i: number) => noise(v.seed, 'plant', i) < 0.06
+/** Everything that grows wild, and might be eaten: the green beside the lake and canals, and bushes on the sand. */
+export function growth(v: Valley): Growth[] {
+  const key = `${v.seed}:${v.plots.length}`
+  let out = grown.get(key)
+  if (out) return out
+  out = []
+  const used = spare(v)
+  for (const i of storeTiles(v)) used[i] = 1
+  v.plots.forEach((p, plot) => { for (const o of p.yard) if (GREENS.test(o.what)) out!.push({ cell: [o.x, o.y], plot, berries: false }) })
+  const bank = new Map<number, [number, number]>()
+  v.canals.forEach((c, n) => c.forEach(([x, y], k) => { for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (inside(x + a, y + b) && !bank.has(at(x + a, y + b))) bank.set(at(x + a, y + b), [n, k]) }))
+  for (let i = TOP * W; i < W * H; i++) {
+    if (used[i]) continue
+    const cell: Cell = [i % W, Math.floor(i / W)]
+    if (lakeside(i) || shrub(v, i)) out.push({ cell, berries: lakeside(i) })
+    else if (bank.has(i)) out.push({ cell, canal: bank.get(i), berries: false })
+  }
+  if (grown.size > 4) grown.clear()
+  grown.set(key, out)
+  return out
 }
 
 export const houseKey = (plot: number, since: number) => `h${plot}:${since}`

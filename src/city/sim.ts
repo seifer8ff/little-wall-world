@@ -175,6 +175,8 @@ export const sickHome = (v: Valley, h: House | undefined) => !!h && h.sick !== u
 export function isSick(v: Valley, p: Person) { return sickHome(v, v.houses.find((h) => h.plot === p.home)) }
 /** From 0, plenty, to 1, starving. */
 export const hunger = (v: Valley) => (v.phase === 'dust' || v.empty !== null ? 0 : Math.max(0, Math.min(1, 1 - v.food / (v.blight && v.hour < v.blight.to + 2 * DAY ? 4.6 : 2.2))))
+/** Too hungry to work. Tools are put down until there's food again. */
+export const famished = (v: Valley) => hunger(v) > 0.7
 /** How deep the sand lies after a storm. It takes days to dig out. */
 export function drifts(v: Valley): number {
   if (!v.storm || v.hour < v.storm.from) return 0
@@ -218,12 +220,18 @@ function sow(f: Farm, hour: number) {
   while (f.ripens < ROUND * 0.45) f.ripens += ROUND
 }
 /** One tile of a field: null if it's wild, 'dead' in a blight, 'weeds' if left alone, or from 0 for bare soil to 1 for ripe. */
-export function crop(v: Valley, f: Farm, k: number): number | null | 'dead' | 'weeds' {
+export function crop(v: Valley, f: Farm, k: number): number | null | 'dead' | 'bare' | 'weeds' {
   if (f.opened === null || v.hour - f.opened < k * 3) return null
   if (f.weeds) return 'weeds'
   const [x, y] = f.cells[k]
   const luck = noise(v.seed, 'crop', x, y)
-  if (v.blight && v.hour < v.blight.to && strength(v, v.blight) > luck * 0.8) return 'dead'
+  if (v.blight && v.hour < v.blight.to) {
+    // It starts in one corner of each field and creeps across. Brown stalks first, then nothing.
+    const [cx, cy] = f.cells[f.turn < 0.5 ? 0 : f.cells.length - 1]
+    const gone = v.hour - v.blight.from - f.turn * 9 - Math.hypot(x - cx, y - cy) * 5 - luck * 5
+    if (gone > 40) return 'bare'
+    if (gone > 0) return 'dead'
+  }
   const age = v.hour - f.sown - luck * 9
   if (age < 0) return 0
   if (v.hour - f.sown - f.ripens > ((k + luck) / f.cells.length) * GATHER) return 0
@@ -321,8 +329,10 @@ function eat(v: Valley) {
   // `food` is in days, so it's shared out again as people come and go.
   v.food = Math.max(0, Math.min(6.5, v.food + (made / Math.max(1, n) - 1) / DAY))
   for (const f of open) if (v.hour - f.sown - f.ripens > GATHER + REST) sow(f, v.hour)
+  // With nothing coming in, the store goes down fast at first.
+  if (v.blight && v.hour <= v.blight.from + 30 && v.food > 3.6) v.food -= (v.food - 3.6) / Math.max(1, v.blight.from + 31 - v.hour)
   if (v.food <= 0) {
-    once(v, `starve${v.blight?.from ?? 0}`, 'There is nothing to eat', 'sad')
+    once(v, `starve${v.blight?.from ?? 0}`, 'There is nothing to eat', 'sad', 'store')
     const people = living(v)
     const left = v.blight ? spared(v, v.blight, 0.62) : 2
     if (people.length > left) reap(v, people, people.length * 0.0042, 'hunger')
@@ -344,7 +354,7 @@ function homes(v: Valley) {
     ruin.worn = 0
     if (living(v).every((p) => p.home !== ruin.plot)) living(v).filter((_, k) => k % 4 === 0).slice(0, 4).forEach((p) => { p.home = ruin.plot })
   }
-  if (!ruin && v.hour % 7 === 0 && v.houses.length < v.plots.length && !snow(v) && !stormy(v) && (v.houses.length === 0 || n > v.houses.length * 3.3 + 0.8)) {
+  if (!ruin && v.hour % 7 === 0 && !famished(v) && v.houses.length < v.plots.length && !snow(v) && !stormy(v) && (v.houses.length === 0 || n > v.houses.length * 3.3 + 0.8)) {
     // The new quarter fills first. Nobody builds on rubble.
     const covered = new Set(v.rubble.slice(cleared(v)).map((c) => at(...c)))
     const open = (k: number) => { const p = v.plots[k]; return !v.houses.some((h) => h.plot === k) && !wet(v, at(p.x, p.y + 1)) && ![[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => covered.has(at(p.x + a, p.y + b))) }
@@ -366,7 +376,7 @@ function haul(v: Valley) {
   const n = living(v).length
   if (v.phase === 'grow' && n >= 40 && v.houses.length >= 9 && !troubled(v)) { enter(v, 'build'); return }
   // Roads to the quarries come first, and then the first stone has to be carried in.
-  if (v.phase !== 'build' || v.hour - v.since < 34 || stormy(v) || snow(v) > 0.4) return
+  if (v.phase !== 'build' || v.hour - v.since < 34 || stormy(v) || snow(v) > 0.4 || famished(v)) return
   const t = threat(v)
   v.stones = Math.min(STONES, v.stones + Math.min(n, 90) * 0.043 * (v.fell !== null && cleared(v) < v.rubble.length ? 0.55 : 1) * (t ? Math.max(0.12, 1 - t.level * 1.1) : 1))
   const p = progress(v)
@@ -377,7 +387,7 @@ function haul(v: Valley) {
   if (p > 0.75) once(v, '75', 'It can be seen for miles', 'gold')
   if (p >= 1) enter(v, 'gold')
 }
-export const hauling = (v: Valley) => v.phase === 'build' && !stormy(v) && snow(v) <= 0.4 && living(v).length > 8 && (threat(v)?.level ?? 0) < 0.85
+export const hauling = (v: Valley) => v.phase === 'build' && !famished(v) && !stormy(v) && snow(v) <= 0.4 && living(v).length > 8 && (threat(v)?.level ?? 0) < 0.85
 
 // ---- Trouble --------------------------------------------------------------
 /** What can come, given how big the valley has grown. The page's buttons use these too. */
@@ -392,8 +402,8 @@ export const TROUBLE: Record<string, (v: Valley) => void> = {
   },
   hunger(v) {
     v.blight = { from: v.hour, peak: v.hour + 30, to: v.hour + 6.2 * DAY, deadly: false }
-    v.food = Math.min(v.food, 3.6)
-    say(v, v.farms.some((f) => f.opened !== null && !f.weeds) ? 'The crops are dying' : 'The berries are gone', 'bad')
+    if (v.farms.some((f) => f.opened !== null && !f.weeds)) say(v, 'The crops are dying', 'bad', 'dying')
+    else say(v, 'The berries are gone', 'bad', 'picked')
   },
   sick(v) {
     // Seldom, a fever takes a whole city. It takes days about it.
@@ -470,7 +480,7 @@ function suffer(v: Valley) {
   if (v.blight) {
     if (v.hour === v.blight.from + 40) { if (v.farms.some((f) => f.opened !== null && !f.weeds)) say(v, 'The harvest has failed', 'bad') }
     if (v.hour === v.blight.to) {
-      say(v, v.farms.some((f) => f.opened !== null && !f.weeds) ? 'The fields turn green' : 'There are berries again', 'good')
+      say(v, v.farms.some((f) => f.opened !== null && !f.weeds) ? 'The fields turn green' : 'There are berries again', 'good', v.farms.some((f) => f.opened !== null && !f.weeds) ? 'green' : 'berries')
       v.food = Math.max(v.food, 2.4)
       v.farms.forEach((f) => { if (f.opened !== null && !f.weeds) sow(f, v.hour) })
     }

@@ -1,5 +1,5 @@
 import { hash, noise } from '../core/rng'
-import { H, SIZE, TOP, W, at, findSite, inLake, ring, route, settle, type Cell, type City, type Field, type Plot, type Wonder } from '../wonders/land'
+import { H, SIZE, TOP, W, at, findSite, inLake, most, ring, route, settle, type Cell, type City, type Field, type Plot, type Wonder } from '../wonders/land'
 
 /** Where everything in the valley goes, decided before anyone arrives. */
 export interface Ground {
@@ -22,12 +22,28 @@ export const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y
 export const door = (p: Plot): Cell => [p.x, Math.min(H - 1, p.y + 2)]
 const far = (a: Cell, b: Cell) => Math.hypot(a[0] - b[0], a[1] - b[1])
 
+const plans = new Map<number, Ground>()
+/** Plans a valley, or remembers the plan if it was needed not long ago. Nobody may change a plan: a valley makes its own copies. */
 export function layGround(seed: number): Ground {
+  let plan = plans.get(seed)
+  if (!plan) {
+    plan = planGround(seed)
+    if (plans.size >= 40) plans.delete(plans.keys().next().value!)
+    plans.set(seed, plan)
+  }
+  return plan
+}
+
+function planGround(seed: number): Ground {
   const standing = [findSite(seed + 202, 'tree', [], [])]
   let best: { site: Wonder; city: City } | null = null
   let top = -1
+  const tried = new Set<number>()
   for (let n = 0; n < 16; n++) {
     const site = findSite(seed + n * 7919, 'pyramid', standing, [])
+    // The same ground always makes the same city.
+    if (tried.has(at(site.x, site.y))) continue
+    tried.add(at(site.x, site.y))
     const city = settle(seed, standing, site, 3)
     const food = city.quarters.reduce((m, q) => m + q.fields.reduce((k, f) => k + f.cells.length, 0), 0)
     const homes = city.quarters.reduce((m, q) => m + q.plots.length, 0)
@@ -48,7 +64,7 @@ export function layGround(seed: number): Ground {
       if (!plots.length) return far(c, water) + (p.y > H - 5 ? 4 : 0) + (p.y < TOP + 2 ? 3 : 0) + noise(seed, 'first', p.x, p.y) * 2
       return Math.min(...plots.map((o) => far([o.x, o.y], c))) + far([plots[0].x, plots[0].y], c) * 0.3 + noise(seed, 'next', p.x, p.y) * 2
     }
-    plots.push(...left.splice(left.indexOf(left.reduce((a, b) => (score(b) < score(a) ? b : a))), 1))
+    plots.push(...left.splice(left.indexOf(most(left, (p) => -score(p))), 1))
   }
   const houses = new Set(plots.flatMap((p) => [at(p.x, p.y), at(p.x + 1, p.y), at(p.x, p.y + 1), at(p.x + 1, p.y + 1)]))
   const trodden = new Set<number>()
@@ -65,17 +81,14 @@ export function layGround(seed: number): Ground {
     ...city.quarters.flatMap((q) => [...q.road, ...q.fields.flatMap((f) => f.cells), ...q.plots.flatMap((p) => p.yard.map((o): Cell => [o.x, o.y]))]).map((c) => at(...c))])
   const open = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => inside(x, y) && y < H - 1 && !wall(x, y) && !used.has(at(x, y)) && ring(site, x, y) > 3 && shore(x, y) > 1.9)
   const home: Cell = [plots[0].x, plots[0].y]
-  const middle = open.length ? open.reduce((a, b) => {
-    const score = (c: Cell) => open.filter((o) => far(o, c) < 2.6).length - Math.abs(far(c, home) - 9) * 0.5
-    return score(b) > score(a) ? b : a
-  }) : home
+  const middle = open.length ? most(open, (c) => open.reduce((n, o) => n + (far(o, c) < 2.6 ? 1 : 0), 0) - Math.abs(far(c, home) - 9) * 0.5) : home
   // The graveyard spreads outward from the first grave.
   const graves: Cell[] = []
   const spots = [...open]
   while (graves.length < 40 && spots.length) {
     // Each one beside another where it can be, so they keep together.
     const score = (c: Cell) => far(c, middle) + (graves.length && !graves.some((o) => Math.abs(o[0] - c[0]) <= 1 && Math.abs(o[1] - c[1]) <= 1) ? 30 : 0)
-    graves.push(...spots.splice(spots.indexOf(spots.reduce((a, b) => (score(b) < score(a) ? b : a))), 1))
+    graves.push(...spots.splice(spots.indexOf(most(spots, (c) => -score(c))), 1))
   }
   const toHome = (f: Field) => far(f.cells[0], home) + (f.canal < 0 ? 0 : 6 + f.reach)
   return {

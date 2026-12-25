@@ -21,7 +21,8 @@ npm run dev
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the site and reloads as you edit |
-| `npm test` | Checks the valley, its people, and that whatever is told is shown. Also checks the two older versions |
+| `npm test` | Checks the valley, its people, and that whatever is told is shown. Takes about half a minute |
+| `npm run test:all` | The same, and the family valley too. Run it after changing `src/core` or `src/view` |
 | `npm run sim -- --years 50 --seed 7` | Simulates years of the family version without a screen and reports the balance. Add `--log` for the story, or `--event birds` to force an event |
 | `npm run build` | Builds the site into `dist` |
 | `npm run deploy` | Builds, then pushes only `dist` to the `gh-pages` branch |

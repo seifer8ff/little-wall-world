@@ -3,9 +3,9 @@ import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder } from '../wo
 import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera } from './camera'
-import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, type Worker } from './crew'
+import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, shrub, storeAt, STORE, storeTiles, type Worker } from './crew'
 import { door, golden, rafts, type Golden } from './layout'
-import { DAY, buried, crop, depth, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
+import { DAY, buried, crop, depth, famished, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
 const PW = W * 16
 const PH = H * 16
@@ -14,7 +14,7 @@ const rgb = (c: RGB, m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * 
 const COLORS: Record<string, RGB> = {
   sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], worn: [74, 84, 44], dust: [108, 92, 54], sand: [142, 106, 62], road: [112, 80, 50], lane: [122, 92, 58],
   dune1: [202, 160, 92], dune2: [193, 151, 86], packed: [172, 131, 76], earth: [150, 111, 66],
-  debris: [164, 126, 80], snowheap: [196, 203, 230], soil: [78, 50, 35], dead: [112, 84, 62], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
+  debris: [164, 126, 80], snowheap: [196, 203, 230], soil: [78, 50, 35], dead: [120, 88, 58], bare: [170, 134, 82], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
   snow1: [206, 212, 236], snow2: [196, 203, 230], ice: [150, 164, 214],
   plaza: [206, 168, 108], avenue: [228, 192, 126], lawn: [62, 100, 50],
 }
@@ -22,7 +22,6 @@ const COLORS: Record<string, RGB> = {
 const SMOOTH = /^(dune|snow|plaza|avenue)/
 /** The whole of a figure in shades of one color. */
 const GREEN = '@SZWZBZOZYZRzrzbzkz'
-const GRAY = '@SgWgBgOhYgRhrabhka'
 const DESERT: Record<string, string> = { 'T4,21': 'T0,18', 'T4,20': 'T6,3', 'T1,18': 'T7,3' }
 const SHAPES = ['T1,2', 'T1,3', 'T1,3', 'T5,5', 'T5,4', 'T1,2', 'T2,3']
 const PAINT: [string, string][] = [['', ''], ['', ''], ['@OBBb', '@RBrb'], ['@OG', '@RG']]
@@ -72,7 +71,8 @@ export class View {
   private gold = 0
   private gloom = 0
   private wind = 0
-  private drained = 0
+  /** Stones set down along the roads when nobody could carry them any farther. */
+  private dropped: { road: number; step: number; x: number; y: number }[] = []
   private crows = 0
   /** How thick the dust is over each column of the valley. */
   private haze = new Float32Array(W)
@@ -106,6 +106,7 @@ export class View {
     this.keys = []
     this.falling = []
     this.haulers = []
+    this.dropped = []
     this.puffs = []
     this.losses = []
     this.washed = v.hour
@@ -155,6 +156,10 @@ export class View {
     if (what === 'path') return crew.has(pathKey(Number(n), 0))
     if (what === 'quarry') return v.roads.some((r, k) => crew.has(roadKey(k, r.length - 1)))
     if (what === 'climb') return crew.climbed
+    if (what === 'store') return crew.stock === 0
+    if (what === 'picked') return crew.picked.size > 5
+    if (what === 'berries') return crew.regrown || !crew.picked.size
+    if (what === 'dying' || what === 'green') return v.farms.some((f) => f.cells.some((_, k) => { const c = crop(v, f, k); return what === 'dying' ? c === 'dead' : typeof c === 'number' && c > 0.1 }))
     if (what === 'rubble') return this.settled
     if (what === 'clear') return v.rubble.some((c) => crew.has(clearKey(at(...c))))
     if (what === 'raft') return crew.lashed.size > 0
@@ -241,21 +246,25 @@ export class View {
     if (own?.[0] === 'quarry' && v.stones > 0) return `stone|${n < 0.6 ? 'T0,30' : 'T3,23'}`
     if (own?.[0] === 'road' && crew.has(roadKey(own[1], own[2]))) return `road|${n < 0.55 ? 'T8,30' : ''}`
     if (own?.[0] === 'lane' && crew.has(laneKey(i))) return `lane|${n < 0.2 ? 'T6,30' : ''}`
+    // Even the gardens are eaten, down to the roots.
+    if (thing && crew.picked.has(i)) return `${ground || 'bare'}|T1,30@kr`
     if (thing) return `${ground || (dry ? 'dune1' : 'g3')}|${dry ? (DESERT[thing] ?? thing) : thing}`
     if (own?.[0] === 'field' && crew.has(fieldKey(own[1], own[2]))) {
       const c = crop(v, v.farms[own[1]], own[2])
-      if (c === 'dead') return `dead|${n < 0.75 ? 'A0,3' : 'T8,29'}`
+      if (c === 'dead') return `dead|T8,29 A0,2@OrYnRr`
+      if (c === 'bare') return `dead|${n < 0.5 ? 'T8,29@rk' : 'T0,29@kr'}`
       if (c === 'weeds') return `soil|${n < 0.6 ? 'A0,1@Gn' : ''}`
       if (c !== null) return `soil|T8,29 ${c < 0.07 ? '' : c < 0.35 ? '=seedling' : c < 0.85 ? 'A0,1' : 'A0,2@OY'}`
     }
     if (dry) {
       // A little green holds on beside the lake, and along the canals.
-      const shore = Math.sqrt((x - 3) ** 2 / 9 + (y - 12) ** 2 / 3) - noise('edge', i) * 0.35
       const bank = this.banks[i]?.some(([c, k]) => crew.has(canalKey(c, k)))
-      if ((bank && !own && ground !== 'earth') || (shore < 1.65 && !ground)) return `g3|${n < 0.24 ? 'T0,18' : n < 0.6 ? 'A0,1' : n < 0.78 ? 'T1,18' : ''}`
+      // Stripped by hungry people, down to the stubble.
+      if (crew.picked.has(i) && !ground) return lakeside(i) || bank ? `bare|${n < 0.45 ? 'T1,30@kr' : n < 0.8 ? 'T0,29@kr' : ''}` : `dune${drift}|T1,30@kn`
+      if ((bank && !own && ground !== 'earth') || (lakeside(i) && !ground)) return `g3|${n < 0.24 ? 'T0,18' : n < 0.6 ? 'A0,1' : n < 0.78 ? 'T1,18' : ''}`
       if (ground) return `${ground}|${n > 0.8 ? 'T1,29@kn' : n > 0.5 ? 'T0,29@kn' : ''}`
       if (this.wood(v, i, n) && near[i] > 2.5 && noise('tree', i) < 0.42 * Math.max(0.2, 1 - days / 40)) return `dune${drift}|${n < 0.4 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T4,18'}`
-      const plant = noise(v.seed, 'plant', i)
+      const plant = shrub(v, i) ? noise(v.seed, 'plant', i) : 1
       const band = noise('band', Math.floor((x - y) / 3), (x + y) >> 3)
       const mark = band < 0.42 ? (n < 0.55 ? 'T2,29@kn' : n < 0.8 ? 'T2,29@kN' : 'T1,30@kn') : n < 0.4 ? 'T0,29@kn' : n < 0.5 ? 'T1,29@kN' : n < 0.62 ? 'T1,30@kn' : ''
       return `dune${drift}|${plant < 0.035 ? 'T6,3' : plant < 0.06 ? 'T7,3' : mark}`
@@ -289,6 +298,7 @@ export class View {
       v.paths[h.plot].forEach((c, k) => { if (crew.has(pathKey(h.plot, k))) tread(...c, 1.05, 0.86) })
       for (let y = Math.max(TOP, p.y - 3); y < Math.min(H, p.y + 5); y++) for (let x = Math.max(0, p.x - 3); x < Math.min(W, p.x + 5); x++) near[at(x, y)] = Math.min(near[at(x, y)], Math.hypot(x - p.x - 0.5, y - p.y - 0.5))
     }
+    for (const i of storeTiles(v)) yards.delete(i)
     for (const c of v.lanes) if (crew.has(laneKey(at(...c)))) tread(...c, 1.5, 0.55)
     // The work itself tramples the ground beside the wonder.
     if (v.stones > 0) {
@@ -374,8 +384,8 @@ export class View {
       if (w.path.length && !w.working && (w.job?.what === 'lay' || w.job?.what === 'raise')) queue.push({ y: w.y * 16 + 13.5, draw: () => g.drawImage(pic('T0,30'), Math.round(w.x * 16) + 3, Math.round(w.y * 16) - 10, 10, 10) })
       const spot = at(Math.max(0, Math.min(W - 1, Math.round(w.x))), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
       const swim = !w.aloft && (inLake(spot % W, Math.floor(spot / W)) || depth(v, spot) > 0.12)
-      const pose = w.down && !swim ? 5 : w.working && (w.job?.dust || w.job?.what === 'raise') ? 3 + beat : w.path.length ? 1 + beat : w.working ? 3 : 1
-      const tint = w.ill ? GREEN : starving > 0.55 && noise('thin', w.who) < starving ? GRAY : ''
+      const pose = w.down && !swim ? 5 : w.working && (w.job?.dust || w.job?.what === 'raise') ? 3 + beat : w.path.length ? 1 + beat : w.working && w.job?.what !== 'queue' ? 3 : 1
+      const tint = w.ill ? GREEN : ''
       const [x, y] = [w.x * 16, w.y * 16 - 3]
       const art = `C${pose},${w.look}${tint}`
       if (swim) queue.push({ y: y + 15, draw: () => {
@@ -386,6 +396,7 @@ export class View {
       } })
       else if (w.aloft) queue.push({ y: 930 + w.y, draw: () => g.drawImage(pic(art), Math.round(x), Math.round(y)) })
       else put(art, x, y)
+      if (w.load) queue.push({ y: y + 15.5, draw: () => { for (let k = 0; k < (w.sacks ?? 1); k++) g.drawImage(pic('=sack'), Math.round(x) + 2 + [0, -4, 4][k], Math.round(y) - 9 - (k ? 0 : (w.sacks ?? 1) > 1 ? 6 : 0), 13, 13) } })
       if (w.ill) queue.push({ y: 990, draw: () => {
         for (let k = 0; k < 4; k++) {
           const q = (t * 0.45 + k / 4 + n * 0.21) % 1
@@ -636,6 +647,8 @@ export class View {
   /** People bringing stone from the quarries. */
   private haul(v: Valley, dt: number) {
     const on = this.carrying(v)
+    // When they're too hungry to go on, they set the stone down where they are. Later it's picked up again.
+    if (famished(v)) for (const p of this.haulers) if (p.load && p.way > 0) { p.load = false; p.way = -1; this.dropped.push({ road: p.road, step: p.step, x: p.x, y: p.y }) }
     const count = on ? Math.min(v.phase === 'gold' ? 9 : 7, Math.ceil(living(v).length / 13)) : 0
     v.roads.forEach((road, n) => {
       const end = this.reach(road)
@@ -644,7 +657,7 @@ export class View {
       // They set out one by one, so the line stays spread out.
       const gap = Math.max(1.6, (end * 2) / Math.max(1, count))
       const newest = mine[mine.length - 1]
-      if (this.crew.now.has(roadKey(n, road.length - 1)) && !(v.high && depth(v, at(...road[0])) > 0.2) && !stormy(v) && snow(v) < 0.6 && mine.length < Math.min(count, Math.ceil(end / 1.2)) && (!newest || newest.way < 0 || newest.step > gap)) this.haulers.push({ road: n, step: 0, way: 1, load: true, speed: 1.15 + noise('speed', this.last, n) * 0.25, look: lookOf(hash(this.last, n)), x: 0, y: 0 })
+      if (this.crew.now.has(roadKey(n, road.length - 1)) && !(v.high && depth(v, at(...road[0])) > 0.2) && !stormy(v) && snow(v) < 0.6 && mine.length < Math.min(count, Math.ceil(end / 1.2)) && (!newest || newest.way < 0 || newest.step > gap)) this.haulers.push({ road: n, step: 0, way: 1, load: !this.dropped.some((o) => o.road === n), speed: 1.15 + noise('speed', this.last, n) * 0.25, look: lookOf(hash(this.last, n)), x: 0, y: 0 })
     })
     this.haulers = this.haulers.filter((p) => {
       const road = v.roads[p.road]
@@ -663,7 +676,11 @@ export class View {
         if (this.haulers.filter((o) => o.road === p.road).length > count) return false
         p.way = 1
         p.step = 0
-        p.load = on
+        p.load = on && !this.dropped.some((o) => o.road === p.road)
+      }
+      if (on && p.way > 0 && !p.load) {
+        const o = this.dropped.findIndex((d) => d.road === p.road && Math.abs(d.step - p.step) < 0.5)
+        if (o >= 0) { this.dropped.splice(o, 1); p.load = true }
       }
       const k = Math.max(0, Math.floor(p.step))
       const [ax, ay] = road[k]
@@ -677,6 +694,13 @@ export class View {
 
   /** Miners at each quarry, and the stone that has been dropped off. */
   private quarries(v: Valley, put: (name: string, x: number, y: number, big?: number) => void, frame: number, t: number) {
+    for (const o of this.dropped) put('T0,30', o.x + 1, o.y + 3)
+    // Tools lie where they were put down.
+    if (famished(v) && v.phase === 'build') v.roads.forEach((road, n) => {
+      const [x, y] = road[0]
+      if (!this.crew.now.has(roadKey(n, road.length - 1)) || wet(v, at(x, y))) return
+      for (const side of [0, 1]) put('=tool', Math.max(0, Math.min(W - 1, x + (side ? 0.7 : -0.7))) * 16, y * 16 - 2 + side * 5)
+    })
     if (!this.carrying(v)) return
     v.roads.forEach((road, n) => {
       const end = this.reach(road)
@@ -725,6 +749,7 @@ export class View {
         else if (v.houses.length < 12) put(`A${frame},19`, x * 16, y * 16)
       }
     }
+    this.larder(v, queue)
     if (progress(v) > 0.4) {
       // A sphinx, on whichever side of the front door is free. In golden times, one on each.
       const y = v.site.y + h - 1
@@ -746,6 +771,35 @@ export class View {
     void now
     void top
     void left
+  }
+
+  /** The store: a wooden floor with as many sacks and baskets on it as there's food for. */
+  private larder(v: Valley, queue: { y: number; draw: () => void }[]) {
+    const place = storeAt(v)
+    const crew = this.crew.now
+    if (!place || !v.houses.length || crew.house(houseKey(v.houses[0].plot, v.houses[0].since)) < 1 || (v.phase !== 'grow' && v.phase !== 'build' && !crew.stock) || crew.golden(at(place.x + 1, place.y))) return
+    const [x, y, wide, high] = [place.x * 16, place.y * 16, place.w * 16, place.h * 16]
+    const g = this.g
+    queue.push({ y: y + high - 5, draw: () => this.sink(v, at(place.x + 1, place.y + place.h - 1), x, y - 30, wide, high + 30, () => {
+      g.fillStyle = 'rgba(4,3,3,.28)'
+      g.fillRect(x + 1, y + high - 4, wide, 4)
+      for (let k = 0; k < (high - 8) / 6; k++) {
+        g.fillStyle = k % 2 ? 'rgb(122,72,48)' : 'rgb(136,82,52)'
+        g.fillRect(x, y + 4 + k * 6, wide, 6)
+        g.fillStyle = 'rgb(78,40,46)'
+        g.fillRect(x, y + 9 + k * 6, wide, 1)
+      }
+      const lift = Math.min(STORE, crew.stock)
+      if (lift < 3) { g.drawImage(pic('=empty'), x + 2, y + (place.h > 1 ? 2 : -2)); if (lift < 2) g.drawImage(pic('=empty'), x + wide - 18, y + (place.h > 1 ? 10 : 0)) }
+      // Side by side, the back row first, and then another layer on top.
+      const across = Math.floor((wide - 3) / 9)
+      const deep = place.h > 1 ? 3 : 2
+      for (let k = 0; k < lift; k++) {
+        const row = Math.floor(k / across) % deep
+        const layer = Math.floor(k / (across * deep))
+        g.drawImage(pic(hash(v.seed, 'store', k) % 5 < 3 ? '=sack' : '=crate'), x - 1 + (k % across) * 9 + ((row + layer) % 2) * 3, y - 5 + row * (place.h > 1 ? 8 : 5) - layer * 8)
+      }
+    }) })
   }
 
   /** Everything that stands in the golden city, as each ring is finished. */
@@ -799,16 +853,6 @@ export class View {
     const g = this.g
     const t = now / 1000
     const slow = Math.min(1, dt * 0.5)
-    // Hunger drains the color out of everything.
-    this.drained += ((starving > 0.25 ? (starving - 0.12) * 0.7 : 0) - this.drained) * slow
-    if (this.drained > 0.02) {
-      g.globalCompositeOperation = 'saturation'
-      g.fillStyle = `rgba(128,128,128,${this.drained})`
-      g.fillRect(0, 0, PW, PH)
-      g.globalCompositeOperation = 'source-over'
-      g.fillStyle = `rgba(40,32,28,${this.drained * 0.22})`
-      g.fillRect(0, 0, PW, PH)
-    }
     this.murder(v, t, dt, starving)
     this.sickness(v, now)
     this.sand(v, now, dt)
