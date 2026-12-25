@@ -185,4 +185,21 @@ describe('the people you see', () => {
       for (let n = 0; n < 5 * DAY; n++) { step(v); for (let k = 0; k < 4; k++) crew.update(v, 0.05, null) }
     }
   }, 120_000)
+
+  it('lay the golden city by hand, and finish it in time', () => {
+    for (const seed of seeds.slice(0, 8)) {
+      const v = run(newValley(seed), (o) => o.phase === 'gold')
+      const crew = new Crew()
+      crew.catchUp(v)
+      const g = golden(seed, v.site, v.standing)
+      const all = g.tiles.flatMap((t, i) => (t ? [i] : []))
+      let carry = 0
+      while (v.phase === 'gold') {
+        for (carry += 0.04 * 4.6; carry >= 1; carry--) step(v)
+        crew.update(v, 0.04, v.rings ? g : null)
+      }
+      expect(all.filter((i) => crew.golden(i)).length / all.length, `seed ${seed}`).toBeGreaterThan(0.97)
+      expect(crew.hurried / (crew.byHand + crew.hurried), `seed ${seed}`).toBeLessThan(0.08)
+    }
+  }, 240_000)
 })

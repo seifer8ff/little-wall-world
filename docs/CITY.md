@@ -11,10 +11,10 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 | Hamlet | 3 houses | Footpaths between doors, the first fields |
 | Village | 8 houses | Lanes, canals, more fields |
 | The wonder | About 45 people | Quarries and stone roads. Building slows or stops when people suffer |
-| Golden age | The last stone | The city is rebuilt from the wonder outward, one ring at a time, into avenues, pools and gardens |
-| The end | Eight days later | Rain, then a flood. The old wonder falls |
+| Golden age | The last stone | Stone comes in from the quarries, and people relay the city by hand from the wonder outward, into avenues, pools and gardens |
+| The end | Eleven days later | Rain, then a flood. The old wonder falls |
 
-At the speed of the clock on the wall, a typical age would take about nine weeks: seven to finish the pyramid, then two for the golden age and the end.
+At the speed of the clock on the wall, a typical age would take nine or ten weeks: about seven to finish the pyramid, then three for the golden age and the end.
 
 ## Threats
 

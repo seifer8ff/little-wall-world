@@ -13,7 +13,7 @@ export const STONES = 1000
 export type Phase = 'dust' | 'grow' | 'build' | 'gold' | 'flood' | 'crumble' | 'after'
 export const PHASES: Phase[] = ['dust', 'grow', 'build', 'gold', 'flood', 'crumble', 'after']
 /** Days each part lasts. Growing and building take as long as they take. */
-const LASTS: Partial<Record<Phase, number>> = { dust: 2, gold: 8, flood: 4, crumble: 1.5, after: 3 }
+const LASTS: Partial<Record<Phase, number>> = { dust: 2, gold: 11, flood: 4, crumble: 1.5, after: 3 }
 export type Stage = 'camp' | 'hamlet' | 'village' | 'city' | 'golden'
 
 export type Kind = 'good' | 'bad' | 'sad' | 'water' | 'gold' | 'sick'
@@ -481,11 +481,11 @@ export function step(v: Valley) {
   }
   if (v.phase === 'gold') {
     families(v)
-    v.rings = Math.max(0, days - 0.4) * 3.6
+    v.rings = Math.max(0, days - 0.3) * 3.1
     if (days > 0.9) once(v, 'straight', 'The streets are straightened', 'gold')
     if (days > 3) once(v, 'gardens', 'Gardens open to everyone', 'gold')
-    if (days > 5.2) once(v, 'golden', 'The golden age', 'gold')
-    if (days > 7.2) once(v, 'clouds', 'Dark clouds in the west', 'water')
+    if (days > 8.6) once(v, 'golden', 'The golden age', 'gold')
+    if (days > 10.2) once(v, 'clouds', 'Dark clouds in the west', 'water')
   }
   if (v.phase === 'flood') {
     const f = days / LASTS.flood!

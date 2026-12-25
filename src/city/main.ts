@@ -73,7 +73,7 @@ async function start() {
     if (!paused) carry += dt * speed
     for (; carry >= 1; carry--) step(valley)
     if (over(valley)) restart(valley.seed + 1)
-    view.draw(valley, now)
+    view.draw(valley, now, speed / 5)
     view.aim(valley)
     side.draw(valley, now)
     bar.update(valley, now)

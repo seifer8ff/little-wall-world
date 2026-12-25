@@ -80,7 +80,9 @@ export function layGround(seed: number): Ground {
 // ---- The golden city ------------------------------------------------------
 export type Paving = 'plaza' | 'avenue' | 'moat' | 'bridge' | 'lawn' | 'pool' | 'field'
 export interface Fine { x: number; y: number; what: 'house' | 'palace' | 'tree' | 'fir' | 'lamp' | 'palm'; ring: number; look: number }
-export interface Golden { tiles: (Paving | null)[]; ring: number[]; things: Fine[]; last: number }
+/** A stretch of a ring that one person can lay without stopping. */
+export interface Strip { ring: number; cells: Cell[] }
+export interface Golden { tiles: (Paving | null)[]; ring: number[]; things: Fine[]; strips: Strip[]; last: number }
 
 /**
  * The same city, straightened: a moat, then avenues and blocks in turn, all
@@ -170,5 +172,31 @@ export function golden(seed: number, site: Wonder, standing: Wonder[], gardens =
     if (ring(o, x, y) !== 1 || tiles[at(x, y)] !== 'lawn' || rings[at(x, y)] < 4) continue
     if ((x + y) % 2 === 0) things.push({ x, y, what: x % 3 ? 'tree' : 'palm', ring: rings[at(x, y)], look: 0 })
   }
-  return { tiles, ring: rings, things, last }
+  return { tiles, ring: rings, things, strips: strips(site, standing, tiles, last), last }
+}
+
+/** Ground that needs no work to be part of the golden city. */
+export const given = (standing: Wonder[], x: number, y: number) => inLake(x, y) || standing.some((o) => ring(o, x, y) === 0)
+
+/** Each ring, followed around and cut into short stretches. */
+function strips(site: Wonder, standing: Wonder[], tiles: (Paving | null)[], last: number): Strip[] {
+  const out: Strip[] = []
+  for (let r = 1; r <= last; r++) {
+    const [x0, y0, x1, y1] = [site.x - r, site.y - r, site.x + 7 + r, site.y + 7 + r]
+    const around: Cell[] = []
+    for (let x = x0; x < x1; x++) around.push([x, y0])
+    for (let y = y0; y < y1; y++) around.push([x1, y])
+    for (let x = x1; x > x0; x--) around.push([x, y1])
+    for (let y = y1; y > y0; y--) around.push([x0, y])
+    let run: Cell[] = []
+    const cut = () => { if (run.length) out.push({ ring: r, cells: run }); run = [] }
+    for (const c of around) {
+      // The lake is already water, and nobody digs under the old wonder.
+      if (!inside(...c) || !tiles[at(...c)] || given(standing, ...c)) { cut(); continue }
+      run.push(c)
+      if (run.length === 7) cut()
+    }
+    cut()
+  }
+  return out
 }

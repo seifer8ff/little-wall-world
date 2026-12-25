@@ -3,7 +3,7 @@ import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder } from '../wo
 import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera } from './camera'
-import { Crew, canalKey, fieldKey, houseKey, laneKey, lookOf, patchKey, pathKey, potAt, roadKey } from './crew'
+import { Crew, canalKey, fieldKey, houseKey, laneKey, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey } from './crew'
 import { door, golden, type Golden } from './layout'
 import { DAY, buried, crop, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
@@ -58,6 +58,7 @@ export class View {
   /** Tiles beside water, which stay green. */
   private banks: [number, number][][] = []
   /** How ruined each house was when a new family came, until somebody patches it. */
+  private chips: number[] = []
   private ruins = new Map<number, number>()
   private last = 0
   private gold = 0
@@ -99,7 +100,7 @@ export class View {
     this.fine = golden(v.seed, v.site, v.standing)
     this.crew.now = new Crew()
     this.crew.now.onDig = (x, y) => this.puff(x * 16 + 8, y * 16 + 14, 0.4, Math.floor(x * 31 + y * 7 + this.last))
-    if (v.phase !== 'dust') this.crew.now.catchUp(v)
+    if (v.phase !== 'dust') this.crew.now.catchUp(v, v.rings ? this.fine : null)
     this.wonders = [...v.standing, v.site].map((w) => new Standing(w))
     this.owner = []
     this.canal.clear()
@@ -154,7 +155,7 @@ export class View {
       const deep = inLake(x, y) || v.water - v.height[i] > 0.08
       return `${deep ? 'deep' : 'shallow'}|${n < 0.8 ? ripple : ''}`
     }
-    if (v.rings > this.fine.ring[i] + noise('turn', i) * 0.7 && this.fine.tiles[i]) {
+    if (crew.golden(i)) {
       const t = this.fine.tiles[i]!
       if (t === 'moat' || t === 'pool') return `deep|${ripple}`
       if (t === 'bridge') return 'deep|T4,26'
@@ -272,13 +273,15 @@ export class View {
   }
 
   // ---- One frame ---------------------------------------------------------
-  draw(v: Valley, now: number) {
+  /** `haste` is how much faster than usual the clock runs. */
+  draw(v: Valley, now: number, haste = 1) {
     if (v !== this.valley) this.begin(v)
+    this.crew.now.haste = Math.max(1, haste)
     const dt = Math.min(0.2, (now - this.last) / 1000)
     this.last = now
     const g = this.g
     if (v.empty !== null) for (const h of v.houses) if (h.worn) this.ruins.set(h.plot, h.worn)
-    this.crew.now.update(v, dt, v.phase === 'gold' ? this.fine : null)
+    this.crew.now.update(v, dt, v.rings ? this.fine : null)
     this.ground(v, now)
     this.haul(v, dt)
     g.drawImage(this.land, 0, 0)
@@ -305,7 +308,9 @@ export class View {
     this.crew.now.workers.forEach((w, n) => {
       if (w.hidden) return
       const beat = (frame + n) % 2
-      const pose = w.down ? 5 : w.working && w.job?.dust ? 3 + beat : w.path.length ? 1 + beat : w.working ? 3 : 1
+      // Whoever is on the way to a job brings the stone for it.
+      if (w.path.length && !w.working && (w.job?.what === 'lay' || w.job?.what === 'raise')) queue.push({ y: w.y * 16 + 13.5, draw: () => g.drawImage(pic('T0,30'), Math.round(w.x * 16) + 3, Math.round(w.y * 16) - 10, 10, 10) })
+      const pose = w.down ? 5 : w.working && (w.job?.dust || w.job?.what === 'raise') ? 3 + beat : w.path.length ? 1 + beat : w.working ? 3 : 1
       const tint = w.ill ? GREEN : starving > 0.55 && noise('thin', w.who) < starving ? GRAY : ''
       const [x, y] = [w.x * 16, w.y * 16 - 3]
       put(`C${pose},${w.look}${tint}`, x, y)
@@ -318,7 +323,8 @@ export class View {
       } })
     })
     const graves = Math.min(v.graves.length, Math.ceil(v.buried < 8 ? v.buried : 6 + v.buried / 9))
-    v.graves.slice(0, graves).forEach(([x, y], n) => { if (this.fine.ring[at(x, y)] > v.rings && !wet(v, at(x, y))) put(n % 4 === 3 ? 'T4,2' : 'T3,2', x * 16, y * 16) })
+    v.graves.slice(0, graves).forEach(([x, y], n) => { if (!this.crew.now.golden(at(x, y)) && !wet(v, at(x, y))) put(n % 4 === 3 ? 'T4,2' : 'T3,2', x * 16, y * 16) })
+    this.quarries(v, put, frame, t)
     this.scenes(v, put, queue, frame, now)
     if (v.rings) this.finery(v, put, queue, frame)
     for (const q of queue.sort((p, o) => p.y - o.y)) q.draw()
@@ -331,7 +337,7 @@ export class View {
     const crew = this.crew.now
     const built = crew.house(houseKey(h.plot, h.since))
     const p = v.plots[h.plot]
-    if (built < 0 || (v.rings && v.rings > ring(v.site, p.x, p.y)) || wet(v, at(p.x, p.y + 1))) return
+    if (built < 0 || [[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => crew.golden(at(p.x + a, p.y + b))) || wet(v, at(p.x, p.y + 1))) return
     const id = at(p.x, p.y)
     const x = p.x * 16 + (hash(v.seed, 'dx', id) % 7) - 3
     const y = p.y * 16 + (hash(v.seed, 'dy', id) % 5) - 2
@@ -392,34 +398,66 @@ export class View {
     for (let n = 0; n < 3; n++) g.drawImage(pic(`C${(frame + n) % 2 ? 3 : 4},${lookOf(n + 1)}`), Math.round(f.left + (f.right - f.left - 16) * (0.15 + 0.35 * n)), f.y - 15)
   }
 
+  /** How far along a road the stone has to go: to the wonder, or in golden times to the edge of what's been laid. */
+  private reach(road: Cell[]): number {
+    const k = road.findIndex((c) => this.crew.now.golden(at(...c)))
+    return k < 0 ? road.length - 1 : k - 1
+  }
+  private carrying(v: Valley) { return hauling(v) || (v.phase === 'gold' && v.rings < this.fine.last) }
+
   /** People bringing stone from the quarries. */
   private haul(v: Valley, dt: number) {
-    const count = hauling(v) ? Math.min(7, Math.ceil(living(v).length / 13)) : 0
+    const on = this.carrying(v)
+    const count = on ? Math.min(v.phase === 'gold' ? 9 : 7, Math.ceil(living(v).length / 13)) : 0
     v.roads.forEach((road, n) => {
+      const end = this.reach(road)
+      if (end < 1) return
       const mine = this.haulers.filter((p) => p.road === n)
       // They set out one by one, so the line stays spread out.
-      const gap = Math.max(1.6, (road.length * 2) / Math.max(1, count))
+      const gap = Math.max(1.6, (end * 2) / Math.max(1, count))
       const newest = mine[mine.length - 1]
-      if (this.crew.now.has(roadKey(n, road.length - 1)) && mine.length < count && (!newest || newest.way < 0 || newest.step > gap)) this.haulers.push({ road: n, step: 0, way: 1, load: true, speed: 1.15 + noise('speed', this.last, n) * 0.25, look: lookOf(hash(this.last, n)), x: 0, y: 0 })
+      if (this.crew.now.has(roadKey(n, road.length - 1)) && mine.length < Math.min(count, Math.ceil(end / 1.2)) && (!newest || newest.way < 0 || newest.step > gap)) this.haulers.push({ road: n, step: 0, way: 1, load: true, speed: 1.15 + noise('speed', this.last, n) * 0.25, look: lookOf(hash(this.last, n)), x: 0, y: 0 })
     })
     this.haulers = this.haulers.filter((p) => {
       const road = v.roads[p.road]
-      p.step += p.way * p.speed * dt * (hauling(v) ? 1 : 1.6)
-      const end = road.length - 1
+      const end = this.reach(road)
+      if (end < 1 || stormy(v) || snow(v) > 0.7 || v.empty !== null) return false
+      p.step += p.way * p.speed * dt * (on ? (v.phase === 'gold' ? 1.4 : 1) : 1.6)
       if (p.step >= end) { p.step = end; p.way = -1; p.load = false }
       if (p.step <= 0 && p.way < 0) {
         if (this.haulers.filter((o) => o.road === p.road).length > count) return false
         p.way = 1
         p.step = 0
-        p.load = hauling(v)
+        p.load = on
       }
-      if (stormy(v) || snow(v) > 0.7 || v.empty !== null) return false
       const k = Math.max(0, Math.floor(p.step))
       const [ax, ay] = road[k]
       const [bx, by] = road[Math.min(end, k + 1)]
       p.x = (ax + (bx - ax) * (p.step - k)) * 16
       p.y = (ay + (by - ay) * (p.step - k)) * 16 - 3
       return !wet(v, at(Math.round(p.x / 16), Math.min(H - 1, Math.round((p.y + 3) / 16))))
+    })
+  }
+
+  /** Miners at each quarry, and the stone that has been dropped off. */
+  private quarries(v: Valley, put: (name: string, x: number, y: number, big?: number) => void, frame: number, t: number) {
+    if (!this.carrying(v)) return
+    v.roads.forEach((road, n) => {
+      const end = this.reach(road)
+      const [x, y] = road[0]
+      if (end < 1 || !this.crew.now.has(roadKey(n, road.length - 1)) || wet(v, at(x, y))) return
+      for (const side of [0, 1]) {
+        const u = Math.max(0, Math.min(W - 1, x + (side ? 0.7 : -0.7)))
+        put(`C${(frame + side) % 2 ? 3 : 4},${lookOf(n * 2 + side + 3)}`, u * 16, y * 16 - 2 + side * 3)
+      }
+      // Chips fly with every few blows.
+      const beat = Math.floor(t * 1.1 + n * 0.4)
+      if (beat !== this.chips[n]) { this.chips[n] = beat; this.puff(x * 16 + 8, y * 16 + 12, 0.5, beat * 7 + n) }
+      if (v.phase !== 'gold') return
+      const [a, b] = road[end]
+      put('T0,30', a * 16 - 5, b * 16 - 3)
+      put('T0,30', a * 16 + 5, b * 16 + 1)
+      put('T0,30', a * 16, b * 16 - 8)
     })
   }
 
@@ -454,7 +492,7 @@ export class View {
     if (progress(v) > 0.4) {
       // A sphinx, on whichever side of the front door is free. In golden times, one on each.
       const y = v.site.y + h - 1
-      const spots = v.rings > 1 ? [v.site.x + 1, v.site.x + w - 2].map((x): Cell => [x, y + 1]) : [v.site.x - 1, v.site.x + w].map((x): Cell => [x, y]).filter(([x]) => x >= 0 && x < W && !inLake(x, y) && !v.standing.some((o) => ring(o, x, y) === 0)).slice(0, 1)
+      const spots = this.crew.now.golden(at(v.site.x + 1, Math.min(H - 1, y + 1))) ? [v.site.x + 1, v.site.x + w - 2].map((x): Cell => [x, y + 1]) : [v.site.x - 1, v.site.x + w].map((x): Cell => [x, y]).filter(([x]) => x >= 0 && x < W && !inLake(x, y) && !v.standing.some((o) => ring(o, x, y) === 0)).slice(0, 1)
       for (const [x, b] of spots) if (b < H && !(v.water && wet(v, at(x, b)))) queue.push({ y: b * 16 + 13, draw: () => { g.drawImage(pic('T4,4'), x * 16, b * 16 - 16); g.drawImage(pic('T4,5'), x * 16, b * 16) } })
     }
     if (v.phase === 'gold') put(v.rings > 14 ? 'C1,11' : `A${frame},20`, left + (w * 16) / 2 - 8, top - 12)
@@ -489,16 +527,18 @@ export class View {
   /** Everything that stands in the golden city, as each ring is finished. */
   private finery(v: Valley, put: (name: string, x: number, y: number, big?: number) => void, queue: { y: number; draw: () => void }[], frame: number) {
     const g = this.g
-    for (const o of this.fine.things) {
-      const fresh = v.rings - o.ring
-      if (fresh < 0 || wet(v, at(o.x, Math.min(H - 1, o.y + (o.what === 'house' || o.what === 'palace' ? 1 : 0))))) continue
+    const crew = this.crew.now
+    this.fine.things.forEach((o, n) => {
+      const big = o.what === 'house' || o.what === 'palace'
+      const fresh = big ? crew.house(raiseKey(n)) : crew.golden(at(o.x, o.y)) ? 1 : -1
+      if (fresh < 0 || wet(v, at(o.x, Math.min(H - 1, o.y + (big ? 1 : 0))))) return
       const [x, y] = [o.x * 16, o.y * 16]
-      if (o.what === 'house') put(fresh < 0.6 ? 'T6,28' : `T5,${4 + (o.look % 2)}${o.look === 1 ? '@RBrb' : ''}`, x, y - 2, 2)
+      if (o.what === 'house') put(fresh < 0.5 ? 'T6,28' : fresh < 1 ? 'T2,2' : `T5,${4 + (o.look % 2)}${o.look === 1 ? '@RBrb' : ''}`, x, y - 2, 2)
       else if (o.what === 'palace') {
-        if (fresh < 0.8) { put('T6,28', x, y + 16); put('T7,28', x + 16, y + 16); put('T6,28', x + 32, y + 16) }
+        if (fresh < 1) { put('T6,28', x, y + 16); put('T7,28', x + 16, y + 16); put('T6,28', x + 32, y + 16) }
         else queue.push({ y: y + 31, draw: () => { for (let b = 0; b < 2; b++) for (let a = 0; a < 3; a++) g.drawImage(pic(`T${6 + a},${14 + b}`), x + a * 16, y + b * 16) } })
       } else put(o.what === 'tree' ? 'T4,21' : o.what === 'fir' ? 'T4,20' : o.what === 'palm' ? 'T0,18' : `A${(frame + o.x) % 2},19`, x, y)
-    }
+    })
   }
 
   private rubble(v: Valley, dt: number) {
