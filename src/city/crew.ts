@@ -127,6 +127,8 @@ export class Crew {
   private next(v: Valley, w: Worker, golden: Golden | null) {
     const luck = noise('stroll', this.clock, w.who, w.x, w.y)
     const go = (what: What, cells: Cell[], takes: number, dust: boolean) => {
+      // In a flood there may be nowhere to go.
+      if (!cells.length) { w.busy = 1; return }
       const [x, y] = cells[Math.floor(noise('spot', this.clock, w.x, w.who) * cells.length)]
       w.job = { key: '', x, y, takes, dust, what }
       if (!this.walk(v, w, [x, y])) { w.job = null; w.busy = 0.5 }

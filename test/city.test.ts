@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
 import { textWidth } from '../src/core/font'
+import { Camera } from '../src/city/camera'
 import { Crew } from '../src/city/crew'
 import { golden, layGround } from '../src/city/layout'
 import { DAY, TROUBLE, living, newValley, over, snow, step, threat, type Danger, type Valley } from '../src/city/sim'
@@ -149,4 +150,39 @@ describe('the people you see', () => {
     }
     expect(hand / (hand + hurried), `${hand} by hand, ${hurried} hurried`).toBeGreaterThan(0.85)
   }, 240_000)
+
+  it('are kept in the picture, by a camera that mostly keeps still', () => {
+    let seen = 0
+    let missed = 0
+    let moves = 0
+    let time = 0
+    for (const seed of seeds.slice(0, 10)) {
+      const v = newValley(seed)
+      const crew = new Crew()
+      const camera = new Camera()
+      let carry = 0
+      let was = camera.aim(v, [], time)
+      while (v.phase === 'dust' || (v.phase === 'grow' && v.hour < 35 * DAY)) {
+        carry += 0.05 * 4.6
+        for (; carry >= 1; carry--) step(v)
+        crew.update(v, 0.05, null)
+        time += 0.05
+        const f = camera.aim(v, crew.workers, time)
+        if (f !== was) moves++
+        was = f
+        if (f.zoom > 1) for (const w of crew.workers) if (!w.hidden) { seen++; if (Math.abs(w.x + 0.5 - f.x) > W / 2 / f.zoom || Math.abs(w.y + 0.5 - f.y) > H / 2 / f.zoom) missed++ }
+      }
+    }
+    expect(missed / seen).toBeLessThan(0.01)
+    expect(time / moves).toBeGreaterThan(10)
+  }, 240_000)
+
+  it('carry on through high water at every size of valley', () => {
+    for (const seed of seeds.slice(0, 8)) for (const size of [1, 4, 10]) {
+      const v = run(newValley(seed), (o) => o.houses.length >= size && o.empty === null)
+      const crew = new Crew()
+      TROUBLE.flood(v)
+      for (let n = 0; n < 5 * DAY; n++) { step(v); for (let k = 0; k < 4; k++) crew.update(v, 0.05, null) }
+    }
+  }, 120_000)
 })

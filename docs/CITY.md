@@ -41,13 +41,14 @@ Only one comes at a time, and each builds up before it hurts.
 
 ## The camera
 
-It starts wide for the dust, moves in close on the first two people, and pulls back as the valley grows.
+It starts wide for the dust, moves in close on the first two people, and pulls back as the valley grows. Up close it keeps everyone in the picture, but it stays still until somebody is about to walk out of it.
 
 ## How the code is split
 
 - `src/city/sim.ts` runs the valley an hour at a time and knows nothing about drawing. The same seed always tells the same story.
 - `src/city/layout.ts` decides where things go: houses, footpaths, graves, and the golden city.
 - `src/city/crew.ts` holds the people you see working. Nothing is shown as built until one of them has done it.
+- `src/city/camera.ts` decides what the picture shows.
 - `src/city/view.ts` draws the valley, `src/city/side.ts` the panel, and `src/city/main.ts` runs the page.
 
 It borrows its ground plan, its stone-by-stone wonders and its message bar from the first wonder trial in `src/wonders`.

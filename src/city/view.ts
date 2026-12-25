@@ -2,6 +2,7 @@ import { hash, noise } from '../core/rng'
 import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder } from '../wonders/land'
 import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
+import { Camera } from './camera'
 import { Crew, canalKey, fieldKey, houseKey, laneKey, lookOf, patchKey, pathKey, potAt, roadKey } from './crew'
 import { door, golden, type Golden } from './layout'
 import { DAY, buried, crop, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
@@ -77,6 +78,7 @@ export class View {
   private mdata: ImageData
   private thick = new Float32Array((PW / 4) * (PH / 4))
   private mistAt = 0
+  private lens = new Camera()
   private camera = ''
   constructor() {
     [this.pic, this.g] = canvas(PW, PH);
@@ -699,24 +701,11 @@ export class View {
   }
 
   // ---- The camera --------------------------------------------------------
-  /** Close on the first cabin, and back as the valley fills. The browser does the moving, so it costs nothing to draw. */
+  /** The browser does the moving, so it costs nothing to draw. */
   aim(v: Valley) {
-    let zoom = 1
-    let [cx, cy] = [PW / 2, PH / 2]
-    if (v.phase === 'grow' && v.houses.length && v.plots.length) {
-      const [px, py] = potAt(v)
-      const xs = [...v.houses.flatMap((h) => [v.plots[h.plot].x - 1, v.plots[h.plot].x + 3]), px]
-      const ys = [...v.houses.flatMap((h) => [v.plots[h.plot].y - 1, v.plots[h.plot].y + 3]), py + 2]
-      const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)]
-      zoom = v.houses.length < 3 && w <= 17 && h <= 11 ? 2 : v.houses.length < 9 && w <= 22 && h <= 14 ? 1.5 : 1
-      cx = ((Math.max(...xs) + Math.min(...xs)) / 2) * 16
-      cy = ((Math.max(...ys) + Math.min(...ys)) / 2) * 16
-    }
-    const half = [PW / 2 / zoom, PH / 2 / zoom]
-    cx = Math.max(half[0], Math.min(PW - half[0], cx))
-    cy = Math.max(half[1], Math.min(PH - half[1], cy))
+    const { x, y, zoom } = this.lens.aim(v, this.crew.now.workers, this.last / 1000)
     // Whole screen pixels only, so the art stays crisp.
-    const move = `translate(${Math.round((half[0] - cx) * 2 * zoom)}px, ${Math.round((half[1] - cy) * 2 * zoom)}px) scale(${zoom})`
+    const move = `translate(${Math.round(PW - x * 32 * zoom)}px, ${Math.round(PH - y * 32 * zoom)}px) scale(${zoom})`
     if (move !== this.camera) { this.camera = move; this.pic.style.transform = move }
   }
 }
