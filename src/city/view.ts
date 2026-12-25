@@ -55,7 +55,10 @@ export class View {
   private down = 0
   private settled = false
   private cover = new Set<number>()
-  private billows: { x: number; y: number; t: number; n: number }[] = []
+  /** Dust from the fall. A thick one hides the rubble landing under it. */
+  private billows: { x: number; y: number; t: number; n: number; thick?: boolean }[] = []
+  /** Where rubble has yet to land, and in how many seconds. */
+  private landing: { i: number; t: number; hid: boolean }[] | null = null
   private flat = 0
   private falling: Falling[] = []
   private splashes: { x: number; y: number; t: number }[] = []
@@ -127,6 +130,7 @@ export class View {
     this.settled = v.fell !== null
     this.cover = new Set(v.rubble.map((c) => at(...c)))
     this.billows = []
+    this.landing = null
     this.flat = v.hour
     this.owner = []
     this.canal.clear()
@@ -231,7 +235,7 @@ export class View {
     if (ditch && crew.has(canalKey(...ditch)) && !buried(v, i)) return white ? 'ice|' : bridge ? 'deep|T4,26' : `deep|${n < 0.5 ? ripple : ''}`
     if (own?.[0] !== 'quarry' && buried(v, i)) return `dune1|${n < 0.6 ? 'T2,29@kn' : n < 0.85 ? 'T2,29@kN' : 'T0,29@kn'}`
     const thing = yards.get(i)
-    if (this.cover.has(i) && !crew.has(clearKey(i)) && this.settled) {
+    if (this.cover.has(i) && !crew.has(clearKey(i))) {
       // What's left of the old wonder: broken wood and stone, until somebody carries it off.
       return `${white ? 'snowheap' : 'debris'}|`
     }
@@ -449,23 +453,30 @@ export class View {
     const [w, h] = SIZE[old.kind]
     const puff = (n: number) => this.billows.push({ x: (old.x + noise('bx', n, this.last) * w + (v.fell !== null ? v.way * noise('bw', n, this.last) * 4 : 0)) * 16, y: (old.y + h - noise('by', n, this.last) * (v.fell !== null ? h * 0.8 : 1)) * 16, t: 0, n })
     if (v.fell === null) { if (this.down > from + 1e-5 && noise('bit', this.last) < 0.25) puff(1); return }
-    for (let n = 0; n < 3; n++) puff(n)
-    if (this.cover.size === 0 && this.down > 0.62) {
-      // The rubble lies where it fell, under the dust.
-      this.cover = new Set(v.rubble.map((c) => at(...c)))
-    }
-    if (this.down > 0.985) { this.settled = true; this.cover = new Set(v.rubble.map((c) => at(...c))); this.wonders.splice(0, 1); this.keys = [] }
+    for (let n = 0; n < Math.min(5, dt * 70 + noise('puffs', this.last)); n++) puff(n)
+    // The rubble comes down from the middle outward. Dust boils up over each tile first, and it lands unseen.
+    this.landing ??= v.rubble.map(([x, y]) => ({ i: at(x, y), t: 0.45 + ring(old, x, y) * 0.26 + noise('lands', x, y) * 0.6, hid: false }))
+    this.landing = this.landing.filter((o) => {
+      o.t -= dt
+      const [x, y] = [(o.i % W) * 16 + 8, Math.floor(o.i / W) * 16 + 8]
+      if (!o.hid && o.t < 0.4) { o.hid = true; for (let n = 0; n < 3; n++) this.billows.push({ x: x + (noise('ox', o.i, n) - 0.5) * 14, y: y + 3 + (noise('oy', o.i, n) - 0.5) * 12, t: 0, n: hash('tone', o.i, n) % 12, thick: true }) }
+      if (o.t > 0) return true
+      this.cover.add(o.i)
+      return false
+    })
+    if (this.down > 0.985 && !this.landing.length) { this.settled = true; this.cover = new Set(v.rubble.map((c) => at(...c))); this.wonders.splice(0, 1); this.keys = [] }
   }
   /** Dust from the fall, rolling outward and thinning. */
   private dusting(dt: number) {
     const g = this.g
     this.billows = this.billows.filter((b) => {
       b.t += dt
-      const q = b.t / 3.2
+      const q = b.t / (b.thick ? 3.8 : 3.2)
       if (q >= 1) return false
-      const z = Math.round((5 + q * 26) / 2) * 2
-      g.fillStyle = `rgba(${b.n % 2 ? '206,176,126' : '176,144,104'},${0.42 * (1 - q)})`
-      g.fillRect(Math.round((b.x + Math.sin(b.n + b.x) * q * 40 - z / 2) / 2) * 2, Math.round((b.y - q * 22 - z / 2) / 2) * 2, z, Math.round(z * 0.7))
+      // Thick dust swells up at once, hangs, and then thins.
+      const z = Math.round((b.thick ? 21 * Math.min(1, b.t / 0.3) + q * 14 : 5 + q * 26) / 2) * 2
+      g.fillStyle = `rgba(${['176,144,104', '206,176,126', '222,196,150', '154,122,88'][b.n % (b.thick ? 4 : 2)]},${b.thick ? 0.8 * Math.min(1, (1 - q) * 1.5) : 0.42 * (1 - q)})`
+      g.fillRect(Math.round((b.x + Math.sin(b.n + b.x) * q * (b.thick ? 16 : 40) - z / 2) / 2) * 2, Math.round((b.y - q * (b.thick ? 12 : 22) - z / 2) / 2) * 2, z, Math.round(z * (b.thick ? 0.9 : 0.7)))
       return true
     })
   }
@@ -743,7 +754,7 @@ export class View {
     const starving = hunger(v)
     if ((v.phase === 'grow' || v.phase === 'build') && living(v).length) {
       const [x, y] = potAt(v)
-      if (!wet(v, at(x, y))) {
+      if (!wet(v, at(x, y)) && !(this.cover.has(at(x, y)) && !this.crew.now.has(clearKey(at(x, y))))) {
         // The shared fire. In hard times, a big pot with nothing in it.
         if (starving > 0.6) put('T4,28@BgbakabarrRr', x * 16, y * 16 - 10, 2)
         else if (v.houses.length < 12) put(`A${frame},19`, x * 16, y * 16)
