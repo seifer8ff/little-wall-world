@@ -2,7 +2,9 @@ import { newValley, over, step, type Valley } from './sim'
 
 /** Eight days go by in the valley for each one here, so every real day is a year: a valley hour is seven and a half minutes. */
 export const HOUR_MS = 3_600_000 / 8
-const KEY = 'living-valley-city'
+const KEY = 'little-wall-world'
+/** What it was called before. A valley saved under that name still loads. */
+const OLD = 'living-valley-city'
 const FORMAT = 1
 const DAY_MS = 86_400_000
 
@@ -51,7 +53,7 @@ export function catchUp(r: Real, now: number, spent: () => boolean): boolean {
 
 /** Only used where there's no shared world: on the dev server, and in a copy saved as a file. */
 export function load(now: number): Real {
-  for (const key of [KEY, `${KEY}-backup`]) {
+  for (const key of [KEY, `${KEY}-backup`, OLD, `${OLD}-backup`]) {
     try {
       const text = localStorage.getItem(key)
       if (!text) continue

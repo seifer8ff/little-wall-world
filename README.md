@@ -60,7 +60,7 @@ https://iknowkingrabbit.itch.io/
 
 Both still run from here.
 
-- **Living Valley,** the family version this began as, is at `/family.html`: one family through the seasons, on the real clock, with saving. It's described in [PLAN.md](PLAN.md) and [docs/ADDING.md](docs/ADDING.md), and is also kept as it was on the `family-valley` branch.
+- **The family version** this began as is at `/family.html`: one family through the seasons, on the real clock, with saving. It's described in [PLAN.md](PLAN.md) and [docs/ADDING.md](docs/ADDING.md), and is also kept as it was on the `family-valley` branch.
 - **Ages of wonders** is at `/wonders.html`: one city, a wonder, and a flood. The main version still uses its ground plan (`src/wonders/land.ts`) and stone-by-stone wonders (`src/wonders/view.ts`).
 
 ### The family valley on the wall

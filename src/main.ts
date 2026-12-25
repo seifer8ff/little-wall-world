@@ -10,7 +10,9 @@ import { arrange } from './view/layout'
 import { Spotlight } from './view/spotlight'
 import { showHistory, showMenu, type MenuActions } from './view/menu'
 
-const KEY = 'living-valley'
+const KEY = 'little-wall-world-family'
+/** What it was called before. Anything saved under that name still loads. */
+const OLD = 'living-valley'
 const MINUTE = 60_000
 const $ = (id: string) => document.getElementById(id)!
 const nowMinute = () => Math.floor(Date.now() / MINUTE)
@@ -19,7 +21,7 @@ const offset = () => -new Date().getTimezoneOffset()
 /* ---- saving ---- */
 function load(): { world: World; seen: number } {
   try {
-    for (const key of [KEY, `${KEY}-backup`]) {
+    for (const key of [KEY, `${KEY}-backup`, OLD, `${OLD}-backup`]) {
       const text = localStorage.getItem(key)
       if (!text) continue
       try {

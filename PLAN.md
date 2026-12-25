@@ -257,7 +257,7 @@ This needs the same save to give the same future on every device: seeded randomn
 **Status: steps 1 to 3 are built, except thin ice and levees. Step 1 still needs its check on the real tablet.**
 
 1. **Tablet test.** Static map, portraits and message bar. Check scaling, sharpness and frame rate on the Fire.
-2. **Living valley.** Module system, seasons, day and night, food and wood, six aging people, the message bar, saving. The first behaviors are farm, chop wood, eat, sleep, teach and visit a grave. The first event is a **flock of birds**, because it tests the event system with nothing at stake.
+2. **The valley comes alive.** Module system, seasons, day and night, food and wood, six aging people, the message bar, saving. The first behaviors are farm, chop wood, eat, sleep, teach and visit a grave. The first event is a **flock of birds**, because it tests the event system with nothing at stake.
 3. **Life and danger.** Marriage, births, festivals, skills and houses, moving fields, then the great flood, the volcano and the great drought as ordinary event modules. *Still to come: thin ice, and levees as a shared job.*
 4. **Memory.** Inherited skills and memories, and graves becoming trees.
 5. **Shared family.** Snapshots in the repo.
