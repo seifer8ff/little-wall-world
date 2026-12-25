@@ -144,7 +144,12 @@ export function drifts(a: Age): number {
   const { from, to } = a.storm
   return a.hour < to ? (a.hour - from) / (to - from) : Math.max(0, 1 - (a.hour - to) / (3.5 * DAY))
 }
-export const buried = (a: Age, i: number) => a.storm !== null && noise(a.storm.from, 'heap', (i % W) >> 1, Math.floor(i / W)) * 0.55 + noise('grain', i) * 0.45 < 0.5 * drifts(a)
+export function buried(a: Age, i: number): boolean {
+  if (!a.storm) return false
+  // It drifts in from the left, the way the wind blows. Digging out goes on everywhere at once.
+  const deep = stormy(a) ? Math.max(0, Math.min(1, drifts(a) * 1.7 - ((i % W) / W) * 0.7)) : drifts(a)
+  return noise(a.storm.from, 'heap', (i % W) >> 1, Math.floor(i / W)) * 0.55 + noise('grain', i) * 0.45 < 0.5 * deep
+}
 export const hauling = (a: Age, t: Town) => a.phase === 'build' && !stormy(a) && a.hour >= t.idleUntil && !t.drowned
 
 const say = (a: Age, text: string, kind: Kind) => a.news.push({ hour: a.hour, text, kind })

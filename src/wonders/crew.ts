@@ -169,7 +169,14 @@ export class Crew {
       const mine = this.workers.filter((w) => w.town === n)
       if (mine.length < crowd) {
         const w: Worker = { town: n, look: t.look, x: 0, y: 0, path: [], job: null, busy: mine.length * 0.3, working: false, hidden: false };
-        [w.x, w.y] = this.home(a, w, noise('from', n, mine.length))
+        const luck = noise('from', n, mine.length)
+        if (a.phase === 'settle') {
+          // The first ones come in on foot from the left, strung out along the way, above or below the lake.
+          w.x = 0
+          w.y = n === 1 ? 5 + Math.floor(luck * 4) : 16 + Math.floor(luck * 5)
+          w.busy = mine.length * 1.1 + luck * 1.5
+          w.hidden = true
+        } else [w.x, w.y] = this.home(a, w, luck)
         this.workers.push(w)
       } else if (mine.length > crowd) {
         const idle = mine.find((w) => !w.job)
@@ -201,7 +208,12 @@ export class Crew {
         this.walk(a, w, doors.length ? doors.reduce((p, q) => (far(q) < far(p) ? q : p)) : [Math.round(w.x), Math.round(w.y)])
         w.busy = -1
       }
-    } else if (w.hidden) { w.hidden = false; w.busy = noise('out', w.x, w.y) * 2 }
+    } else if (w.hidden) {
+      // Still on the way, beyond the edge.
+      if (w.busy > 0) { w.busy -= dt; return }
+      w.hidden = false
+      w.busy = noise('out', w.x, w.y) * 2
+    }
     if (w.path.length) {
       let left = PACE * dt * (stormy(a) ? 1.5 : 1)
       while (left > 0 && w.path.length) {

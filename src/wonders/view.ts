@@ -140,7 +140,11 @@ export class View {
   private gloom = 0
   /** How hard the wind blows, eased so that weather never snaps on or off. */
   private wind = 0
-  private haze = 0
+  /** How thick the dust is over each column of the valley. */
+  private haze = new Float32Array(W)
+  private gale = new Float32Array(W)
+  /** When the sand reaches each tile, from 0 to 1. */
+  private late = new Float32Array(W * H)
   private puffs: { x: number; y: number; t: number; n: number }[] = []
   private dustcloud = dustcloud()
   constructor() {
@@ -154,6 +158,7 @@ export class View {
     this.falling = []
     this.walkers = []
     this.puffs = []
+    this.lateness(a)
     this.crew = new Crew()
     this.crew.onDig = (x, y) => { if (this.puffs.length < 60) this.puffs.push({ x: x * 16 + 8, y: y * 16 + 14, t: 0.4, n: Math.floor(x * 31 + y * 7 + this.last) }) }
     if (a.phase !== 'camp') this.crew.catchUp(a)
@@ -222,13 +227,28 @@ export class View {
     return `${shade}|${n < 0.24 ? 'A0,1' : n < 0.3 ? 'T1,18' : ''}`
   }
 
-  /** The jungle of the last age withers over the first days, tile by tile. */
-  private dry(a: Age, i: number) {
-    const x = i % W
-    const y = Math.floor(i / W)
-    // A mountain is four tiles, and turns as one.
-    if (y < TOP) return noise('peak', x >> 1, y >> 1) < (a.hour + 10) / (3.5 * DAY)
-    return noise('dry', x >> 1, y >> 1) * 0.7 + noise('dries', i) * 0.3 < (a.hour + 10) / (3.5 * DAY)
+  /** How far across the valley the sand has blown: 0 is the left edge, 1 is all of it. */
+  private front(a: Age) { return (a.hour + 10) / (3.6 * DAY) }
+  /**
+   * The jungle withers from the left, the way the wind blows. Sand runs ahead in long
+   * tongues, and the ground behind a wonder is sheltered, so it stays green the longest.
+   */
+  private dry(a: Age, i: number) { return this.late[i] < this.front(a) }
+  private lateness(a: Age) {
+    const smooth = (id: string, v: number) => {
+      const k = Math.floor(v)
+      const t = v - k
+      return noise(a.seed, id, k) * (1 - t) + noise(a.seed, id, k + 1) * t
+    }
+    for (let i = 0; i < W * H; i++) {
+      // A mountain is four tiles, and turns as one.
+      const y = Math.floor(i / W)
+      const x = y < TOP ? (i % W) & ~1 : i % W
+      const tongue = smooth('tongue', y < TOP ? 0 : y / 2.3) * 0.7 + noise(a.seed, 'gust', x >> 2, y < TOP ? 0 : y) * 0.3
+      let late = (x / W) * 0.7 + tongue * 0.22 + noise('dries', y < TOP ? x : i) * 0.05
+      for (const o of a.standing) if (ring(o, x, y) > 0) for (let d = 1; d < 11; d++) if (y >= TOP && x - d >= 0 && ring(o, x - d, y) === 0) { late += 0.2 * (1 - d / 11); break }
+      this.late[i] = Math.min(0.97, late)
+    }
   }
   private desert(a: Age, i: number, ground: string, city: number): string {
     const x = i % W
@@ -277,7 +297,7 @@ export class View {
     })
     for (const [x, y] of a.lanes) if (this.crew.has(laneKey(at(x, y)))) tread(x, y, 1.5, 0.55)
     // The work itself tramples the ground beside the wonder.
-    const busy = Math.min(1, days / 5)
+    const busy = Math.max(0, Math.min(1, (days - 3.7) / 2.3))
     for (let i = TOP * W; i < W * H; i++) { const r = ring(a.site, i % W, Math.floor(i / W)); if (r <= 3) worn[i] = Math.max(worn[i], busy * [1.05, 0.92, 0.66, 0.45][r]) }
     const COLORS: Record<string, RGB> = {
       sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], worn: [74, 84, 44], dust: [108, 92, 54], sand: [142, 106, 62], road: [112, 80, 50], lane: [122, 92, 58],
@@ -526,7 +546,18 @@ export class View {
     const calm = a.phase === 'build' || a.phase === 'gold' || a.phase === 'settle' ? 0.1 : 0
     const ease = Math.min(1, dt * 0.7)
     this.wind += (Math.max(storm ? 1 : 0, drying * 0.8, calm) - this.wind) * ease
-    this.haze += ((storm ? 1 : drying * 0.42) - this.haze) * ease
+    // A storm comes in from the left as a wall, and leaves the same way.
+    const front = this.front(a) * 1.25
+    let thick = 0
+    for (let x = 0; x < W; x++) {
+      const from = x ? this.gale[x - 1] : storm ? 1 : 0
+      this.gale[x] += (from - this.gale[x]) * Math.min(1, dt * (x ? 14 : 2))
+      // While the jungle dries, the dust is thickest where the sand is arriving.
+      const off = x / W - front
+      const want = drying * (off > 0 ? 0.75 * Math.max(0, 1 - off * 5) : Math.max(0.22, 0.75 + off * 2))
+      this.haze[x] += (want - this.haze[x]) * ease
+      thick = Math.max(thick, this.gale[x], this.haze[x])
+    }
     this.puffs = this.puffs.filter((p) => {
       p.t += dt
       if (p.t < 0) return true
@@ -539,15 +570,22 @@ export class View {
       return p.t < 1.5
     })
     if (this.wind < 0.01) return
-    if (this.haze > 0.01) {
-      g.fillStyle = `rgba(206,160,94,${0.34 * this.haze})`
-      g.fillRect(0, 0, PW, PH)
+    if (thick > 0.01) {
       // Two banks of dust, the nearer one faster.
-      for (const [speed, y, alpha] of [[34, 0, 0.42], [70, 60, 0.5]]) {
-        const x = Math.floor(((now / 1000) * speed) % (PW * 2) / 2) * 2
-        g.globalAlpha = alpha * this.haze
-        g.drawImage(this.dustcloud, x, y)
-        g.drawImage(this.dustcloud, x - PW * 2, y)
+      const banks = [[34, 0, 0.42], [70, 60, 0.5]].map(([speed, y, alpha]) => ({ x: Math.floor(((now / 1000) * speed) % (PW * 2) / 2) * 2, y, alpha }))
+      for (let c = 0; c < W; c++) {
+        const haze = Math.max(this.gale[c], this.haze[c])
+        if (haze < 0.01) continue
+        g.globalAlpha = 1
+        g.fillStyle = `rgba(206,160,94,${0.34 * haze})`
+        g.fillRect(c * 16, 0, 16, PH)
+        for (const { x, y, alpha } of banks) {
+          g.globalAlpha = alpha * haze
+          const from = (c * 16 - x + PW * 2) % (PW * 2)
+          const first = Math.min(16, PW * 2 - from)
+          g.drawImage(this.dustcloud, from, 0, first, PH - y, c * 16, y, first, PH - y)
+          if (first < 16) g.drawImage(this.dustcloud, 0, 0, 16 - first, PH - y, c * 16 + first, y, 16 - first, PH - y)
+        }
       }
       g.globalAlpha = 1
     }
