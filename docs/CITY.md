@@ -14,7 +14,7 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 | Golden age | The last stone | The city is rebuilt from the wonder outward, one ring at a time, into avenues, pools and gardens |
 | The end | Eight days later | Rain, then a flood. The old wonder falls |
 
-At the speed of the clock on the wall, that's about six weeks.
+At the speed of the clock on the wall, a typical age would take about nine weeks: seven to finish the pyramid, then two for the golden age and the end.
 
 ## Threats
 
