@@ -68,6 +68,8 @@ export interface Age {
   fallen: number
   news: News[]
   nextEvent: number
+  /** The latest sandstorm: the hours it blew in and blew out. */
+  storm: { from: number; to: number } | null
   lastEvent: string
   told: string[]
 }
@@ -100,7 +102,7 @@ function choose(seed: number, kind: WonderKind, standing: Wonder[]) {
 export function newAge(seed: number, standing = ruins(seed)): Age {
   const { site, city } = choose(seed, 'pyramid', standing)
   return {
-    seed, hour: 0, phase: 'camp', since: 0, stones: 0, water: 0, fallen: 0.03, nextEvent: 8 * DAY, lastEvent: '', told: [],
+    seed, hour: 0, phase: 'camp', since: 0, stones: 0, water: 0, fallen: 0.03, nextEvent: 8 * DAY, storm: null, lastEvent: '', told: [],
     standing, site, lanes: city.lanes, canals: city.canals, dug: city.canals.map(() => 0), height: heights(site),
     news: [{ hour: 0, text: 'The jungle turns to dust', kind: 'sad' }],
     towns: city.quarters.map(({ road, plots, fields }, i) => ({
@@ -135,7 +137,15 @@ export function crop(a: Age, f: Farm, k: number): number | null {
   return Math.min(1, age / (f.ripens - 9))
 }
 export const progress = (a: Age) => a.stones / STONES
-export const hauling = (a: Age, t: Town) => a.phase === 'build' && a.hour >= t.idleUntil && !t.drowned
+export const stormy = (a: Age) => !!a.storm && a.hour < a.storm.to
+/** How deep the sand lies, from 0 to 1. It piles up in a storm, and takes days to dig out. */
+export function drifts(a: Age): number {
+  if (!a.storm) return 0
+  const { from, to } = a.storm
+  return a.hour < to ? (a.hour - from) / (to - from) : Math.max(0, 1 - (a.hour - to) / (3.5 * DAY))
+}
+export const buried = (a: Age, i: number) => a.storm !== null && noise(a.storm.from, 'heap', (i % W) >> 1, Math.floor(i / W)) * 0.55 + noise('grain', i) * 0.45 < 0.5 * drifts(a)
+export const hauling = (a: Age, t: Town) => a.phase === 'build' && !stormy(a) && a.hour >= t.idleUntil && !t.drowned
 
 const say = (a: Age, text: string, kind: Kind) => a.news.push({ hour: a.hour, text, kind })
 function once(a: Age, id: string, text: string, kind: Kind) {
@@ -171,7 +181,22 @@ const SHOCKS: Record<string, Shock> = {
   quarry(a, t) { t.richUntil = a.hour + 3 * DAY; say(a, `${t.name} finds fine stone`, 'good') },
 }
 
+/** Everyone shelters while it blows. It ruins crops, and buries fields, lanes and canals for days. */
+export function sandstorm(a: Age) {
+  a.storm = { from: a.hour, to: a.hour + 30 }
+  a.nextEvent = a.hour + 4 * DAY
+  a.lastEvent = 'storm'
+  for (const t of a.towns) {
+    t.food *= 0.6
+    for (const f of t.farms) if (f.opened !== null && f.turn < 0.5) sow(f, a.hour + 30)
+  }
+  say(a, 'A sandstorm rolls in!', 'bad')
+}
+
 function shock(a: Age) {
+  const p = progress(a)
+  // Every age in the desert sees at least one, somewhere in the middle, and seldom two.
+  if (p < 0.85 && (a.storm ? p > 0.6 && roll(a, 'again') < 0.12 : p > 0.2 + noise(a.seed, 'storm') * 0.3)) return sandstorm(a)
   a.nextEvent = a.hour + Math.round((1.8 + roll(a, 'gap') * 1.8) * DAY)
   const ids = Object.keys(SHOCKS).filter((id) => id !== a.lastEvent && (id !== 'slide' || (a.stones > 250 && a.stones < 930)))
   const id = ids[Math.floor(roll(a, 'which') * ids.length)]
@@ -236,6 +261,7 @@ export function step(a: Age) {
   switch (a.phase) {
     case 'build': {
       if (a.hour >= a.nextEvent) shock(a)
+      if (a.hour === a.storm?.to) say(a, 'They dig themselves out', 'good')
       const p = progress(a)
       if (p > 0.25) once(a, '25', 'The base is done', 'gold')
       if (p > 0.4) once(a, '40', 'A sphinx to guard it', 'gold')

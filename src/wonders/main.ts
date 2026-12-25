@@ -1,5 +1,5 @@
 import { loadArt } from '../view/art'
-import { newAge, over, progress, step, type Age, type Phase, PHASES } from './sim'
+import { newAge, over, progress, sandstorm, step, type Age, type Phase, PHASES } from './sim'
 import { Bar, Side, View } from './view'
 
 // A sped-up trial of one age. The real thing would run on the clock on the wall.
@@ -37,6 +37,10 @@ async function start() {
   const jumps: Record<string, () => void> = {
     camp: () => restart(age.seed),
     half: () => skipTo((a) => a.phase === 'build' && progress(a) > 0.5),
+    storm: () => {
+      if (age.phase !== 'build' || progress(age) < 0.3) skipTo((a) => a.phase === 'build' && progress(a) > 0.4)
+      sandstorm(age)
+    },
     gold: () => skipTo((a) => a.phase === 'gold'),
     end: () => skipTo((a) => a.phase === 'flood'),
     next: () => restart(age.seed + 1),

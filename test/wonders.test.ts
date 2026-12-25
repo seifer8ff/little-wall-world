@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { fits } from '../src/core/font'
 import { H, SIZE, TOP, W, at, findSite, inLake, ring, type Cell, type Wonder, type WonderKind } from '../src/wonders/land'
-import { DAY, crop, newAge, over, progress, step } from '../src/wonders/sim'
+import { Crew } from '../src/wonders/crew'
+import { DAY, buried, crop, drifts, hauling, newAge, over, progress, step, stormy } from '../src/wonders/sim'
 
 const seeds = Array.from({ length: 40 }, (_, i) => i + 1)
 
@@ -68,7 +69,8 @@ describe('an age', () => {
       while (a.phase !== 'gold') {
         step(a)
         if (a.phase !== 'build' || a.hour < 14 * DAY || a.hour % 6) continue
-        // Locusts are meant to leave bare fields behind.
+        // Locusts and sandstorms are meant to leave bare fields behind.
+        if (a.storm && a.hour - a.storm.to < 3 * DAY) continue
         if (a.news.some((n) => /Locusts/.test(n.text) && a.hour - n.hour < 40)) continue
         const tiles = a.towns.flatMap((t) => t.farms.flatMap((f) => f.cells.map((_, k) => crop(a, f, k)))).filter((g) => g !== null)
         if (tiles.length < 45) continue
@@ -78,4 +80,46 @@ describe('an age', () => {
       }
     }
   }, 60_000)
+  it('has a sandstorm, which stops the work, buries things, and is dug out again', () => {
+    for (const seed of seeds.slice(0, 15)) {
+      const a = newAge(seed)
+      let storms = 0
+      let deepest = 0
+      while (a.phase !== 'gold') {
+        const before = a.storm
+        step(a)
+        if (a.storm !== before) storms++
+        if (!stormy(a)) continue
+        expect(a.towns.some((t) => hauling(a, t))).toBe(false)
+        deepest = Math.max(deepest, Array.from({ length: W * H }, (_, i) => i).filter((i) => buried(a, i)).length)
+      }
+      expect(storms, `seed ${seed}`).toBeGreaterThan(0)
+      expect(storms, `seed ${seed}`).toBeLessThan(4)
+      expect(deepest).toBeGreaterThan(150)
+      for (let n = 0; n < 5 * DAY; n++) step(a)
+      expect(drifts(a)).toBe(0)
+    }
+  }, 60_000)
+})
+
+describe('the workers', () => {
+  it('do nearly everything by hand, and wait indoors through a storm', () => {
+    let hand = 0
+    let hurried = 0
+    for (const seed of seeds.slice(0, 6)) {
+      const a = newAge(seed)
+      const crew = new Crew()
+      let carry = 0
+      while (a.phase !== 'gold') {
+        carry += 0.05 * 3.7
+        for (; carry >= 1; carry--) step(a)
+        crew.update(a, 0.05)
+        for (const w of crew.workers) expect(w.x >= 0 && w.x < W && w.y >= TOP && w.y < H).toBe(true)
+        if (a.storm && a.hour === a.storm.to - 1) expect(crew.workers.filter((w) => !w.hidden).length, `seed ${seed}`).toBeLessThan(4)
+      }
+      hand += crew.byHand
+      hurried += crew.hurried
+    }
+    expect(hand / (hand + hurried), `${hand} by hand, ${hurried} hurried`).toBeGreaterThan(0.9)
+  }, 120_000)
 })
