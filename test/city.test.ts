@@ -3,8 +3,9 @@ import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
 import { textWidth } from '../src/core/font'
 import { Camera } from '../src/city/camera'
 import { Crew } from '../src/city/crew'
+import { Seats } from '../src/city/seats'
 import { golden, layGround } from '../src/city/layout'
-import { DAY, TROUBLE, living, newValley, over, snow, step, threat, type Danger, type Valley } from '../src/city/sim'
+import { DAY, TROUBLE, living, newValley, over, snow, step, threat, years, type Danger, type Valley } from '../src/city/sim'
 
 const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
 const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
@@ -202,4 +203,49 @@ describe('the people you see', () => {
       expect(crew.hurried / (crew.byHand + crew.hurried), `seed ${seed}`).toBeLessThan(0.08)
     }
   }, 240_000)
+})
+
+describe('the crowd', () => {
+  it('gives everyone a seat of their own, and lets them keep it', () => {
+    for (const seed of seeds.slice(0, 10)) {
+      const seats = new Seats()
+      let was = new Map<number, unknown>()
+      let moves = 0
+      run(newValley(seed), (o) => o.phase === 'flood', (v) => {
+        seats.update(v)
+        const now = new Map(seats.seats.filter((s) => s.who).map((s) => [s.who!.id, s]))
+        expect(now.size, `seed ${seed} day ${v.hour / DAY}`).toBe(living(v).length)
+        if (seats.moves === moves) for (const [id, s] of now) if (was.has(id)) expect(was.get(id)).toBe(s)
+        moves = seats.moves
+        was = now
+      })
+      // Everyone changes places only when the faces have to change size.
+      expect(moves, `seed ${seed}`).toBeLessThan(16)
+    }
+  }, 240_000)
+
+  it('sits families together', () => {
+    let near = 0
+    let any = 0
+    let n = 0
+    for (const seed of seeds.slice(0, 10)) {
+      const v = run(newValley(seed), (o) => o.phase === 'build' && o.stones > 500 && o.empty === null)
+      const seats = new Seats()
+      seats.update(v)
+      const all = seats.seats.filter((s) => s.who)
+      for (const a of all) for (const b of all) if (a !== b) {
+        const d = Math.hypot(a.col - b.col, a.row - b.row)
+        if (a.who!.home === b.who!.home) { near += d; n++ }
+        any += d / (all.length * (all.length - 1)) / 10
+      }
+    }
+    expect(near / n).toBeLessThan(any * 0.5)
+  }, 120_000)
+
+  it('is born, grows up, goes gray and dies', () => {
+    const v = run(newValley(8), (o) => o.phase === 'build' && o.stones > 500)
+    const ages = new Set(living(v).map((p) => years(v, p)))
+    expect(ages.size).toBe(4)
+    for (const p of living(v)) expect((v.hour - p.born) / DAY).toBeLessThan(38)
+  }, 60_000)
 })

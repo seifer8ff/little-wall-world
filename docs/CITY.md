@@ -36,8 +36,12 @@ Only one comes at a time, and each builds up before it hurts.
 ## The side panel
 
 1. **The wonder**, as a dark outline until it's begun.
-2. **The crowd**, one face for each person. Two faces fill the space, and a city packs it. Sick faces turn green, hungry ones gray, and the dead leave a gap.
-3. **The house**, which shows the worst threat right now by having it happen to the house.
+2. **The crowd**, one face for each person, with a small count below. Two faces fill the space, and a city packs it. The crowd is the valley: whatever happens there happens to them.
+   - **Each face shows what's happening to that person.** The sick turn green and bubble, the hungry go gray and hollow, the cold turn blue under a cap of snow, and those whose house has burned are sooty. In the golden age they smile and wear gold.
+   - **Weather falls on all of them.** Snow piles up from the bottom, floodwater rises, and sand drifts in from the left. The more of the crowd it swallows, the worse it is, but never more than half.
+   - **Families sit together,** and neighbors sit near neighbors, so a fever spreads through the crowd in patches as it does through the streets. People keep their seats.
+   - **The dead leave a grave marker for a day,** then an empty place until a baby takes it.
+   - **Lives are visible.** A life lasts about a month: a baby, a child at two days, grown at five, gray at about three weeks.
 
 ## The camera
 
@@ -49,7 +53,7 @@ It starts wide for the dust, moves in close on the first two people, and pulls b
 - `src/city/layout.ts` decides where things go: houses, footpaths, graves, and the golden city.
 - `src/city/crew.ts` holds the people you see working. Nothing is shown as built until one of them has done it.
 - `src/city/camera.ts` decides what the picture shows.
-- `src/city/view.ts` draws the valley, `src/city/side.ts` the panel, and `src/city/main.ts` runs the page.
+- `src/city/view.ts` draws the valley, `src/city/side.ts` the panel, `src/city/seats.ts` decides who sits where in it, and `src/city/main.ts` runs the page.
 
 It borrows its ground plan, its stone-by-stone wonders and its message bar from the first wonder trial in `src/wonders`.
 

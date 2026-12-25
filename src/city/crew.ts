@@ -1,7 +1,7 @@
 import { noise } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { door, given, inside, type Golden } from './layout'
-import { DAY, buried, crop, hunger, isSick, living, snow, stormy, wet, type Valley } from './sim'
+import { DAY, buried, crop, hunger, isSick, living, snow, stormy, wet, years, type Valley } from './sim'
 
 /**
  * The people who do the work. The simulation decides what gets built and when.
@@ -31,7 +31,7 @@ interface Job { key: string; x: number; y: number; takes: number; dust: boolean;
 const PACE = 2.4
 /** If nobody gets to it in this many seconds, it's done out of sight, so the world never falls behind. */
 const PATIENCE = 13
-export const LOOKS = [5, 10, 9, 1, 2, 7]
+export const LOOKS = [5, 10, 9, 1, 2]
 export const lookOf = (id: number) => LOOKS[id % LOOKS.length]
 
 export class Crew {
@@ -231,7 +231,7 @@ export class Crew {
     const cast = grown.slice(0, crowd)
     this.workers = this.workers.filter((w) => {
       const p = cast.find((o) => o.id === w.who)
-      if (p) { w.ill = isSick(v, p); return true }
+      if (p) { w.ill = isSick(v, p); w.look = years(v, p) === 'old' && w.look !== 10 ? 7 : w.look; return true }
       if (w.job) this.taken.delete(w.job.key)
       return false
     })

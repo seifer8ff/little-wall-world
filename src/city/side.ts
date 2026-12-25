@@ -2,51 +2,77 @@ import { hash, noise } from '../core/rng'
 import { building, letters } from '../wonders/view'
 import { COLOR, canvas, css, pic, type Pic } from '../view/art'
 import { LOOKS } from './crew'
-import { DAY, hunger, isSick, living, progress, stage, threat, type Danger, type Person, type Stage, type Valley } from './sim'
-import { fog } from './view'
+import { HEIGHT, Seats, WIDTH, type Seat } from './seats'
+import { DAY, drifts, hunger, isSick, living, progress, snow, stormy, threat, years, type Person, type Valley, type Years } from './sim'
 
 type RGB = [number, number, number]
 const rgb = (c: RGB | readonly number[], m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * m))).join()})`
-const TOPS = { wonder: 14, percent: 152, crowd: 206, count: 478, house: 558 }
-const CROWD_H = 262
+const LEFT = 4
+const TOP = 204
+const COUNT = 770
+/** What is happening to somebody, worst first. */
+export type State = 'sick' | 'hungry' | 'cold' | 'sooty' | 'glad' | ''
 
-/** The wonder, everyone who lives here, and the house that shows what they're up against. */
+export function stateOf(v: Valley, p: Person): State {
+  if (isSick(v, p)) return 'sick'
+  const starving = hunger(v)
+  if (starving > 0.35 && noise('thin', p.id) < (starving - 0.2) * 1.15) return 'hungry'
+  if (noise('chill', p.id) < (snow(v) - 0.2) * 1.4) return 'cold'
+  if (p.soot && v.hour < p.soot) return 'sooty'
+  return v.phase === 'gold' && noise('glad', p.id) < v.rings / 6 ? 'glad' : ''
+}
+
+/** The wonder, and everyone who lives here. Whatever happens to the valley happens to them. */
 export class Side {
   readonly pic: Pic
+  readonly seats = new Seats()
   private g: CanvasRenderingContext2D
   private wonder = ''
   private crowd = ''
+  private count = -1
   private faces: Pic
   private fg: CanvasRenderingContext2D
-  /** Where bubbles rise from. */
   private ill: [number, number][] = []
-  private home = new Home()
-  private drawn = 0
+  private burnt: [number, number][] = []
+  private chilled: { seat: Seat; who: Person; state: State; age: Years }[] = []
+  private moves = 0
+  /** Fades out and in again when everyone has to move. */
+  private light = 1
+  private deep = { cold: 0, flood: 0, sand: 0, hunger: 0 }
+  private was = 0
   constructor() {
     [this.pic, this.g] = canvas(158, 800);
-    [this.faces, this.fg] = canvas(158, CROWD_H + 6)
+    [this.faces, this.fg] = canvas(WIDTH, HEIGHT)
   }
 
   draw(v: Valley, now: number) {
     this.progress(v)
-    const moved = this.people(v)
-    if (now - this.drawn < 66 && !moved) return
-    this.drawn = now
+    if (now - this.was < 50) return
+    const dt = Math.min(0.3, (now - this.was) / 1000)
+    this.was = now
+    this.people(v, dt)
     const g = this.g
-    if (moved || this.ill.length) {
-      g.clearRect(0, TOPS.crowd - 6, 158, CROWD_H + 10)
-      g.drawImage(this.faces, 0, TOPS.crowd)
-      // Sickness drifts up off the people who have it.
-      this.ill.forEach(([x, y], n) => {
-        for (let k = 0; k < 3; k++) {
-          const q = (now / 3600 + k / 3 + n * 0.37) % 1
-          const z = k === 0 && q < 0.6 ? 4 : 2
-          g.fillStyle = rgb([190, 232, 84], 1 - q * 0.55)
-          g.fillRect(((x - 6 + k * 5 + Math.sin(q * 6 + n) * 4) >> 1) * 2, Math.max(TOPS.crowd - 4, ((TOPS.crowd + y + 6 - q * 30) >> 1) * 2), z, z)
-        }
-      })
+    const t = now / 1000
+    g.clearRect(0, TOP - 8, 158, HEIGHT + 12)
+    g.save()
+    g.beginPath()
+    g.rect(0, TOP - 8, 158, HEIGHT + 12)
+    g.clip()
+    g.translate(LEFT, TOP)
+    g.globalAlpha = this.light
+    g.drawImage(this.faces, 0, 0)
+    g.globalAlpha = 1
+    this.graves(g, v)
+    // A few at a time shiver.
+    for (const c of this.chilled) {
+      if (Math.floor(t / 1.7 + c.who.id * 0.37) % 4) continue
+      const [x, y] = this.seats.spot(c.seat)
+      if (this.seats.plan.size >= BIG) { g.fillStyle = 'rgb(4,3,3)'; g.fillRect(x, y, this.seats.plan.size, this.seats.plan.size) }
+      face(g, c.who, c.age, c.state, x + (Math.floor(t * 9) % 2 ? 1 : -1), y, this.seats.plan.size)
     }
-    this.home.draw(g, v, now)
+    this.rising(g, t)
+    this.weather(g, v, t, dt)
+    g.restore()
   }
 
   private progress(v: Valley) {
@@ -55,340 +81,229 @@ export class Side {
     if (key === this.wonder) return
     this.wonder = key
     const g = this.g
-    g.clearRect(0, 0, 158, TOPS.crowd - 8)
+    g.clearRect(0, 0, 158, TOP - 8)
     const b = building(v.site.kind)
     const z = 4
     const left = 79 - (b.art.width * z) / 2
     g.globalAlpha = p ? 0.3 : 0.2
-    g.drawImage(b.art, left, TOPS.wonder, b.art.width * z, b.art.height * z)
+    g.drawImage(b.art, left, 14, b.art.width * z, b.art.height * z)
     g.globalAlpha = 1
-    for (const s of b.stones.slice(0, Math.floor(b.stones.length * p + 1e-6))) g.drawImage(b.art, s.x * 2, s.y * 2, 2, 2, left + s.x * 2 * z, TOPS.wonder + s.y * 2 * z, 2 * z, 2 * z)
-    if (p) letters(g, `${Math.floor(p * 100)}%`, 79, TOPS.percent, 4, css('S'))
+    for (const s of b.stones.slice(0, Math.floor(b.stones.length * p + 1e-6))) g.drawImage(b.art, s.x * 2, s.y * 2, 2, 2, left + s.x * 2 * z, 14 + s.y * 2 * z, 2 * z, 2 * z)
+    if (p) letters(g, `${Math.floor(p * 100)}%`, 79, 152, 4, css('S'))
     g.fillStyle = css('b')
-    g.fillRect(14, 190, 130, 4)
-    g.fillRect(14, 516, 130, 4)
+    g.fillRect(14, 188, 130, 4)
   }
 
-  /** One face for each person. They get smaller as there are more. */
-  private people(v: Valley): boolean {
-    const all = living(v)
-    const n = all.length
-    const starving = hunger(v)
-    const hungry = (p: Person) => starving > 0.35 && noise('thin', p.id) < (starving - 0.2) * 1.15
-    const sick = new Set(all.filter((p) => isSick(v, p)))
-    const child = (p: Person) => v.hour - p.born < 5 * DAY
-    const small = v.people.length > 24
-    const cast = small ? v.people : all
-    const key = cast.map((p) => (p ? `${p.id}${sick.has(p) ? 's' : hungry(p) ? 'h' : ''}${child(p) ? 'c' : ''}` : '-')).join()
-    if (key === this.crowd) return false
+  private people(v: Valley, dt: number) {
+    const n = living(v).length
+    if (n !== this.count) {
+      this.count = n
+      this.g.clearRect(0, TOP + HEIGHT + 4, 158, 40)
+      if (n) letters(this.g, String(n), 79, COUNT, 3, css('B'))
+    }
+    this.seats.update(v)
+    if (this.seats.moves !== this.moves) { this.moves = this.seats.moves; this.light = 0 }
+    this.light = Math.min(1, this.light + dt * 1.3)
+    const cast = this.seats.seats.filter((s) => s.who).map((s) => ({ seat: s, who: s.who!, state: stateOf(v, s.who!), age: years(v, s.who!) }))
+    const key = `${this.moves}|${cast.map((c) => `${c.who.id}${c.state}${c.age}`).join()}`
+    if (key === this.crowd) return
     this.crowd = key
-    const g = this.fg
-    g.clearRect(0, 0, 158, CROWD_H + 6)
     this.ill = []
-    const face = (p: Person, x: number, y: number, size: number) => {
-      const bad = sick.has(p)
-      if (bad) { g.fillStyle = 'rgb(54,72,24)'; g.fillRect(x - 1, y - 2, size + 2, size + 2); this.ill.push([x + size / 2, y + 4]) }
-      const tint = bad ? '@SZWZOZYZRzrzBzbzGZ' : hungry(p) ? '@SgWgOhYhRarkBhbaGh' : ''
-      g.drawImage(pic(portrait(p, child(p)) + tint), x, y, size, size)
+    this.burnt = []
+    this.chilled = cast.filter((c) => c.state === 'cold')
+    const g = this.fg
+    const { size } = this.seats.plan
+    g.clearRect(0, 0, WIDTH, HEIGHT)
+    // The sick sit in a green glow, which runs together where a fever has spread.
+    for (const c of cast) if (c.state === 'sick') {
+      const [x, y] = this.seats.spot(c.seat)
+      g.fillStyle = 'rgb(48,66,22)'
+      g.fillRect(x - 3, y - 4, size + 6, size + 7)
     }
-    if (n && n <= 2) all.forEach((p, k) => face(p, 10 + k * 70 + (n === 1 ? 35 : 0), (CROWD_H - 64) / 2, 64))
-    else if (n <= 6) all.forEach((p, k) => face(p, n % 2 && k === n - 1 ? 55 : 24 + (k % 2) * 62, Math.floor((CROWD_H - Math.ceil(n / 2) * 60) / 2) + Math.floor(k / 2) * 60, 48))
-    else if (!small) all.forEach((p, k) => face(p, 9 + (k % 4) * 36, Math.floor((CROWD_H - Math.ceil(n / 4) * 38) / 2) + Math.floor(k / 4) * 38, 32))
-    else {
-      const total = cast.length
-      const z = total <= 45 ? 3 : 2
-      const per = z === 3 ? 5 : 8
-      const rows = Math.ceil(total / per)
-      const step = Math.min(z === 3 ? 28 : 19, Math.floor((CROWD_H - 20) / Math.max(1, rows - 1)))
-      const top = Math.max(0, Math.floor((CROWD_H - rows * step) / 2))
-      const packed = total > 110
-      cast.forEach((p, k) => {
-        if (!p) return
-        const row = Math.floor(k / per)
-        const x = (k % per) * (z === 3 ? 28 : packed ? 17 : 18) + (z === 3 ? 11 : 8) + (packed && row % 2 ? 7 : 0)
-        const y = top + row * step
-        const bad = sick.has(p)
-        if (bad) { g.fillStyle = 'rgb(66,90,26)'; g.fillRect(x - 1, y - 1, 8 * z + 2, 9 * z + 1); this.ill.push([x + 4 * z, y]) }
-        mini(g, p.id, x, y, z, bad ? 'sick' : hungry(p) ? 'hungry' : '')
-      })
+    for (const c of cast) {
+      const [x, y] = this.seats.spot(c.seat)
+      face(g, c.who, c.age, c.state, x, y, size)
+      if (c.state === 'sick') this.ill.push([x + size / 2, y + 4])
+      if (c.state === 'sooty') this.burnt.push([x + size / 2, y + 2])
     }
-    this.g.clearRect(0, TOPS.count - 8, 158, 40)
-    if (n) letters(this.g, String(n), 79, TOPS.count, 3, css('B'))
-    return true
+  }
+
+  /** Someone who died leaves a grave marker for a day, and then an empty place. */
+  private graves(g: CanvasRenderingContext2D, v: Valley) {
+    for (const o of v.lost) this.gone.has(o.id) || this.gone.set(o.id, o.hour)
+    for (const [id, hour] of this.gone) if (v.hour - hour > DAY || v.hour < hour) this.gone.delete(id)
+    for (const s of this.seats.seats) {
+      if (s.who) { this.sat.set(s, s.who.id); continue }
+      const id = this.sat.get(s)
+      const hour = id === undefined ? undefined : this.gone.get(id)
+      if (hour === undefined) continue
+      const [x, y] = this.seats.spot(s)
+      const { size } = this.seats.plan
+      const old = (v.hour - hour) / DAY
+      g.globalAlpha = Math.min(1, old * 5, (1 - old) * 3) * 0.9 * this.light
+      g.drawImage(pic('T3,2'), x + size * 0.1, y + size * 0.1, size * 0.8, size * 0.8)
+      g.globalAlpha = 1
+    }
+  }
+  private gone = new Map<number, number>()
+  private sat = new WeakMap<Seat, number>()
+
+  /** Bubbles off the sick, and smoke off the burnt. */
+  private rising(g: CanvasRenderingContext2D, t: number) {
+    const many = this.ill.length > 40 ? 2 : 3
+    this.ill.forEach(([x, y], n) => {
+      for (let k = 0; k < many; k++) {
+        const q = (t * 0.28 + k / many + n * 0.37) % 1
+        const z = k === 0 && q < 0.6 ? 4 : 2
+        g.fillStyle = rgb([190, 232, 84], 1 - q * 0.55)
+        g.fillRect(((x - 6 + k * 5 + Math.sin(q * 6 + n) * 4) >> 1) * 2, ((y + 6 - q * 34) >> 1) * 2, z, z)
+      }
+    })
+    this.burnt.forEach(([x, y], n) => {
+      for (let k = 0; k < 3; k++) {
+        const q = (t * 0.2 + k / 3 + n * 0.29) % 1
+        const z = 2 + Math.floor(q * 4) * 2
+        g.fillStyle = `rgba(120,112,116,${0.75 * (1 - q)})`
+        g.fillRect(((x + Math.sin(q * 5 + n + k) * 5) >> 1) * 2 - z / 2, ((y - q * 34) >> 1) * 2, z, z)
+      }
+    })
+  }
+
+  // ---- What the weather does to them. It never covers more than half the crowd.
+  private weather(g: CanvasRenderingContext2D, v: Valley, t: number, dt: number) {
+    const danger = threat(v)
+    const want = {
+      cold: v.empty === null ? snow(v) : 0,
+      flood: danger?.kind === 'flood' ? danger.level : 0,
+      sand: v.empty === null ? (stormy(v) ? 0.25 + drifts(v) * 0.75 : drifts(v) * 0.8) : 0,
+      hunger: v.empty === null ? hunger(v) : 0,
+    }
+    for (const k of ['cold', 'flood', 'sand', 'hunger'] as const) this.deep[k] += (want[k] - this.deep[k]) * Math.min(1, dt * 0.8)
+    const rows = this.seats.seats.filter((s) => s.who).map((s) => this.seats.spot(s)[1])
+    if (!rows.length) return
+    const top = Math.min(...rows)
+    const middle = (top + Math.max(...rows) + this.seats.plan.size) / 2
+    /** Where the surface is. It fills from the floor up to the middle of the crowd. */
+    const level = (k: number) => HEIGHT + 4 - Math.min(1, k) * (HEIGHT + 4 - middle - 2)
+    const { cold, flood, sand, hunger: hungry } = this.deep
+    const z = 3
+    if (cold > 0.02) {
+      const y0 = level(cold)
+      for (let x = 0; x < WIDTH + z; x += z) {
+        const y = Math.round((y0 + Math.sin(x * 0.07 + 1) * 6 + Math.sin(x * 0.19) * 3) / z) * z
+        g.fillStyle = css('I')
+        g.fillRect(x, y, z, HEIGHT + 6 - y)
+        g.fillStyle = css('W')
+        g.fillRect(x, y, z, z * 2)
+        if ((x / z) % 4 === 0) { g.fillStyle = css('i'); for (let b = y + 15 + ((x * 7) % 21); b < HEIGHT; b += 36) g.fillRect(x, b, z * 2, z) }
+      }
+      g.fillStyle = css('W')
+      for (let n = 0; n < 12 + 60 * cold; n++) {
+        const u = noise('panel', n)
+        g.fillRect(Math.round((n * 53 + t * (4 + 22 * cold) * (0.5 + u)) % WIDTH), Math.round((n * 71 + t * (20 + 34 * u)) % (HEIGHT + 6)) - 4, n % 4 ? 2 : 3, n % 4 ? 2 : 3)
+      }
+    }
+    if (flood > 0.02) {
+      const y0 = Math.round(level(flood) / z) * z
+      g.fillStyle = 'rgba(38,58,122,.72)'
+      g.fillRect(-LEFT, y0, WIDTH + LEFT * 2, HEIGHT + 6 - y0)
+      for (let y = y0, n = 0; y < HEIGHT; y += 18, n++) for (let x = -30; x < WIDTH; x += 30) {
+        g.fillStyle = n ? 'rgba(138,143,196,.75)' : css('W')
+        g.fillRect(Math.round((x + (n % 2) * 15 + ((t * 6) % 30)) / z) * z, y + (Math.sin(t * 1.3 + x * 0.05 + n) > 0 ? z : 0), 12, z)
+      }
+      g.fillStyle = 'rgba(138,143,196,.7)'
+      for (let n = 0; n < 26 * flood; n++) g.fillRect((n * 41) % WIDTH, ((n * 67 + t * 210) % (y0 + 20)) - 10, 2, 9)
+    }
+    if (sand > 0.02) {
+      for (let x = 0; x < WIDTH + z; x += z) {
+        // It drifts in from the left, as it does in the valley.
+        const y = Math.round((level(sand * (1.12 - (x / WIDTH) * 0.62)) + Math.sin(x * 0.12) * 3) / z) * z
+        g.fillStyle = 'rgb(214,170,102)'
+        g.fillRect(x, y, z, HEIGHT + 6 - y)
+        g.fillStyle = css('S')
+        g.fillRect(x, y, z, z)
+        if ((x / z) % 5 === 0) { g.fillStyle = css('n'); for (let b = y + 12 + ((x * 5) % 24); b < HEIGHT; b += 39) g.fillRect(x, b, z * 3, z) }
+      }
+      const gale = stormy(v) ? 1 : 0.15
+      g.fillStyle = 'rgba(240,208,146,.85)'
+      for (let n = 0; n < 60 * gale; n++) g.fillRect(((n * 47 + t * (120 + (n % 5) * 34)) % (WIDTH + 30)) - 15, (n * 83 + Math.sin(t + n) * 6) % HEIGHT, 6 + (n % 3) * 3, 2)
+      if (gale === 1) { g.fillStyle = 'rgba(206,160,94,.2)'; g.fillRect(-LEFT, -8, 158, HEIGHT + 12) }
+    }
+    if (hungry > 0.4) {
+      // Crows wait along the top of the crowd.
+      const heads = new Map<number, number>()
+      for (const s of this.seats.seats) if (s.who) { const [x, y] = this.seats.spot(s); heads.set(x, Math.min(heads.get(x) ?? 9999, y)) }
+      const perches = [...heads].sort((a, b) => a[1] - b[1] || a[0] - b[0])
+      const big = 32
+      for (let n = 0; n < Math.min(perches.length, Math.floor(hungry * 5 - 1)); n++) {
+        const [x, y] = perches[(n * 2) % perches.length]
+        g.drawImage(pic(`=perch${Math.floor(t * 0.7 + n * 0.37) % 4 ? 0 : 1}@WgBhbh`), x + this.seats.plan.size / 2 - 16 + (n >= perches.length / 2 ? 6 : 0), Math.max(-6, y - big + 6), big, big)
+      }
+    }
   }
 }
 
+// ---- Faces ----------------------------------------------------------------
 const HAIR = ['r', 'O', 'b', 'r', 'k']
 const CLOTH = ['G', 'R', 'b', 'O']
-/** A face from the pack or one of ours, always the same for the same person. */
-function portrait(p: Person, child: boolean): string {
-  const [h, c] = [HAIR[hash('hair', p.id) % HAIR.length], CLOTH[hash('cloth', p.id) % CLOTH.length]]
-  if (child) return p.id % 3 === 0 ? `=baby@Hr${`C${'BGO'[p.id % 3]}`}Db` : `=${p.id % 2 ? 'girl' : 'boy'}@H${h}C${c}`
+const TINT: Record<State, string> = {
+  sick: '@SZWZOZYZRzrzBzbzGZkz', hungry: '@SgWgOhYhRarkBhbaGhNgng', cold: '@SBOBYB', sooty: '@SnNnWgOrYn', glad: '', '': '',
+}
+const BIG = 32
+/** Draws one person, however old they are and whatever is happening to them. */
+export function face(g: CanvasRenderingContext2D, p: Person, age: Years, state: State, x: number, y: number, size: number) {
+  if (size < BIG) { mini(g, p.id, age, state, x, y); return }
+  const [h, c] = [age === 'old' ? 'g' : HAIR[hash('hair', p.id) % HAIR.length], CLOTH[hash('cloth', p.id) % CLOTH.length]]
   // The one you see on the map wears the same clothes.
   const look = LOOKS[p.id % LOOKS.length]
-  return look === 10 || (p.id % 5 === 3 && look !== 7) ? `=woman@H${h}C${c}` : `C0,${look}`
+  const woman = look === 10 || p.id % 5 === 3
+  const name = age === 'baby' ? `=baby@Hr${['CB', 'CG', 'CO'][p.id % 3]}Db`
+    : age === 'child' ? `=${p.id % 2 ? 'girl' : 'boy'}@H${h}C${c}`
+      : woman ? `=woman@H${h}C${c}` : age === 'old' ? 'C0,7' : `C0,${look}`
+  g.drawImage(pic(name + TINT[state]), x, y, size, size)
+  const u = size / 16
+  const dot = (a: number, b: number, w: number, d: number, color: string) => { g.fillStyle = css(color); g.fillRect(x + a * u, y + b * u, w * u, d * u) }
+  const crown = age === 'baby' ? 4 : age === 'child' ? 3 : 0
+  const small = age === 'baby' || age === 'child'
+  // Below the eyes.
+  const cheek = small ? 10 : 9
+  if (state === 'hungry') { dot(small ? 4 : 3, cheek, 1, 2, 'k'); dot(small ? 11 : 12, cheek, 1, 2, 'k') }
+  if (state === 'sooty') { dot(5, cheek + 1, 2, 1, 'k'); dot(10, cheek - 1, 2, 1, 'k'); dot(6, crown + 4, 1, 1, 'k'); dot(9, crown + 1, 3, 1, 'k') }
+  if (state === 'cold') { dot(small ? 4 : 3, crown, small ? 8 : 10, 2, 'W'); dot(small ? 3 : 2, crown + 1, small ? 10 : 12, 2, 'W'); dot(4, crown + 3, 2, 1, 'I'); dot(9, crown + 3, 3, 1, 'I') }
+  if (state === 'glad') {
+    // A gold band with a jewel, and a smile.
+    dot(small ? 4 : 3, crown + 2, small ? 8 : 10, 1, 'Y')
+    dot(7, crown + 1, 2, 2, p.id % 2 ? 'R' : 'B')
+    if (age !== 'baby') { const m = small ? 12 : 11; dot(6, m, 4, 1, 'W'); dot(5, m - 1, 1, 1, 'R'); dot(10, m - 1, 1, 1, 'R') }
+  }
 }
-/** A face small enough for a crowd, eight dots wide. */
-function mini(g: CanvasRenderingContext2D, id: number, x: number, y: number, z: number, mood: string) {
+
+/** A face small enough for a crowd: eight dots wide. */
+function mini(g: CanvasRenderingContext2D, id: number, age: Years, state: State, x: number, y: number) {
   const s = hash('mini', id)
   const pick = (from: string, shift: number) => COLOR[from[(s >>> shift) % from.length]]
-  const fade = (c: readonly number[]) => (mood === 'hungry' ? rgb(Array(3).fill(((c[0] + c[1] + c[2]) / 3) * 0.6)) : rgb(c))
-  const hair = fade(pick('rrObGhOW', 0))
-  const skin = mood === 'sick' ? css('Z') : fade(COLOR.S)
+  const gray = (c: readonly number[]) => rgb(Array(3).fill(((c[0] + c[1] + c[2]) / 3) * 0.6))
+  const plain = (c: readonly number[]) => (state === 'hungry' ? gray(c) : rgb(c))
+  const small = age === 'baby' || age === 'child'
+  const z = small ? 2 : 3
+  // Little ones sit low, and grow up into their place.
+  if (small) { x += 4; y += 8 }
+  const hair = state === 'sick' ? css('z') : plain(age === 'old' ? (id % 2 ? COLOR.W : COLOR.g) : pick('rrObGkOr', 0))
+  const skin = state === 'sick' ? css('Z') : state === 'cold' ? css('B') : state === 'sooty' ? css('n') : plain(COLOR.S)
   const dot = (a: number, b: number, w: number, h: number, c: string) => { g.fillStyle = c; g.fillRect(x + a * z, y + b * z, w * z, h * z) }
   dot(1, 0, 6, 3, hair)
   dot(1, 2, 6, 5, skin)
+  if (age === 'baby') dot(0, 0, 8, 2, plain(COLOR.B))
   const long = id % 2 ? 1 : 4
   dot(1, 2, 1, long, hair)
   dot(6, 2, 1, long, hair)
   if (id % 3) dot(2, 2, 4, 1, hair)
   dot(2, 4, 1, 1, css('k'))
   dot(5, 4, 1, 1, css('k'))
-  dot(3, 6, 2, 1, mood === 'sick' ? css('r') : fade(COLOR.O))
-  dot(0, 7, 8, 2, fade(pick('RbGBOrn', 4)))
-}
-
-// ---- The house ------------------------------------------------------------
-const HW = 46
-const HH = 62
-const SKY: Record<Danger | 'none', RGB> = { cold: [40, 42, 74], flood: [30, 34, 62], sand: [92, 66, 42], fire: [46, 24, 26], sick: [48, 60, 34], hunger: [52, 42, 40], none: [44, 56, 72] }
-const GROUND: Record<Danger | 'none', RGB> = { cold: [196, 200, 226], flood: [58, 70, 48], sand: [180, 134, 78], fire: [70, 50, 42], sick: [74, 78, 56], hunger: [126, 98, 64], none: [84, 112, 60] }
-type Shape = 'tent' | 'cabin' | 'town' | 'grand'
-const SHAPE: Record<Stage, Shape> = { camp: 'cabin', hamlet: 'cabin', village: 'cabin', city: 'town', golden: 'grand' }
-
-/** One small house, with whatever threatens the valley happening to it. The more it's swallowed, the worse things are. */
-class Home {
-  private pic: Pic
-  private g: CanvasRenderingContext2D
-  private mist: ImageData
-  private mp: Pic
-  private mg: CanvasRenderingContext2D
-  private kind: Danger | null = null
-  private level = 0
-  /** Fades to dark and back between one threat and the next. */
-  private light = 1
-  private was = 0
-  constructor() {
-    [this.pic, this.g] = canvas(HW, HH);
-    [this.mp, this.mg] = canvas(HW, HH)
-    this.mist = this.mg.createImageData(HW, HH)
-  }
-  private box(x: number, y: number, w: number, h: number, c: string | RGB, m = 1) {
-    this.g.fillStyle = typeof c === 'string' ? css(c) : rgb(c, m)
-    this.g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h))
-  }
-
-  draw(out: CanvasRenderingContext2D, v: Valley, now: number) {
-    const dt = Math.min(0.3, (now - this.was) / 1000)
-    this.was = now
-    const t = now / 1000
-    const next = threat(v)
-    const settled = this.kind === (next?.kind ?? null)
-    // The old trouble eases off before the new one shows.
-    this.level += ((settled ? (next?.level ?? 0) : 0) - this.level) * Math.min(1, dt * (settled ? 0.9 : 2.4))
-    if (!settled && this.level < 0.12) {
-      this.light = Math.max(0, this.light - dt * 1.6)
-      if (!this.light) { this.kind = next?.kind ?? null; this.level = 0 }
-    } else this.light = Math.min(1, this.light + dt * 1.6)
-    const nobody = v.phase === 'dust' || v.empty !== null
-    const shape: Shape = !v.houses.length ? 'tent' : v.rings > 3 ? 'grand' : SHAPE[stage(v)]
-    this.house(shape, this.kind, this.level, t, nobody)
-    out.globalAlpha = 1
-    out.fillStyle = 'rgb(4,3,3)'
-    out.fillRect(10, TOPS.house, HW * 3, HH * 3)
-    out.globalAlpha = 0.25 + 0.75 * this.light
-    out.drawImage(this.pic, 10, TOPS.house, HW * 3, HH * 3)
-    out.globalAlpha = 1
-  }
-
-  private house(shape: Shape, kind: Danger | null, lv: number, t: number, nobody: boolean) {
-    const box = this.box.bind(this)
-    const g = this.g
-    const floor = 52
-    const mood = kind ?? 'none'
-    const ground = GROUND[mood]
-    box(0, 0, HW, HH, SKY[mood])
-    box(0, floor, HW, HH - floor, ground)
-    for (let n = 0; n < 16; n++) box(hash('bit', n) % HW, floor + (hash('row', n) % 10), 2, 1, ground, n % 2 ? 0.8 : 1.18)
-    let lit = nobody ? 'k' : kind === null || kind === 'cold' || lv < 0.5 ? 'Y' : kind === 'flood' || kind === 'sand' ? 'O' : 'r'
-    if (kind === 'hunger') lit = lv < 0.5 ? 'O' : 'k'
-    const wins: number[][] = []
-    const win = (x: number, y: number, w = 8, h = 8) => { box(x - 1, y - 1, w + 2, h + 2, shape === 'grand' ? 'n' : 'r'); box(x, y, w, h, lit); wins.push([x, y, w, h]) }
-    let door = [18, 38]
-    let roof = [8, 26]
-    let chimney = 0
-    if (shape === 'tent') {
-      for (let y = 0; y < 26; y++) {
-        const w = Math.floor(3 + y * 1.25)
-        box(23 - (w >> 1), floor - 26 + y, w, 1, y % 6 ? 'n' : 'O')
-        if (y > 8) { const o = Math.floor((y - 8) * 0.55); box(23 - (o >> 1), floor - 26 + y, Math.max(1, o), 1, lit) }
-      }
-      box(22, floor - 29, 2, 4, 'O')
-    } else if (shape === 'cabin') {
-      box(9, 34, 28, 18, 'R')
-      for (let y = 36; y < 52; y += 4) box(9, y, 28, 1, 'r')
-      box(30, 15, 5, 12, 'b')
-      box(29, 14, 7, 2, 'B')
-      for (let y = 0; y < 15; y++) { const w = 6 + y * 2; box(23 - (w >> 1), 19 + y, w, 1, y % 4 ? 'O' : 'R') }
-      box(5, 33, 36, 2, 'r')
-      win(12, 38)
-      box(23, 39, 10, 13, 'r')
-      box(24, 40, 8, 12, 'O')
-      box(30, 46, 1, 1, 'Y')
-      roof = [5, 19]
-      door = [24, 40]
-      chimney = 14
-    } else if (shape === 'town') {
-      box(8, 22, 30, 30, 'n')
-      for (const x of [8, 22, 37]) box(x, 22, 1, 30, 'R')
-      box(8, 36, 30, 1, 'R')
-      box(30, 4, 5, 12, 'b')
-      box(29, 3, 7, 2, 'B')
-      for (let y = 0; y < 12; y++) { const w = 10 + y * 2; box(23 - (w >> 1), 10 + y, w, 1, y % 4 ? 'R' : 'r') }
-      box(6, 21, 34, 2, 'r')
-      win(11, 26)
-      win(27, 26)
-      win(11, 40)
-      box(25, 39, 10, 13, 'r')
-      box(26, 40, 8, 12, 'O')
-      box(32, 46, 1, 1, 'Y')
-      roof = [6, 10]
-      door = [26, 40]
-      chimney = 3
-    } else {
-      box(5, 20, 36, 32, 'S')
-      box(5, 20, 36, 2, 'Y')
-      box(3, 16, 40, 4, 'O')
-      box(3, 16, 40, 1, 'Y')
-      box(9, 10, 28, 6, 'O')
-      box(9, 10, 28, 1, 'Y')
-      box(20, 3, 6, 7, 'R')
-      box(22, 0, 2, 3, 'Y')
-      for (const x of [5, 14, 30, 39]) box(x, 22, 3, 30, 'W')
-      win(9, 25, 5, 8)
-      win(32, 25, 5, 8)
-      win(20, 25, 7, 8)
-      box(17, 38, 12, 14, 'r')
-      box(18, 39, 10, 13, 'O')
-      box(22, 45, 2, 2, 'Y')
-      box(0, 50, 46, 2, 'N')
-      roof = [3, 10]
-    }
-    if (kind === null) this.calm(shape, t, chimney, nobody)
-    else if (kind === 'hunger') this.hungry(shape, lv, t, roof)
-    else if (kind === 'sick') this.sick(lv, t, wins, door, chimney)
-    else if (kind === 'cold') {
-      if (shape !== 'tent') for (let y = 0; y < 3; y++) { const w = shape === 'grand' ? 40 : 36 - (3 - y) * 8; box(23 - (w >> 1), roof[1] + (shape === 'cabin' ? 9 : 7) + y * 2, w, 2, 'W') }
-      const top = floor + 4 - lv * (shape === 'cabin' ? 30 : 36)
-      for (let x = 0; x < HW; x++) {
-        const y = Math.round(top + Math.sin(x * 0.33 + 1) * 2 - Math.abs(x - 20) * 0.12 + (x % 5 ? 0 : 2))
-        box(x, y, 1, HH - y, 'I')
-        box(x, y, 1, 2, 'W')
-        if (x % 4 === 0) box(x, y + 5 + (x % 7), 2, 1, 'B')
-      }
-      for (let n = 0; n < 14 + 34 * lv; n++) box((n * 17 + t * (2 + lv * 9)) % HW, (n * 23 + t * (7 + noise('f', n) * 9)) % HH, 1, 1, 'W')
-    } else if (kind === 'flood') {
-      const top = Math.round(HH - 5 - lv * 32)
-      for (let n = 0; n < 12 + 20 * lv; n++) box((n * 13) % HW, (n * 19 + t * 60) % HH, 1, 3, 'B')
-      g.fillStyle = 'rgba(38,58,122,.84)'
-      g.fillRect(0, top, HW, HH - top)
-      for (let y = top; y < HH; y += 5) for (let x = -10; x < HW; x += 10) box(x + (((y - top) / 5) % 2) * 5 + ((t * 2) % 10), y, 4, 1, y > top ? 'B' : 'W')
-    } else if (kind === 'sand') {
-      for (let x = 0; x < HW; x++) {
-        const y = Math.round(floor + 3 - lv * (34 - x * 0.55) + Math.sin(x * 0.5) * 1.3)
-        box(x, y, 1, HH - y, [214, 170, 102])
-        box(x, y, 1, 1, 'S')
-        if (x % 5 === 0) box(x, y + 4 + (x % 6), 3, 1, 'n')
-      }
-      for (let n = 0; n < 16 + 50 * lv; n++) box(((n * 29 + t * (30 + (n % 5) * 9)) % (HW + 6)) - 4, (n * 37) % HH, 2 + (n % 3), 1, 'N')
-      g.fillStyle = `rgba(206,160,94,${0.1 + 0.2 * lv})`
-      g.fillRect(0, 0, HW, HH)
-    } else {
-      for (let n = 0; n < 7; n++) { const q = (t * 0.22 + n / 7) % 1; box(20 + Math.sin(q * 5 + n) * 3 - q * 6 + (n % 3) * 5, roof[1] - 2 - q * 18, 3 + q * 5, 3 + q * 4, [84, 79, 86], 1 - q * 0.4) }
-      const beat = Math.floor(t * 4) % 2
-      if (lv > 0.25) for (let n = 0; n < (lv < 0.6 ? 1 : 3); n++) g.drawImage(pic(`A${(beat + n) % 2},18`), lv < 0.6 ? 17 : 6 + n * 11, roof[1] - 3 + (n % 2) * 4)
-      if (lv > 0.8) for (const x of [8, 24]) g.drawImage(pic(`A${beat},18`), x, 34)
-    }
-  }
-
-  private calm(shape: Shape, t: number, chimney: number, nobody: boolean) {
-    for (const x of [6, 12, 16, 20, 30, 36]) { this.box(x, 55 + (x % 3), 1, 3, 'G'); this.box(x - 1, 54 + (x % 3), 3, 1, 'YRWOYR'[x % 6]) }
-    if (nobody) return
-    if (chimney) for (let n = 0; n < 4; n++) { const q = (t * 0.12 + n / 4) % 1; this.box(31 + Math.sin(q * 6 + n) * 1.5, chimney - 2 - q * 16, 2 + q * 4, 2 + q * 2, [130, 134, 146], 1 - q * 0.45) }
-    // Jars of food by the door.
-    if (shape !== 'tent') for (const [x, y] of shape === 'grand' ? [[0, 50], [41, 50]] : [[1, 52], [1, 47], [37, 52], [41, 52], [39, 47]]) { this.box(x, y + 1, 4, 4, 'O'); this.box(x + 1, y, 2, 1, 'Y'); this.box(x, y + 1, 1, 3, 'Y') }
-  }
-
-  /** A bowl that empties, in front of a house that's losing its color. */
-  private hungry(shape: Shape, lv: number, t: number, roof: number[]) {
-    const g = this.g
-    const box = this.box.bind(this)
-    g.globalCompositeOperation = 'saturation'
-    g.fillStyle = `rgba(128,128,128,${Math.min(0.88, lv * 0.92)})`
-    g.fillRect(0, 0, HW, HH)
-    g.globalCompositeOperation = 'source-over'
-    g.fillStyle = `rgba(30,24,22,${lv * 0.25})`
-    g.fillRect(0, 0, HW, HH)
-    const spots = shape === 'cabin' ? [[18, 17], [31, 11], [11, 24], [27, 17]] : shape === 'town' ? [[14, 8], [31, 0], [8, 17], [26, 7]] : [[12, 8], [28, 8], [5, 14], [36, 14]]
-    for (let n = 0; n < Math.floor(lv * 5 - 1); n++) {
-      const [x, a] = spots[n % 4]
-      const y = a + (Math.floor(t * 0.8 + n * 1.7) % 5 === 0 ? 1 : 0)
-      box(x, y, 4, 2, 'k')
-      box(x + (n % 2 ? 3 : 0), y - 1, 2, 2, 'k')
-      box(x + (n % 2 ? 5 : -1), y, 1, 1, 'O')
-      box(x + 1, y + 2, 1, 1, 'k')
-    }
-    void roof
-    if (lv < 0.85) {
-      const top = Math.floor(39 + lv * 15)
-      for (let y = top; y < 52; y++) { const w = 28 * Math.min(1, ((y - top + 2) / (lv < 0.5 ? 11 : 5)) ** 0.5); box(23 - w / 2, y, w, 1, (y + top) % 3 ? 'Y' : 'O') }
-      for (let n = 0; n < (lv < 0.5 ? 6 : 2); n++) box(12 + ((n * 7) % 22), lv < 0.5 ? top + 4 + ((n * 5) % 6) : 50, 2, 2, 'ROG'[n % 3])
-    }
-    if (lv < 0.5) for (let n = 0; n < 3; n++) for (let q = 0; q < 3; q++) box(15 + n * 8 + 1.5 * Math.sin(t * 1.6 + q * 1.9 + n), 36 - q * 3 - (n % 2), 1, 2, [190, 180, 170])
-    box(6, 51, 34, 2, 'W')
-    box(7, 53, 32, 3, 'B')
-    box(10, 56, 26, 2, 'B')
-    box(14, 58, 18, 2, 'b')
-    if (lv >= 0.85) {
-      box(8, 51, 30, 2, 'k')
-      box(13, 50, 9, 1, 'W')
-      box(12, 49, 2, 3, 'W')
-      box(21, 49, 2, 3, 'W')
-    }
-  }
-
-  private sick(lv: number, t: number, wins: number[][], door: number[], chimney: number) {
-    const box = this.box.bind(this)
-    const d = this.mist.data
-    for (let y = 0; y < HH; y++) for (let x = 0; x < HW; x++) {
-      const o = (y * HW + x) * 4
-      const a = Math.max(0, Math.min(1, fog(x, y, t, 0.55) * 1.5 - 0.3)) * Math.max(0, Math.min(1, (y - (54 - lv * 46)) / 14)) * (0.35 + 0.5 * lv)
-      d[o] = 150
-      d[o + 1] = 196
-      d[o + 2] = 58
-      d[o + 3] = Math.round(a * 5) * 51
-    }
-    this.mg.putImageData(this.mist, 0, 0)
-    this.g.drawImage(this.mp, 0, 0)
-    const spots = [...wins, [door[0] + 1, door[1] + 2, 8, 8]]
-    spots.slice(0, Math.max(1, Math.ceil(spots.length * lv))).forEach(([x, y, w, h], n) => {
-      box(x, y, w, h, 'k')
-      const a = x + ((w - 6) >> 1)
-      box(a, y + 1, 6, h - 1, 'Z')
-      box(a, y + 1, 6, 2, 'rbO'[n % 3])
-      box(a + 1, y + 4, 1, 1, 'k')
-      box(a + 4, y + 4, 1, 1, 'k')
-      box(a + 2, y + 6, 2, 1, 'R')
-    })
-    for (let n = 0; n < 6; n++) {
-      const q = (t * 0.22 + n / 6) % 1
-      const z = 3 + q * 6 * (0.5 + lv)
-      box((chimney ? 31 : 22) + Math.sin(q * 5 + n) * 2 - q * 8, (chimney || 24) - 2 - q * (12 + 6 * lv), z, z, [150, 196, 58], 1 - q * 0.6)
-    }
-    for (let n = 0; n < 5 + lv * 14; n++) {
-      const q = (t * 0.26 + n * 0.37) % 1
-      box(((n * 17 + 5) % 44) + Math.sin(q * 6 + n) * 1.5, 58 - q * 40, n % 3 ? 1 : 2, n % 3 ? 1 : 2, [206, 236, 110], 1 - q * 0.45)
-    }
-    if (lv > 0.8) for (const x of [-2, 34]) this.g.drawImage(pic('T3,2'), x, 47)
-  }
+  if (state === 'glad') { dot(3, 6, 2, 1, css('W')); dot(2, 5, 1, 1, css('O')); dot(5, 5, 1, 1, css('O')) } else dot(3, 6, 2, 1, state === 'sick' ? css('z') : state === 'cold' ? css('b') : plain(COLOR.O))
+  dot(0, 7, 8, small ? 1 : 2, state === 'glad' && id % 3 === 0 ? css('Y') : state === 'sick' ? css('z') : plain(pick('RbGBOrn', 4)))
+  if (state === 'hungry') { dot(1, 5, 1, 1, css('k')); dot(6, 5, 1, 1, css('k')) }
+  if (state === 'cold') { dot(1, 0, 6, 1, css('W')); dot(0, 1, 8, 1, css('W')); dot(5, 2, 2, 1, css('W')) }
+  if (state === 'sooty') { dot(2, 5, 1, 1, css('k')); dot(4, 3, 2, 1, css('k')); dot(1, 1, 3, 1, css('k')) }
+  if (state === 'glad' && age !== 'baby') { dot(1, 1, 6, 1, css('Y')); if (id % 4 === 0) dot(3, 0, 2, 1, css('Y')) }
 }
