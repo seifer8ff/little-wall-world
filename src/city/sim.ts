@@ -7,13 +7,19 @@ import { heaps, layGround, newQuarter, rubbleOf, shore, type Ground } from './la
  * Runs an hour at a time and knows nothing about drawing.
  */
 export const DAY = 24
+/**
+ * How much slower the slow things go: lives, growing, the pyramid and the
+ * golden age. Weather, harvests and trouble keep their own pace, so there's
+ * something new to see every day, and still weeks in every age.
+ */
+export const LONG = 3
 /** Stones in the finished pyramid. */
 export const STONES = 1000
 
 export type Phase = 'dust' | 'grow' | 'build' | 'gold' | 'flood' | 'after'
 export const PHASES: Phase[] = ['dust', 'grow', 'build', 'gold', 'flood', 'after']
 /** Days each part lasts. Growing and building take as long as they take. */
-const LASTS: Partial<Record<Phase, number>> = { dust: 2, gold: 11, flood: 4, after: 4.5 }
+export const LASTS: Partial<Record<Phase, number>> = { dust: 2, gold: 11 * LONG, flood: 4, after: 4.5 }
 export type Stage = 'camp' | 'hamlet' | 'village' | 'city' | 'golden'
 
 export type Kind = 'good' | 'bad' | 'sad' | 'water' | 'gold' | 'sick'
@@ -88,6 +94,8 @@ export interface Valley extends Ground {
   crushed: number[]
   /** When it groaned. It falls most of a day later. */
   groaned: number | null
+  /** What stood here before this age. */
+  old: Valley['site'] | null
   /** Houses it flattened, and when. */
   flat: { plot: number; hour: number }[]
   /** The first plot of the quarter built where it stood, once there is one. */
@@ -130,7 +138,7 @@ export function newValley(seed: number): Valley {
     ...ground, seed, hour: 0, phase: 'dust', since: 0, people: [], houses: [], food: 6,
     farms: ground.fields.map((f, n) => ({ ...f, opened: null, sown: 0, ripens: ROUND, turn: (n * 0.618 + noise(seed, 'turn')) % 1, weeds: false })),
     dug: ground.canals.map(() => 0), height: heights(ground.site), stones: 0, water: 0,
-    fallen: 0.17, falls: Math.round((23 + noise(seed, 'falls') * 20) * DAY), groaned: null, fell: null, way: noise(seed, 'way') < 0.5 ? -1 : 1, rubble: [], heaps: [], crushed: [], flat: [], quarter: null, rings: 0, buried: 0, yard: [], washed: [], saved: [], lost: [], peak: 0, founded: null, empty: null, again: 0,
+    fallen: 0.17, falls: Math.round((23 + noise(seed, 'falls') * 20) * LONG * DAY), groaned: null, old: ground.standing[0] ?? null, fell: null, way: noise(seed, 'way') < 0.5 ? -1 : 1, rubble: [], heaps: [], crushed: [], flat: [], quarter: null, rings: 0, buried: 0, yard: [], washed: [], saved: [], lost: [], peak: 0, founded: null, empty: null, again: 0,
     cold: null, blight: null, fever: null, storm: null, high: null, reach: 1.05,
     news: [{ hour: 0, text: 'The jungle turns to dust', kind: 'sad' }], nextEvent: 0, seen: [], told: [], born: 0,
   }
@@ -281,15 +289,15 @@ function reap(v: Valley, from: Person[], odds: number, id: string) {
 /** A big enough village always has somebody left. */
 const spared = (v: Valley, s: Spell, share: number) => (s.deadly ? 0 : Math.max(2, Math.ceil(v.peak * share)))
 
-/** A life lasts about a month: small for five days, gray for the last eight or so. */
+/** A life lasts about a hundred days: small for fifteen, gray for the last thirty or so. */
 export type Years = 'baby' | 'child' | 'grown' | 'old'
 export function years(v: Valley, p: Person): Years {
-  const days = (v.hour - p.born) / DAY
+  const days = (v.hour - p.born) / DAY / LONG
   return days < 2.2 ? 'baby' : days < 5 ? 'child' : days < 23 ? 'grown' : 'old'
 }
-const lifetime = (v: Valley, p: Person) => (29 + noise(v.seed, 'life', p.id) * 8) * DAY
+const lifetime = (v: Valley, p: Person) => (29 + noise(v.seed, 'life', p.id) * 8) * LONG * DAY
 /** Newcomers are young adults. */
-const arrive = (v: Valley) => { join(v, v.hour - Math.round((6 + noise(v.seed, 'age', v.born) * 8) * DAY)).came = v.hour }
+const arrive = (v: Valley) => { join(v, v.hour - Math.round((6 + noise(v.seed, 'age', v.born) * 8) * LONG * DAY)).came = v.hour }
 
 function families(v: Valley) {
   for (const p of living(v)) if (v.hour - p.born > lifetime(v, p) && living(v).length > 3) die(v, p)
@@ -300,7 +308,7 @@ function families(v: Valley) {
   const ease = t ? Math.max(0.15, 1 - t.level * 0.9) : 1
   const room = v.phase === 'gold' ? 156 : v.houses.length * 5 + 6
   if (n < room && v.phase !== 'flood') {
-    const rate = (n < 9 ? 0.026 : 0.0108 * n) * ease * (v.phase === 'gold' ? 1.3 : 1)
+    const rate = (n < 9 ? 0.026 / 1.5 : (0.0108 * n) / LONG) * ease * (v.phase === 'gold' ? 1.3 : 1)
     if (roll(v, 'birth') < rate % 1) {
       join(v)
       if (n < 9) say(v, 'A baby is born', 'good')
@@ -378,7 +386,7 @@ function haul(v: Valley) {
   // Roads to the quarries come first, and then the first stone has to be carried in.
   if (v.phase !== 'build' || v.hour - v.since < 34 || stormy(v) || snow(v) > 0.4 || famished(v)) return
   const t = threat(v)
-  v.stones = Math.min(STONES, v.stones + Math.min(n, 90) * 0.043 * (v.fell !== null && cleared(v) < v.rubble.length ? 0.55 : 1) * (t ? Math.max(0.12, 1 - t.level * 1.1) : 1))
+  v.stones = Math.min(STONES, v.stones + Math.min(n, 90) * (0.043 / LONG) * (v.fell !== null && cleared(v) < v.rubble.length ? 0.55 : 1) * (t ? Math.max(0.12, 1 - t.level * 1.1) : 1))
   const p = progress(v)
   once(v, 'first', 'The first stone is laid', 'gold')
   if (p > 0.25) once(v, '25', 'The base is done', 'gold')
@@ -458,7 +466,7 @@ function choose(v: Valley) {
   }
   v.seen.push(best)
   TROUBLE[best](v)
-  v.nextEvent = v.hour + Math.round((n < 9 ? 4.2 : n < 30 ? 5.4 : 4.4) * DAY + roll(v, 'gap') * 2 * DAY)
+  v.nextEvent = v.hour + Math.round((n < 9 ? 4.2 : n < 30 ? 8 : 7.5) * DAY + roll(v, 'gap') * 3 * DAY)
 }
 
 function suffer(v: Valley) {
@@ -471,7 +479,7 @@ function suffer(v: Valley) {
         if (v.hour > peak + 14) reap(v, people, people.length * 0.16 + 0.06, 'cold')
         // Children don't outlast their parents.
         const left = living(v)
-        if (left.length && left.every((p) => v.hour - p.born < 9 * DAY)) for (const p of left) die(v, p)
+        if (left.length && left.every((p) => v.hour - p.born < 9 * LONG * DAY)) for (const p of left) die(v, p)
       }
       else if (people.length > Math.max(5, spared(v, v.cold, 0.9))) reap(v, people, people.length * 0.0016, 'cold')
     }
@@ -575,7 +583,7 @@ function ruin(v: Valley) {
     }
     // It waits for other trouble to pass, but not for long, and never until the new wonder is done.
     // A valley that's slow to grow is given more time.
-    const due = v.falls + (v.phase === 'build' ? 0 : 9 * DAY)
+    const due = v.falls + (v.phase === 'build' ? 0 : 9 * LONG * DAY)
     if (v.groaned === null && ((v.hour >= due - 20 && (!troubled(v) || v.hour > due + 3 * DAY)) || progress(v) > 0.48)) {
       v.groaned = v.hour
       if (v.empty === null) say(v, 'The great tree groans', 'bad')
@@ -586,7 +594,7 @@ function ruin(v: Valley) {
   const since = v.hour - v.fell
   // The ground it stood on is laid out again once the rubble has been cleared.
   if (v.quarter === null && cleared(v) >= v.rubble.length) {
-    const q = newQuarter(v.seed, v, v.rubble, OLD.get(v)!)
+    const q = newQuarter(v.seed, v, v.rubble, v.old!)
     v.quarter = v.plots.length
     v.plots = [...v.plots, ...q.plots]
     v.paths = [...v.paths, ...q.paths]
@@ -594,15 +602,14 @@ function ruin(v: Valley) {
   }
   if (since === 30 && v.empty === null) say(v, 'They clear the rubble', 'good', 'clear')
 }
-/** What stood here before this age, after it has fallen and gone from the map. */
-const OLD = new WeakMap<Valley, Valley['site']>()
-/** How many tiles of rubble may have been cleared by now. It starts after a day of grief, and takes about five. */
-export const cleared = (v: Valley) => (v.fell === null ? 0 : Math.min(v.rubble.length, Math.max(0, Math.floor(((v.hour - v.fell - 26) / (4.5 * DAY)) * v.rubble.length))))
+/** Days it takes to clear away the old wonder. */
+const CLEARING = 9
+/** How many tiles of rubble may have been cleared by now. It starts after a day of grief. */
+export const cleared = (v: Valley) => (v.fell === null ? 0 : Math.min(v.rubble.length, Math.max(0, Math.floor(((v.hour - v.fell - 26) / (CLEARING * DAY)) * v.rubble.length))))
 
 export function topple(v: Valley) {
   const old = v.standing[0]
   if (!old || v.fell !== null) return
-  OLD.set(v, old)
   v.fell = v.hour
   v.fallen = 1
   v.heaps = heaps(rubbleOf(old, v.way, v.site), old)
@@ -661,11 +668,12 @@ export function step(v: Valley) {
   }
   if (v.phase === 'gold') {
     families(v)
-    v.rings = Math.max(0, days - 0.3) * 3.1
-    if (days > 0.9) once(v, 'straight', 'The streets are straightened', 'gold', 'ring:3')
-    if (days > 3) once(v, 'gardens', 'Gardens open to everyone', 'gold', 'ring:5')
-    if (days > 7) once(v, 'golden', 'The golden age', 'gold', 'ring:last')
-    if (days > 10.2) once(v, 'clouds', 'Dark clouds in the west', 'water')
+    const part = days / LONG
+    v.rings = Math.max(0, part - 0.1) * 3.1
+    if (part > 0.9) once(v, 'straight', 'The streets are straightened', 'gold', 'ring:3')
+    if (part > 3) once(v, 'gardens', 'Gardens open to everyone', 'gold', 'ring:5')
+    if (part > 7) once(v, 'golden', 'The golden age', 'gold', 'ring:last')
+    if (days > LASTS.gold! - 0.8) once(v, 'clouds', 'Dark clouds in the west', 'water')
   }
   if (v.phase === 'flood') {
     const f = days / LASTS.flood!

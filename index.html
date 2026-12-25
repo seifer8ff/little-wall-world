@@ -2,8 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
     <meta name="theme-color" content="#040303" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <title>Living Valley</title>
     <style>
       html, body { margin: 0; height: 100%; background: rgb(4 3 3); color: rgb(249 245 239); font: 15px system-ui, sans-serif; overflow: hidden; }
@@ -19,6 +20,16 @@
       #tools button { min-height: 36px; padding: 4px 12px; border: 1px solid rgb(138 143 196); border-radius: 4px; background: none; color: inherit; font: inherit; cursor: pointer; }
       #tools button[aria-pressed='true'] { background: rgb(71 65 107); }
       #tools .gap { width: 12px; }
+      #tools[hidden], #menu[hidden] { display: none; }
+      #stage { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+      #menu { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(4 3 3 / .72); overflow: auto; }
+      #menu > div { width: min(560px, calc(100vw - 32px)); padding: 20px 24px; border: 2px solid rgb(71 65 107); border-radius: 6px; background: rgb(28 22 24); }
+      #menu h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
+      #menu p { margin: 0 0 14px; line-height: 1.45; color: rgb(172 180 218); }
+      #menu nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+      #menu button { min-height: 48px; padding: 6px 12px; border: 1px solid rgb(138 143 196); border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 16px; cursor: pointer; }
+      #menu .small { margin: 0 0 4px; font-size: 13px; }
+      #menu a { color: rgb(240 212 114); }
       #day { margin-left: auto; color: rgb(240 212 114); }
     </style>
   </head>
@@ -28,11 +39,13 @@
       <div id="map"></div>
       <div id="bar" role="status"></div>
     </main>
-    <div id="tools">
+    <div id="tools" hidden>
+      <button id="back">Back to the real valley</button>
+      <span class="gap"></span>
       <button id="pause">Pause</button>
       <button data-speed="1.5" aria-pressed="false">Slow</button>
-      <button data-speed="4.6" aria-pressed="true">5 minutes an age</button>
-      <button data-speed="14" aria-pressed="false">Fast</button>
+      <button data-speed="4.6" aria-pressed="true">10 minutes an age</button>
+      <button data-speed="14" aria-pressed="false">3 minutes an age</button>
       <span class="gap"></span>
       <button data-jump="start">Start</button>
       <button data-jump="hamlet">Hamlet</button>
@@ -50,6 +63,23 @@
       <button data-trouble="fall">The old wonder falls</button>
       <button data-trouble="gone">Everyone dies</button>
       <span id="day"></span>
+    </div>
+    <div id="menu" role="dialog" aria-labelledby="name" hidden>
+      <div>
+        <h1 id="name">Living Valley</h1>
+        <p id="now"></p>
+        <nav>
+          <button id="play">Try things in a copy</button>
+          <button id="full">Full screen</button>
+          <button id="save">Save a backup</button>
+          <button id="load">Load a backup</button>
+          <button id="fresh">Start over</button>
+          <button id="close">Close</button>
+        </nav>
+        <p id="stats" class="small"></p>
+        <p class="small">Pixel art: <a href="https://iknowkingrabbit.itch.io/ras-overworld">Roguelike Asset Series: Overworld</a> by Aleksandr Makarov (IKnowKingRabbit)</p>
+        <input id="file" type="file" accept=".json,application/json" hidden />
+      </div>
     </div>
     <script type="module" src="/src/city/main.ts"></script>
   </body>

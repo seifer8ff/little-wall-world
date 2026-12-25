@@ -1,7 +1,7 @@
 import { noise } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { door, given, inside, rafts, rubbleOf, type Golden } from './layout'
-import { DAY, buried, cleared, crop, depth, famished, hunger, isSick, living, snow, stormy, wet, years, type Valley } from './sim'
+import { DAY, LONG, buried, cleared, crop, depth, famished, hunger, isSick, living, snow, stormy, wet, years, type Valley } from './sim'
 
 /**
  * The people who do the work. The simulation decides what gets built and when.
@@ -62,6 +62,8 @@ export class Crew {
   /** For the tests: how many jobs were done by hand, and how many had to be hurried. */
   byHand = 0
   hurried = 0
+  /** How much longer each job takes on the clock on the wall, where a house shouldn't go up in seconds. */
+  slow = 1
   /** When the clock runs fast, so do they. */
   haste = 1
   /** Rafts finished so far, in the order rafts() gives. */
@@ -105,11 +107,11 @@ export class Crew {
   house(key: string) {
     if (this.done.has(key)) return 1
     const from = this.begun.get(key)
-    return from === undefined ? -1 : Math.min(1, (this.clock - from) / 3)
+    return from === undefined ? -1 : Math.min(1, (this.clock - from) / (3 * this.slow))
   }
 
-  /** What has been decided on that nobody has done yet. Things in a line are done in order. */
-  private wanted(v: Valley): Job[] {
+  /** What has been decided on that nobody has done yet. Things in a line are done in order. `past` is for what was done long ago. */
+  private wanted(v: Valley, past = false): Job[] {
     // Nothing new is laid on ground that rubble still covers.
     const under = new Set(v.fell === null ? [] : v.rubble.map((c) => at(...c)).filter((i) => !this.done.has(clearKey(i))))
     const out: Job[] = []
@@ -122,10 +124,11 @@ export class Crew {
       for (let k = 0, open = 0; k < cells.length && k < upTo && open < gangs; k++) if (!under.has(at(...cells[k])) && add(what, key(k), cells[k], takes)) open++
     }
     // Nobody has the strength to build. They still bury their dead.
-    if (famished(v)) { v.yard.forEach((_, k) => add('grave', graveKey(k), v.graves[k], 0.9)); return out }
+    if (famished(v) && !past) { v.yard.forEach((_, k) => add('grave', graveKey(k), v.graves[k], 0.9)); return out }
     for (const h of v.houses) {
       const p = v.plots[h.plot]
-      if (under.has(at(p.x, p.y)) || under.has(at(p.x + 1, p.y)) || under.has(at(p.x, p.y + 1)) || under.has(at(p.x + 1, p.y + 1))) continue
+      // One that stood there before is still there, with rubble up against it.
+      if (!(past && h.since <= v.fell!) && (under.has(at(p.x, p.y)) || under.has(at(p.x + 1, p.y)) || under.has(at(p.x, p.y + 1)) || under.has(at(p.x + 1, p.y + 1)))) continue
       add('house', houseKey(h.plot, h.since), door(p), 3)
       if (!h.worn && !this.done.has(patchKey(h.plot, v.again)) && v.again) add('patch', patchKey(h.plot, v.again), door(p), 2)
       line('path', (k) => pathKey(h.plot, k), v.paths[h.plot], v.houses.length > 1 ? 99 : 0, 0.15, 2)
@@ -158,7 +161,7 @@ export class Crew {
       for (const w of this.workers) w.load = undefined
     }
     if (golden) for (let more = this.renewal(v, golden); more.length; more = this.renewal(v, golden)) for (const j of more) this.finish(j)
-    for (let more = this.wanted(v); more.length; more = this.wanted(v)) for (const j of more) { this.done.add(j.key); if (j.what === 'clear') for (const c of j.cells!) this.tread(j, c) }
+    for (let more = this.wanted(v, true); more.length; more = this.wanted(v, true)) for (const j of more) { this.done.add(j.key); if (j.what === 'clear') for (const c of j.cells!) this.tread(j, c) }
     this.waiting.clear()
     this.taken.clear()
     this.begun.clear()
@@ -326,6 +329,12 @@ export class Crew {
     const grain = ripe(v)
     if (grain.length && luck < 0.55 && !w.ill) { go('tend', grain, 1.6, false); return }
     if (living(v).length < 26 && luck < 0.85 && !w.ill) { go('forage', BUSHES.filter(([x, y]) => !wet(v, at(x, y))).slice(0, 40), 2.2, false); return }
+    if (this.slow > 1 && !w.ill && !golden) {
+      // An ordinary day: hoeing and weeding, gathering beside the lake, and now and then a rest.
+      const plots = v.farms.filter((f) => f.opened !== null && !f.weeds).flatMap((f) => f.cells).filter((c) => !deep(v, ...c))
+      if (plots.length && luck < 0.6) { go('tend', plots, 14 + luck * 40, true); return }
+      if (luck < 0.8) { go('forage', BUSHES.filter(([x, y]) => !wet(v, at(x, y))), 8 + luck * 14, false); return }
+    }
     this.walk(v, w, this.home(v, w, luck))
     w.busy = 1.5 + luck * 4
   }
@@ -348,7 +357,7 @@ export class Crew {
         if (deep(v, j.x, j.y)) continue
         const w = (this.waiting.get(j.key) ?? 0) + passed
         this.waiting.set(j.key, w)
-        if (w > PATIENCE && !this.taken.has(j.key)) { this.finish(j); this.hurried++ }
+        if (w > PATIENCE * this.slow && !this.taken.has(j.key)) { this.finish(j); this.hurried++ }
       }
       this.match(v, lively)
     }
@@ -397,7 +406,7 @@ export class Crew {
       return
     }
     // Babies stay home until they've grown a little.
-    const grown = people.filter((p) => v.hour - p.born > 5 * DAY)
+    const grown = people.filter((p) => v.hour - p.born > 5 * LONG * DAY)
     const most = lively ? (v.phase === 'gold' ? 40 : v.fell !== null && v.quarter === null ? 26 : v.phase === 'build' ? 16 : 18) : 0
     const here = new Map(people.map((p) => [p.id, p]))
     for (const w of this.workers) {
@@ -547,6 +556,13 @@ export class Crew {
       w.busy = 0.3
     }
     const weak = w.ill || hunger(v) > 0.8
+    // On the clock on the wall, they stay a while at every tile of a long job.
+    if (w.path.length && w.working && w.job?.cells && w.busy > 0 && this.slow > 1 && !shelter) {
+      const was = Math.floor(w.busy / 2)
+      w.busy -= dt
+      if (Math.floor(w.busy / 2) !== was) this.onDig(w.x, w.y)
+      return
+    }
     if (w.path.length) {
       let left = PACE * dt * (shelter ? 1.5 : weak ? 0.55 : w.working ? 0.9 : 1)
       while (left > 0 && w.path.length) {
@@ -557,14 +573,14 @@ export class Crew {
           w.path.shift()
           left -= far
           // Laying a street: each tile is done as they step off it.
-          if (w.working && w.job?.cells) { const k = w.job.cells.findIndex(([a, b]) => a === x && b === y); if (k > 0) this.tread(w.job, w.job.cells[k - 1]); this.onDig(x, y) }
+          if (w.working && w.job?.cells) { const k = w.job.cells.findIndex(([a, b]) => a === x && b === y); if (k > 0) this.tread(w.job, w.job.cells[k - 1]); this.onDig(x, y); if (this.slow > 1) { w.busy = (w.job.what === 'clear' ? 1.3 : 0.42) * this.slow; left = 0 } }
         } else { w.x += ((x - w.x) / far) * left; w.y += ((y - w.y) / far) * left; left = 0 }
       }
       if (!w.path.length && w.job) {
         if (w.job.cells && !w.working) w.path = w.job.cells.slice(1)
         w.working = true
-        w.busy = w.job.takes
-        if (w.job.what === 'house' || w.job.what === 'raise') this.begun.set(w.job.key, this.clock)
+        w.busy = w.job.takes * (w.job.key ? this.slow : 1)
+        if (w.job.what === 'house' || w.job.what === 'raise') { const from = this.begun.get(w.job.key); if (from === undefined) this.begun.set(w.job.key, this.clock); else w.busy = Math.max(1, w.busy - (this.clock - from)) }
       }
       return
     }
@@ -576,10 +592,11 @@ export class Crew {
       // Nobody is served until they're at the front.
       if (hunger(v) > 0.4) w.busy = Math.max(w.busy, 2)
     }
-    const was = Math.floor(w.busy * 2)
+    const beat = this.slow > 1 ? 0.5 : 2
+    const was = Math.floor(w.busy * beat)
     w.busy -= dt
     w.down = w.busy > 0 && (w.job?.what === 'sit' || (w.ill && w.who % 2 === 0 && !w.job?.key))
-    if (w.working && w.job?.dust && Math.floor(w.busy * 2) !== was) this.onDig(w.x, w.y)
+    if (w.working && w.job?.dust && Math.floor(w.busy * beat) !== was) this.onDig(w.x, w.y)
     if (w.busy > 0) return
     if (w.job?.what === 'gather') { w.load = 'in'; w.sacks = Math.max(1, Math.min(3, Math.round((stores(v) - this.stock) / 3))) }
     else if (w.job?.what === 'store') { this.stock = Math.min(STORE, this.stock + (w.sacks ?? 1)); w.load = undefined }

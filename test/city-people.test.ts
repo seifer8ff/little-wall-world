@@ -5,11 +5,11 @@ import { Camera } from '../src/city/camera'
 import { Crew, clearKey, houseKey, lineAt, potAt, storeAt, storeTiles } from '../src/city/crew'
 import { Seats } from '../src/city/seats'
 import { golden, layGround } from '../src/city/layout'
-import { DAY, TROUBLE, depth, famished, living, newValley, over, snow, step, threat, topple, wet, years, type Danger, type Valley } from '../src/city/sim'
+import { DAY, LONG, TROUBLE, depth, famished, living, newValley, over, snow, step, threat, topple, wet, years, type Danger, type Valley } from '../src/city/sim'
 
 const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
 const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
-  for (let n = 0; n < 110 * DAY && !until(v); n++) { step(v); each(v) }
+  for (let n = 0; n < 260 * DAY && !until(v); n++) { step(v); each(v) }
   return v
 }
 
@@ -132,7 +132,7 @@ describe('the crowd', () => {
     const ages = new Set<string>()
     const v = run(newValley(8), (o) => o.phase === 'build' && o.stones > 500, (o) => living(o).forEach((p) => ages.add(years(o, p))))
     expect(ages.size).toBe(4)
-    for (const p of living(v)) expect((v.hour - p.born) / DAY).toBeLessThan(38)
+    for (const p of living(v)) expect((v.hour - p.born) / DAY).toBeLessThan(38 * LONG)
   }, 60_000)
 })
 

@@ -2,10 +2,13 @@
 
 A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). Two people build a cabin in the sand. If the weather, hunger and fever let them, their valley grows into a city that builds a pyramid, has its golden age, and is lost to a flood. The ruins of the age before stand beside them, until they fall.
 
-**It still runs as a sped-up trial,** with buttons under the picture. Running on the real clock and saving aren't built yet.
+It keeps time with the real clock, even while nobody has it open. **Every real day is a year there:** eight days, about three hours each. An age takes about two weeks.
 
+- **Hold the message bar** for the menu: full screen, backups, and a sped-up copy where you can set off any kind of trouble. The real valley carries on behind it.
+- Open `/?seed=7` to go straight to a sped-up copy of valley 7.
 - [docs/CITY.md](docs/CITY.md) is the plan, and says how the code is split.
-- Open `/?seed=7` to see the same valley again.
+
+The valley is saved in the browser. Clearing the browser's data ends it, so save a backup from the menu now and then. The address matters too: a valley started on the dev server doesn't appear on the published site until you load it there from a backup.
 
 ## Run it
 
@@ -37,9 +40,15 @@ The tiles are from [Roguelike Asset Series: Overworld](https://iknowkingrabbit.i
 
 ## Publishing
 
-1. Create an empty repo on GitHub and add it as `origin`.
-2. Push `main`, then run `npm run deploy`.
-3. In the repo's settings, set Pages to serve the `gh-pages` branch.
+The site goes on GitHub Pages from your own computer, because the art isn't in git and GitHub couldn't build it.
+
+1. Create an empty repo on GitHub called `living-valley`. It has to be public, unless you have a paid plan.
+2. `git remote add origin https://github.com/seifer8ff/living-valley.git`
+3. `git push -u origin main`
+4. `npm run deploy`
+5. On GitHub, under Settings, Pages, choose the `gh-pages` branch.
+
+After that, `npm run deploy` is all it takes. The tablet picks up the new version by itself at four in the morning.
 
 ## Credits
 

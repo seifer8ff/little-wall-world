@@ -5,7 +5,7 @@ import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera } from './camera'
 import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, shrub, storeAt, STORE, storeTiles, type Worker } from './crew'
 import { door, golden, rafts, type Golden } from './layout'
-import { DAY, buried, crop, depth, famished, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
+import { DAY, LASTS, LONG, buried, crop, depth, famished, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
 const PW = W * 16
 const PH = H * 16
@@ -267,7 +267,7 @@ export class View {
       if (crew.picked.has(i) && !ground) return lakeside(i) || bank ? `bare|${n < 0.45 ? 'T1,30@kr' : n < 0.8 ? 'T0,29@kr' : ''}` : `dune${drift}|T1,30@kn`
       if ((bank && !own && ground !== 'earth') || (lakeside(i) && !ground)) return `g3|${n < 0.24 ? 'T0,18' : n < 0.6 ? 'A0,1' : n < 0.78 ? 'T1,18' : ''}`
       if (ground) return `${ground}|${n > 0.8 ? 'T1,29@kn' : n > 0.5 ? 'T0,29@kn' : ''}`
-      if (this.wood(v, i, n) && near[i] > 2.5 && noise('tree', i) < 0.42 * Math.max(0.2, 1 - days / 40)) return `dune${drift}|${n < 0.4 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T4,18'}`
+      if (this.wood(v, i, n) && near[i] > 2.5 && noise('tree', i) < 0.42 * Math.max(0.2, 1 - days / 40 / LONG)) return `dune${drift}|${n < 0.4 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T4,18'}`
       const plant = shrub(v, i) ? noise(v.seed, 'plant', i) : 1
       const band = noise('band', Math.floor((x - y) / 3), (x + y) >> 3)
       const mark = band < 0.42 ? (n < 0.55 ? 'T2,29@kn' : n < 0.8 ? 'T2,29@kN' : 'T1,30@kn') : n < 0.4 ? 'T0,29@kn' : n < 0.5 ? 'T1,29@kN' : n < 0.62 ? 'T1,30@kn' : ''
@@ -345,10 +345,11 @@ export class View {
   }
 
   // ---- One frame ---------------------------------------------------------
-  /** `haste` is how much faster than usual the clock runs. */
-  draw(v: Valley, now: number, haste = 1) {
+  /** `haste` is how much faster than usual the clock runs, and `slow` how much longer work takes. */
+  draw(v: Valley, now: number, haste = 1, slow = 1) {
     if (v !== this.valley) this.begin(v)
     this.crew.now.haste = Math.max(1, haste)
+    this.crew.now.slow = slow
     const dt = Math.min(0.2, (now - this.last) / 1000)
     this.last = now
     const g = this.g
@@ -882,7 +883,7 @@ export class View {
     }
     const f = (v.hour - v.since) / DAY
     // Dark clouds come up from the west before the last flood, and stay until it's over.
-    const pall = v.phase === 'gold' ? Math.max(0, (f - 10) / 1) : v.phase === 'flood' ? 1 + f : v.phase === 'after' && f < 1.5 ? 5 : 0
+    const pall = v.phase === 'gold' ? Math.max(0, f - LASTS.gold! + 1) : v.phase === 'flood' ? 1 + f : v.phase === 'after' && f < 1.5 ? 5 : 0
     this.clouds += (Math.min(1.6, pall) - this.clouds) * Math.min(1, dt * (pall ? 1.4 : 0.6))
     if (this.clouds > 0.01) {
       // They roll in from the edge, and thin out where they are.
@@ -892,9 +893,9 @@ export class View {
       g.drawImage(this.pall, Math.round(x + Math.sin(t * 0.12) * 10), 0)
       g.globalAlpha = 1
     }
-    const want = v.phase === 'flood' ? 0.3 : v.phase === 'after' ? (f < 1.5 ? 0.24 : 0.05) : v.phase === 'gold' && f > 7 ? 0.13 : v.high && v.hour < v.high.to ? 0.13 : 0
+    const want = v.phase === 'flood' ? 0.3 : v.phase === 'after' ? (f < 1.5 ? 0.24 : 0.05) : v.phase === 'gold' && f > 7 * LONG ? 0.13 : v.high && v.hour < v.high.to ? 0.13 : 0
     this.gloom += (want - this.gloom) * slow
-    this.gold += ((v.phase === 'gold' && f < 7 ? 0.08 : 0) - this.gold) * slow
+    this.gold += ((v.phase === 'gold' && f < 7 * LONG ? 0.08 : 0) - this.gold) * slow
     if (this.gold > 0.005) { g.fillStyle = `rgba(255,190,80,${this.gold})`; g.fillRect(0, 0, PW, PH) }
     if (this.gloom > 0.005) { g.fillStyle = `rgba(20,26,58,${this.gloom * 1.3})`; g.fillRect(0, 0, PW, PH) }
     const rain = v.phase === 'flood' ? Math.min(150, 30 + f * 70) : v.phase === 'after' ? Math.max(0, 90 - f * 45) : v.high && v.hour < v.high.to - 30 ? 70 : 0

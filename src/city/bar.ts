@@ -23,6 +23,8 @@ export class Bar {
   private seen = 0
   private queue: { news: News; ready: number | null; since: number }[] = []
   private shown = -99
+  /** Seconds to wait for something to be seen before giving up on telling it. */
+  patience = 40
   constructor() { [this.pic, this.g] = canvas(1120, 94) }
 
   /** `ready` says whether what a message waits for is on the screen yet. */
@@ -33,7 +35,7 @@ export class Bar {
     if (v.news.length - this.seen > 6) { this.seen = v.news.length - 1; this.queue = []; this.shown = -99 }
     for (; this.seen < v.news.length; this.seen++) this.queue.push({ news: v.news[this.seen], ready: null, since: t })
     for (const q of this.queue) if (q.ready === null && (!q.news.waits || ready(q.news.waits))) q.ready = t
-    this.queue = this.queue.filter((q) => (q.ready === null ? t - q.since < 40 : t - q.ready < STALE))
+    this.queue = this.queue.filter((q) => (q.ready === null ? t - q.since < this.patience : t - q.ready < STALE))
     const can = this.queue.filter((q) => q.ready !== null)
     if (!can.length) return
     const next = can.find((q) => URGENT.has(q.news.kind)) ?? can[0]

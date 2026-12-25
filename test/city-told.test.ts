@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
 import { textWidth } from '../src/core/font'
 import { Camera } from '../src/city/camera'
-import { Crew, clearKey, houseKey, lineAt, potAt, storeAt } from '../src/city/crew'
+import { Crew, fieldKey, graveKey, houseKey, lineAt, potAt, storeAt } from '../src/city/crew'
 import { Seats } from '../src/city/seats'
 import { golden, layGround } from '../src/city/layout'
 import { DAY, TROUBLE, depth, famished, living, newValley, over, snow, step, threat, topple, wet, years, type Danger, type Valley } from '../src/city/sim'
 
 const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
 const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
-  for (let n = 0; n < 110 * DAY && !until(v); n++) { step(v); each(v) }
+  for (let n = 0; n < 260 * DAY && !until(v); n++) { step(v); each(v) }
   return v
 }
 
@@ -113,6 +113,24 @@ describe('what is told', () => {
       const built = new Set(g.things.filter((o) => o.what === 'house' || o.what === 'palace').flatMap((o) => [at(o.x, o.y), at(o.x + 1, o.y), at(o.x, o.y + 1), at(o.x + 1, o.y + 1)]))
       for (const c of v.graves.slice(0, v.yard.length)) { expect(g.tiles[at(...c)]).toBe('yard'); expect(built.has(at(...c))).toBe(false) }
       if (v.yard.length) expect(g.things.filter((o) => o.what === 'gate').length).toBe(1)
+    }
+  }, 120_000)
+
+  it('shows everything that stands, whatever is going on when the page is opened', () => {
+    for (const seed of seeds.slice(0, 4)) for (const id of ['cold', 'hunger', 'sick', 'sand', 'flood', 'fire', 'fall']) {
+      const v = run(newValley(seed), (o) => o.houses.length >= 8 && o.empty === null && o.fell === null && !threat(o) || o.phase === 'gold')
+      v.nextEvent = 1e9
+      TROUBLE[id](v)
+      const until = v.hour + 6 * DAY
+      for (; v.hour < until && v.empty === null; step(v)) if (v.hour % 12 === 0) {
+        const crew = new Crew()
+        crew.catchUp(v)
+        for (const h of v.houses) expect(crew.house(houseKey(h.plot, h.since)), `${id} ${seed}`).toBe(1)
+        v.yard.forEach((_, k) => expect(crew.has(graveKey(k)), `${id} ${seed}`).toBe(true))
+        // Except where rubble lies on a field.
+        const under = new Set(v.rubble.map((c) => at(...c)))
+        v.farms.forEach((f, n) => { if (f.opened !== null && v.hour - f.opened > 60 && !f.cells.some((c) => under.has(at(...c)))) expect(crew.has(fieldKey(n, f.cells.length - 1)), `${id} ${seed}`).toBe(true) })
+      }
     }
   }, 120_000)
 })

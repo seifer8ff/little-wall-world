@@ -7,7 +7,7 @@ const git = (args, cwd = '.') => execFileSync('git', args, { cwd, encoding: 'utf
 if (!existsSync('dist/index.html')) throw new Error('Run npm run build first.')
 let url
 try { url = git(['remote', 'get-url', 'origin']) } catch {
-  console.error('Add a GitHub repo first: git remote add origin <address>')
+  console.error('Create an empty repo on GitHub, then: git remote add origin https://github.com/<you>/living-valley.git')
   process.exit(1)
 }
 rmSync('dist/.git', { recursive: true, force: true })
@@ -17,4 +17,5 @@ git(['add', '-A'], 'dist')
 git(['commit', '-q', '-m', 'Publish the valley'], 'dist')
 git(['push', '-f', url, 'gh-pages'], 'dist')
 rmSync('dist/.git', { recursive: true, force: true })
-console.log('Published to the gh-pages branch.')
+const [, who, repo] = /github\.com[/:]([^/]+)\/(.+?)(?:\.git)?$/.exec(url) ?? []
+console.log('Published to the gh-pages branch.' + (who ? ` It will be at https://${who.toLowerCase()}.github.io/${repo}/ in a minute or two.` : ''))

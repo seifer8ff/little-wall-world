@@ -1,6 +1,6 @@
 # Living Valley: the plan
 
-One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. This trial covers the pyramid age, sped up. Run `npm run dev` and open the page. Add `/?seed=7` to see the same valley again.
+One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. This covers the pyramid age. Run `npm run dev` and open the page, or `/?seed=7` for a sped-up copy of valley 7.
 
 ## One age
 
@@ -12,9 +12,29 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 | Village | 8 houses | Lanes, canals, more fields |
 | The wonder | About 45 people | Quarries and stone roads. Building slows or stops when people suffer |
 | Golden age | The last stone | Stone comes in from the quarries, and people relay the city by hand from the wonder outward, into avenues, pools and gardens |
-| The end | Eleven days later | Rain, then a flood. A few live, on the pyramid and on rafts |
+| The end | 33 days later | Rain, then a flood. A few live, on the pyramid and on rafts |
 
-At the speed of the clock on the wall, a typical age would take nine or ten weeks: about seven to finish the pyramid, then three for the golden age and the end.
+## Time
+
+Eight days go by in the valley for each real one, so every real day is a year there.
+
+| In the valley | On the wall |
+|---|---|
+| A day | 3 hours |
+| Sandstorm | 4 hours |
+| Blizzard | 10 hours |
+| High water | 13 hours |
+| From one harvest of a field to the next | 16 hours |
+| Famine | 19 hours |
+| Fever | 22 hours |
+| Clearing the fallen wonder | A day |
+| Golden age | 4 days |
+| A life | 12 days |
+| An age | About 2 weeks |
+
+- `HOUR_MS` in `real.ts` sets the speed of everything. `LONG` in `sim.ts` stretches only the slow things: lives, growth, the pyramid and the golden age.
+- Work takes longer here than in the sped-up copy. A house takes about 20 minutes, and rubble several minutes a tile. Between jobs, people hoe the fields and gather beside the lake.
+- The valley is saved after each of its hours. When the page opens again, it runs through whatever was missed before it shows anything.
 
 ## The wonder of the age before
 
@@ -22,7 +42,7 @@ It's a ruin when the age begins, and it goes on losing pieces. Between about a t
 
 - **It never surprises anyone.** Pieces come away for weeks, and a day before the end it groans.
 - **Those under it die,** and houses it lands on are crushed. Most lose about five people, some nobody, and never more than three in ten.
-- **They clear the rubble by hand,** a row at a time, over about a week. Nothing is built on ground that's still covered, and the new wonder goes up at half speed meanwhile.
+- **They clear the rubble by hand,** a row at a time, over nine or ten days. Nothing is built on ground that's still covered, and the new wonder goes up at half speed meanwhile.
 - **Then the town is laid out again.** A lane runs through where it stood, with a new quarter of houses along it.
 
 In `sim.ts`: `falls` is when it's due, `topple` brings it down, and `cleared` sets how fast the ground comes free.
@@ -59,7 +79,7 @@ Only one comes at a time, and each builds up before it hurts.
    - **Weather falls on all of them.** Snow piles up from the bottom, floodwater rises, and sand drifts in from the left. The more of the crowd it swallows, the worse it is, but never more than half.
    - **Families sit together,** and neighbors sit near neighbors, so a fever spreads through the crowd in patches as it does through the streets. People keep their seats.
    - **The dead leave a grave marker for a day,** then an empty place until a baby takes it.
-   - **Lives are visible.** A life lasts about a month: a baby, a child at two days, grown at five, gray at about three weeks.
+   - **Lives are visible.** A life lasts about a hundred days: a baby, a child at 7, grown at 15, gray at about 70.
 
 ## Nothing is told unless it happens
 
@@ -84,10 +104,10 @@ It starts wide for the dust, moves in close on the first two people, and pulls b
 - `src/city/crew.ts` holds the people you see working. Nothing is shown as built until one of them has done it.
 - `src/city/bar.ts` is the message bar.
 - `src/city/camera.ts` decides what the picture shows.
-- `src/city/view.ts` draws the valley, `src/city/side.ts` the panel, `src/city/seats.ts` decides who sits where in it, and `src/city/main.ts` runs the page.
+- `src/city/view.ts` draws the valley, `src/city/side.ts` the panel, `src/city/seats.ts` decides who sits where in it, `src/city/real.ts` keeps time and saves, and `src/city/main.ts` runs the page and its menu.
 
 It borrows its ground plan, its stone-by-stone wonders and lettering from the first wonder trial in `src/wonders`.
 
-## Not in this trial
+## Not here yet
 
-The other four ages, day and night, saving, running on the real clock, and the tall layout.
+The other four ages, day and night, the pyramid becoming the next age's ruin, and the tall layout.

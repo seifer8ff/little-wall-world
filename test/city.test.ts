@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
 import { textWidth } from '../src/core/font'
+import { begin, catchUp, fromText, steady, toText, type Real } from '../src/city/real'
 import { Camera } from '../src/city/camera'
 import { Crew, clearKey, houseKey } from '../src/city/crew'
 import { Seats } from '../src/city/seats'
@@ -9,7 +10,7 @@ import { DAY, TROUBLE, depth, living, newValley, over, snow, step, threat, toppl
 
 const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
 const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
-  for (let n = 0; n < 110 * DAY && !until(v); n++) { step(v); each(v) }
+  for (let n = 0; n < 260 * DAY && !until(v); n++) { step(v); each(v) }
   return v
 }
 
@@ -25,7 +26,7 @@ describe('one valley', () => {
       expect(living(v).length).toBe(2)
       run(v, (o) => o.phase === 'gold')
       expect(v.phase, `seed ${seed}`).toBe('gold')
-      expect(v.hour / DAY, `seed ${seed}`).toBeLessThan(90)
+      expect(v.hour / DAY, `seed ${seed}`).toBeLessThan(150)
       expect(living(v).length, `seed ${seed}`).toBeGreaterThan(30)
       run(v, over)
       expect(over(v)).toBe(true)
@@ -126,4 +127,48 @@ describe('the ground plan', () => {
       expect(site.x + SIZE[site.kind][0]).toBeLessThanOrEqual(W)
     }
   }, 60_000)
+})
+
+describe('the clock on the wall', () => {
+  const now = 1_800_000_000_000
+  const full = (r: Real, at: number) => catchUp(r, at, () => false)
+
+  it('runs eight days in the valley for each real one, and is the same however often it looks', () => {
+    const once = begin(5, now)
+    const often = begin(5, now)
+    const at = now + 5 * 86_400_000
+    full(once, at)
+    for (let t = now; t <= at; t += 3_333_333) full(often, t)
+    full(often, at)
+    expect(once.valley.hour).toBe(30 + 5 * 8 * 24)
+    expect(often.valley).toEqual(once.valley)
+  })
+
+  it('carries on from a save as if nothing had happened, through the end of an age', () => {
+    const kept = begin(3, now)
+    full(kept, now + 4 * 86_400_000)
+    const back = fromText(toText(kept))
+    const at = now + 24 * 86_400_000
+    full(kept, at)
+    full(back, at)
+    expect(kept.valley.seed).toBeGreaterThan(3)
+    expect(back.zero).toBe(kept.zero)
+    expect(back.valley.hour).toBe(kept.valley.hour)
+    expect(living(back.valley)).toEqual(living(kept.valley))
+  })
+
+  it('takes about two real weeks for an age', () => {
+    const ages = seeds.slice(0, 20).map((seed) => run(newValley(seed), over).hour / 24 / 8).sort((a, b) => a - b)
+    expect(ages[10]).toBeGreaterThan(12)
+    expect(ages[10]).toBeLessThan(20)
+  }, 60_000)
+
+  it('is not upset by a clock that was wrong, or by a file that is something else', () => {
+    const r = begin(5, now)
+    full(r, now + 86_400_000)
+    const hour = r.valley.hour
+    for (const wrong of [now - 9e11, now + 9e11]) { steady(r, wrong); full(r, wrong); expect(r.valley.hour - hour).toBeLessThan(3) }
+    expect(() => fromText('{}')).toThrow()
+    expect(() => fromText('hello')).toThrow()
+  })
 })

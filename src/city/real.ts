@@ -1,0 +1,65 @@
+import { newValley, over, step, type Valley } from './sim'
+
+/** Eight days go by in the valley for each one here, so every real day is a year: a valley hour is seven and a half minutes. */
+export const HOUR_MS = 3_600_000 / 8
+const KEY = 'living-valley-city'
+const FORMAT = 1
+const DAY_MS = 86_400_000
+
+/** The valley on the wall. It keeps time with the real clock, even while nobody has it open. */
+export interface Real {
+  valley: Valley
+  /** When this valley's first hour was, on the real clock. */
+  zero: number
+}
+
+/** A new valley starts partway into the dust, so somebody turns up within a few hours. */
+export const begin = (seed: number, now: number): Real => ({ valley: newValley(seed), zero: now - 30 * HOUR_MS })
+
+export const toText = (r: Real) => JSON.stringify({ format: FORMAT, zero: r.zero, valley: r.valley })
+export function fromText(text: string): Real {
+  const o = JSON.parse(text)
+  if (o?.format !== FORMAT || typeof o.zero !== 'number' || !Array.isArray(o.valley?.people) || typeof o.valley.hour !== 'number') throw new Error('This is not a valley')
+  const valley = o.valley as Valley
+  // Old news has all been told.
+  valley.news = valley.news.slice(-40)
+  return { valley, zero: o.zero }
+}
+
+/** A clock that was wrong and has been put right shouldn't freeze the valley, or run it through a hundred ages. */
+export function steady(r: Real, now: number) {
+  const ahead = r.zero + r.valley.hour * HOUR_MS - now
+  if (ahead > DAY_MS || ahead < -400 * DAY_MS) r.zero = now - r.valley.hour * HOUR_MS
+}
+
+/** Runs the valley up to the present, until `spent` says there's no more time for now. True once it's there. */
+export function catchUp(r: Real, now: number, spent: () => boolean): boolean {
+  while (r.zero + (r.valley.hour + 1) * HOUR_MS <= now) {
+    step(r.valley)
+    if (over(r.valley)) { r.zero += r.valley.hour * HOUR_MS; r.valley = newValley(r.valley.seed + 1) }
+    if (spent()) return false
+  }
+  return true
+}
+
+export function load(now: number): Real {
+  for (const key of [KEY, `${KEY}-backup`]) {
+    try {
+      const text = localStorage.getItem(key)
+      if (!text) continue
+      const r = fromText(text)
+      steady(r, now)
+      return r
+    } catch (e) { console.warn('Could not read', key, e) }
+  }
+  return begin(Math.floor(Math.random() * 9000) + 1, now)
+}
+let kept = 0
+export function save(r: Real) {
+  try {
+    const text = toText(r)
+    localStorage.setItem(KEY, text)
+    // An older copy, in case this one is ever cut short.
+    if (Date.now() - kept > DAY_MS / 4) { localStorage.setItem(`${KEY}-backup`, text); kept = Date.now() }
+  } catch { /* storage is full or not allowed: the valley still runs */ }
+}
