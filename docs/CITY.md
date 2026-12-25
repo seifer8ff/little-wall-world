@@ -1,6 +1,6 @@
-# Cabin to city: the plan
+# Living Valley: the plan
 
-One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. This trial covers the pyramid age, sped up. Run `npm run dev` and open `/city.html`. Add `?seed=7` to see the same valley again.
+One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. This trial covers the pyramid age, sped up. Run `npm run dev` and open the page. Add `/?seed=7` to see the same valley again.
 
 ## One age
 
@@ -12,9 +12,20 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 | Village | 8 houses | Lanes, canals, more fields |
 | The wonder | About 45 people | Quarries and stone roads. Building slows or stops when people suffer |
 | Golden age | The last stone | Stone comes in from the quarries, and people relay the city by hand from the wonder outward, into avenues, pools and gardens |
-| The end | Eleven days later | Rain, then a flood. The old wonder falls |
+| The end | Eleven days later | Rain, then a flood. A few live, on the pyramid and on rafts |
 
 At the speed of the clock on the wall, a typical age would take nine or ten weeks: about seven to finish the pyramid, then three for the golden age and the end.
+
+## The wonder of the age before
+
+It's a ruin when the age begins, and it goes on losing pieces. Between about a third and two thirds of the way through the age, it falls.
+
+- **It never surprises anyone.** Pieces come away for weeks, and a day before the end it groans.
+- **Those under it die,** and houses it lands on are crushed. Most lose about five people, some nobody, and never more than three in ten.
+- **They clear the rubble by hand,** a row at a time, over about a week. Nothing is built on ground that's still covered, and the new wonder goes up at half speed meanwhile.
+- **Then the town is laid out again.** A lane runs through where it stood, with a new quarter of houses along it.
+
+In `sim.ts`: `falls` is when it's due, `topple` brings it down, and `cleared` sets how fast the ground comes free.
 
 ## Threats
 
@@ -36,7 +47,7 @@ Only one comes at a time, and each builds up before it hurts.
 ## The side panel
 
 1. **The wonder**, as a dark outline until it's begun.
-2. **The crowd**, one face for each person, with the number of people below it, and how many days the village has stood. Two faces fill the space, and a city packs it. The crowd is the valley: whatever happens there happens to them.
+2. **The crowd**, one face for each person, with the number of people below it, and how long the village has stood. It counts days for the first year, then years and days. A year is eight days, two for each season. Two faces fill the space, and a city packs it. The crowd is the valley: whatever happens there happens to them.
    - **Each face shows what's happening to that person.** The sick turn green and bubble, the hungry go gray and hollow, the cold turn blue under a cap of snow, and those whose house has burned are sooty. In the golden age they smile and wear gold.
    - **Weather falls on all of them.** Snow piles up from the bottom, floodwater rises, and sand drifts in from the left. The more of the crowd it swallows, the worse it is, but never more than half.
    - **Families sit together,** and neighbors sit near neighbors, so a fever spreads through the crowd in patches as it does through the streets. People keep their seats.

@@ -1,5 +1,5 @@
 import { hash, noise } from '../core/rng'
-import { H, TOP, W, at, findSite, inLake, ring, route, settle, type Cell, type City, type Field, type Plot, type Wonder } from '../wonders/land'
+import { H, SIZE, TOP, W, at, findSite, inLake, ring, route, settle, type Cell, type City, type Field, type Plot, type Wonder } from '../wonders/land'
 
 /** Where everything in the valley goes, decided before anyone arrives. */
 export interface Ground {
@@ -15,6 +15,7 @@ export interface Ground {
   roads: Cell[][]
   lanes: Cell[]
   graves: Cell[]
+  sphinx: Cell | null
 }
 
 export const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y < H
@@ -78,13 +79,90 @@ export function layGround(seed: number): Ground {
   }
   const toHome = (f: Field) => far(f.cells[0], home) + (f.canal < 0 ? 0 : 6 + f.reach)
   return {
-    site, standing, plots, paths, graves, canals: city.canals, lanes: city.lanes,
+    site, standing, plots, paths, graves, sphinx: sphinxAt(site, standing), canals: city.canals, lanes: city.lanes,
     roads: city.quarters.map((q) => q.road),
     fields: city.quarters.flatMap((q) => q.fields).sort((a, b) => toHome(a) - toHome(b)),
   }
 }
 
 // ---- The golden city ------------------------------------------------------
+/** Where the old wonder's rubble comes down: on its own ground, all around it, and farther on the side it falls to. */
+export function rubbleOf(old: Wonder, way: 1 | -1, site: Wonder): Cell[] {
+  const [w, h] = SIZE[old.kind]
+  const out: Cell[] = []
+  for (let y = old.y - 1; y <= old.y + h; y++) for (let x = old.x - 4; x < old.x + w + 4; x++) {
+    if (!inside(x, y) || inLake(x, y) || ring(site, x, y) === 0) continue
+    const r = ring(old, x, y)
+    const side = way > 0 ? x >= old.x + w : x < old.x
+    if (r === 0 || (r === 1 && noise('edge', x, y) < 0.8) || (side && y >= old.y && y < old.y + h && r <= 4 - (noise('spill', x, y) < 0.4 ? 1 : 0))) out.push([x, y])
+  }
+  return out
+}
+
+/** Rubble in short rows, the outside first, each cleared by one person walking along it. */
+export function heaps(rubble: Cell[], old: Wonder): Cell[][] {
+  const left = new Set(rubble.map((c) => at(...c)))
+  const [mx, my] = [old.x + SIZE[old.kind][0] / 2, old.y + SIZE[old.kind][1] / 2]
+  const out: Cell[][] = []
+  for (const [x, y] of [...rubble].sort((a, b) => a[1] - b[1] || a[0] - b[0])) {
+    if (!left.has(at(x, y))) continue
+    const row: Cell[] = []
+    for (let a = x; row.length < 5 && a < W && left.has(at(a, y)); a++) { row.push([a, y]); left.delete(at(a, y)) }
+    out.push(row)
+  }
+  const away = (r: Cell[]) => far(r[r.length >> 1], [mx, my])
+  return out.sort((a, b) => away(b) - away(a))
+}
+
+/** A new quarter for ground that has come free: houses with room to breathe, a lane through the middle, and paths to the rest. */
+export function newQuarter(seed: number, g: Ground, ground: Cell[], old: Wonder): { plots: Plot[]; paths: Cell[][]; lanes: Cell[] } {
+  const free = new Set(ground.map((c) => at(...c)))
+  const taken = new Set([
+    ...g.plots.flatMap((p) => [[p.x, p.y], [p.x + 1, p.y], [p.x, p.y + 1], [p.x + 1, p.y + 1], ...p.yard.map((o) => [o.x, o.y])]),
+    ...g.fields.flatMap((f) => f.cells), ...g.canals.flat(), ...g.roads.flat(), ...g.lanes, ...g.graves,
+  ].map(([x, y]) => at(x, y)))
+  const wall = (x: number, y: number) => inLake(x, y) || ring(g.site, x, y) === 0
+  // The lane runs through where the old wonder stood, and joins the nearest road at each end.
+  const [w, h] = SIZE[old.kind]
+  const roads = new Set([...g.roads.flat(), ...g.lanes].map((c) => at(...c)))
+  const joins = [...g.roads.flat(), ...g.lanes].filter(([x, y]) => !free.has(at(x, y)))
+  const middle: Cell = [old.x + (w >> 1), old.y + (h >> 1)]
+  const lanes: Cell[] = []
+  if (joins.length) for (const side of [-1, 1]) {
+    const near = joins.filter(([x]) => (x - middle[0]) * side >= 0)
+    const to = (near.length ? near : joins).reduce((a, b) => (far(b, middle) < far(a, middle) ? b : a))
+    for (const c of route(seed + side, middle, to, (x, y) => wall(x, y) || (taken.has(at(x, y)) && !roads.has(at(x, y))), roads) ?? []) {
+      if (!roads.has(at(...c)) && !lanes.some((o) => o[0] === c[0] && o[1] === c[1])) lanes.push(c)
+    }
+  }
+  for (const c of lanes) taken.add(at(...c))
+  const plots: Plot[] = []
+  const spots = [...ground].sort((a, b) => far(a, middle) + noise(seed, 'new', ...a) * 2 - far(b, middle) - noise(seed, 'new', ...b) * 2)
+  for (const [x, y] of spots) {
+    const body: Cell[] = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]]
+    if (body.some(([a, b]) => !inside(a, b) || !free.has(at(a, b)) || taken.has(at(a, b)) || ring(g.site, a, b) <= 1) || y + 2 >= H) continue
+    if (plots.some((o) => Math.abs(o.x - x) < 3 && Math.abs(o.y - y) < 3)) continue
+    for (const c of body) taken.add(at(...c))
+    plots.push({ x, y, yard: [] })
+  }
+  const GARDEN = ['T2,2', 'A0,1', '=seedling', 'T4,21', 'T1,18', 'T8,28', 'T4,28', 'T7,5']
+  for (const p of plots) for (let b = -1; b <= 2; b++) for (let a = -1; a <= 2; a++) {
+    const [x, y] = [p.x + a, p.y + b]
+    const k = noise(seed, 'newyard', x, y)
+    if (!inside(x, y) || !free.has(at(x, y)) || taken.has(at(x, y)) || (b === 2 && a === 0) || k > 0.5) continue
+    taken.add(at(x, y))
+    p.yard.push({ x, y, what: GARDEN[Math.floor((k / 0.5) * GARDEN.length)] })
+  }
+  const solid = new Set([...g.plots, ...plots].flatMap((p) => [at(p.x, p.y), at(p.x + 1, p.y), at(p.x, p.y + 1), at(p.x + 1, p.y + 1)]))
+  const ways = [...lanes, ...g.lanes, ...g.roads.flat()]
+  const paths = plots.map((p) => {
+    const from = door(p)
+    const to = ways.length ? ways.reduce((a, b) => (far(b, from) < far(a, from) ? b : a)) : door(g.plots[0])
+    return route(seed, from, to, (x, y) => wall(x, y) || (solid.has(at(x, y)) && (x !== from[0] || y !== from[1])), roads) ?? [from]
+  })
+  return { plots, paths, lanes }
+}
+
 /** How far a tile is from the lake: 1.05 is the water's edge. */
 export const shore = (x: number, y: number) => Math.sqrt((x - 3) ** 2 / 9 + (y - 12) ** 2 / 3)
 /** Where the sphinx can sit: beside the front door, on whichever side is free. */

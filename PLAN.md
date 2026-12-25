@@ -1,4 +1,6 @@
-# Living Valley: plan
+# The family valley: plan
+
+This is the plan for the first version, now at `/family.html`. The main version is planned in [docs/CITY.md](docs/CITY.md).
 
 A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). One family lives through the seasons, grows old, and is replaced, while floods, ice and a volcano shape the valley around them.
 

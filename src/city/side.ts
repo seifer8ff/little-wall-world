@@ -12,6 +12,8 @@ const LEFT = 4
 const TOP = 204
 const COUNT = 746
 const DAYS = 778
+/** Days in a year. */
+const YEAR = 8
 /** What is happening to somebody, worst first. */
 export type State = 'sick' | 'hungry' | 'cold' | 'sooty' | 'glad' | ''
 
@@ -103,10 +105,11 @@ export class Side {
       this.day = day
       this.g.clearRect(0, DAYS - 4, 158, 24)
       if (day !== null) {
-        const [a, b] = [textWidth('DAY') * 2, textWidth(String(day)) * 2]
-        const left = 79 - (a + 8 + b) / 2
-        letters(this.g, 'DAY', left + a / 2, DAYS, 2, css('B'))
-        letters(this.g, String(day), left + a + 8 + b / 2, DAYS, 2, css('W'))
+        // Days at first, and then years of eight days, two for each season.
+        const parts = day <= YEAR ? ['DAY', day] : ['YEAR', Math.floor((day - 1) / YEAR) + 1, 'DAY', ((day - 1) % YEAR) + 1]
+        const wide = parts.map((p) => textWidth(String(p)) * 2)
+        let x = 79 - (wide.reduce((a, b) => a + b, 0) + (parts.length - 1) * 8) / 2
+        parts.forEach((p, k) => { letters(this.g, String(p), x + wide[k] / 2, DAYS, 2, css(k % 2 ? 'W' : 'B')); x += wide[k] + 8 })
       }
     }
     const n = living(v).length

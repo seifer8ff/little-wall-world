@@ -1,8 +1,11 @@
 # Living Valley
 
-A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). One family farms, fishes, marries, builds and grows old, while the seasons change around them and, now and then, the river, the volcano or a long drought takes something back. A season lasts two real days, and a life lasts about a month.
+A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). Two people build a cabin in the sand. If the weather, hunger and fever let them, their valley grows into a city that builds a pyramid, has its golden age, and is lost to a flood. The ruins of the age before stand beside them, until they fall.
 
-See [PLAN.md](PLAN.md) for the full design and [docs/ADDING.md](docs/ADDING.md) for adding behaviors and events.
+**It still runs as a sped-up trial,** with buttons under the picture. Running on the real clock and saving aren't built yet.
+
+- [docs/CITY.md](docs/CITY.md) is the plan, and says how the code is split.
+- Open `/?seed=7` to see the same valley again.
 
 ## Run it
 
@@ -18,8 +21,8 @@ npm run dev
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the site and reloads as you edit |
-| `npm test` | Checks family life, saving, messages and every event |
-| `npm run sim -- --years 50 --seed 7` | Simulates years without a screen and reports the balance. Add `--log` for the story, or `--event birds` to force an event |
+| `npm test` | Checks the valley, its people, and that whatever is told is shown. Also checks the two older versions |
+| `npm run sim -- --years 50 --seed 7` | Simulates years of the family version without a screen and reports the balance. Add `--log` for the story, or `--event birds` to force an event |
 | `npm run build` | Builds the site into `dist` |
 | `npm run deploy` | Builds, then pushes only `dist` to the `gh-pages` branch |
 
@@ -30,16 +33,6 @@ The tiles are from [Roguelike Asset Series: Overworld](https://iknowkingrabbit.i
 - `art/tileset.png` (TilesetSpriteSheet)
 - `art/characters.png` (CharactersSpriteSheet)
 - `art/animated.png` (2FrameAnimTilesetSpriteSheet)
-
-## On the wall
-
-- **The portraits** show whoever lives in the main house. People who move out leave the wall, but stay in the valley and in the news.
-- **Tap a portrait** to see who it is.
-- **Drag the map** to look around, on screens that can't show the whole valley.
-- **Tap the message bar** for recent history.
-- **Hold the message bar** for the hidden menu: a fast-forward test copy, event triggers, backups, and screen and speed readings.
-
-The family is saved in the tablet's browser. Clearing the browser's data ends it, so make a backup from the hidden menu now and then. The address matters too: a family started on the dev server doesn't appear on the published site until you move it with a backup.
 
 ## Publishing
 
@@ -52,14 +45,19 @@ The family is saved in the tablet's browser. Clearing the browser's data ends it
 Pixel art by Aleksandr Makarov (IKnowKingRabbit)
 https://iknowkingrabbit.itch.io/
 
-## Ages of wonders (a trial)
+## Older versions
 
-`wonders.html` is a sped-up trial of a different idea: one city builds a wonder, reaches its golden age, and drowns. Run `npm run dev` and open `/wonders.html`. Add `?seed=7` to see the same valley again.
+Both still run from here.
 
-- `src/wonders/land.ts` finds ground for the wonder and lays out the city around it: winding lanes, plots with yards, and fields along the lake and its canals.
-- `src/wonders/sim.ts` runs the age an hour at a time.
-- `src/wonders/view.ts` draws it. The people walking about are only for show.
+- **The family valley** is at `/family.html`: one family through the seasons, on the real clock, with saving. It's described in [PLAN.md](PLAN.md) and [docs/ADDING.md](docs/ADDING.md), and is also kept as it was on the `family-valley` branch.
+- **Ages of wonders** is at `/wonders.html`: one city, a wonder, and a flood. The main version still uses its ground plan (`src/wonders/land.ts`) and stone-by-stone wonders (`src/wonders/view.ts`).
 
-## Cabin to city (a trial)
+### The family valley on the wall
 
-`city.html` is a sped-up trial of the newest idea: two people build a cabin, and their valley grows into a golden city, if the weather, hunger and fever let it. Run `npm run dev` and open `/city.html`. The plan is in [docs/CITY.md](docs/CITY.md).
+- **The portraits** show whoever lives in the main house. People who move out leave the wall, but stay in the valley and in the news.
+- **Tap a portrait** to see who it is.
+- **Drag the map** to look around, on screens that can't show the whole valley.
+- **Tap the message bar** for recent history.
+- **Hold the message bar** for the hidden menu: a fast-forward test copy, event triggers, backups, and screen and speed readings.
+
+The family is saved in the tablet's browser. Clearing the browser's data ends it, so make a backup from the hidden menu now and then. The address matters too: a family started on the dev server doesn't appear on the published site until you move it with a backup.

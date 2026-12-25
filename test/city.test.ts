@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
 import { textWidth } from '../src/core/font'
 import { Camera } from '../src/city/camera'
-import { Crew } from '../src/city/crew'
+import { Crew, clearKey, houseKey } from '../src/city/crew'
 import { Seats } from '../src/city/seats'
 import { golden, layGround } from '../src/city/layout'
-import { DAY, TROUBLE, depth, living, newValley, over, snow, step, threat, wet, years, type Danger, type Valley } from '../src/city/sim'
+import { DAY, TROUBLE, depth, living, newValley, over, snow, step, threat, topple, wet, years, type Danger, type Valley } from '../src/city/sim'
 
 const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
 const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
@@ -53,13 +53,14 @@ describe('one valley', () => {
   it('is found again within three days, with everything still there, and soon recovers', () => {
     for (const seed of seeds.slice(0, 15)) {
       const v = run(newValley(seed), (o) => o.phase === 'build' && o.stones > 300)
-      const [homes, stones, before] = [v.houses.length, v.stones, living(v).length]
+      const [homes, stones, before] = [v.houses.length + v.flat.length, v.stones, living(v).length]
       v.people = []
       v.empty = v.hour
       const gone = v.hour
       run(v, (o) => o.empty === null)
       expect((v.hour - gone) / DAY).toBeLessThan(3)
-      expect(v.houses.length).toBe(homes)
+      // Unless the old wonder came down on some.
+      expect(v.houses.length).toBe(homes - v.flat.length)
       expect(v.stones).toBeGreaterThanOrEqual(stones)
       run(v, (o) => living(o).length >= before * 0.6)
       expect((v.hour - gone) / DAY, `seed ${seed}`).toBeLessThan(11)
@@ -283,7 +284,9 @@ describe('what is told', () => {
       if (said) washed++
       expect(v.washed.length, `seed ${seed}`).toBeLessThan(Math.max(2, homes * 0.55))
     }
-    expect(washed).toBeGreaterThan(5)
+    // It happens often enough to be seen, but it isn't every time.
+    expect(washed).toBeGreaterThan(3)
+    expect(washed).toBeLessThan(20)
   }, 240_000)
 
   it('has nobody working in deep water', () => {
@@ -350,4 +353,72 @@ describe('what is told', () => {
       if (v.yard.length) expect(g.things.filter((o) => o.what === 'gate').length).toBe(1)
     }
   }, 120_000)
+})
+
+describe('the old wonder', () => {
+  it('is a ruin from the start, loses more all the time, and falls partway through the age', () => {
+    const when: number[] = []
+    for (const seed of seeds) {
+      const v = newValley(seed)
+      expect(v.fallen).toBeGreaterThan(0.1)
+      let was = 0
+      run(v, (o) => o.fell !== null, (o) => { expect(o.fallen).toBeGreaterThanOrEqual(was); was = o.fallen })
+      expect(v.phase, `seed ${seed}`).not.toBe('gold')
+      const fell = v.fell!
+      // There's always a warning first.
+      expect(fell - v.groaned!).toBeGreaterThanOrEqual(20)
+      run(v, (o) => o.phase === 'after')
+      when.push(fell / v.hour)
+      expect(v.news.filter((n) => /tree falls/.test(n.text)).length).toBe(1)
+    }
+    when.sort((a, b) => a - b)
+    expect(when[2]).toBeGreaterThan(0.3)
+    expect(when[when.length - 1]).toBeLessThan(0.76)
+  }, 240_000)
+
+  it('kills only people who are under it, never everyone, and never says so if nobody died', () => {
+    for (const seed of seeds.slice(0, 20)) {
+      const v = run(newValley(seed), (o) => o.houses.length >= 10 && o.empty === null && o.fell === null || o.phase === 'build')
+      if (v.fell !== null) continue
+      const crew = new Crew()
+      crew.catchUp(v)
+      let carry = 0
+      for (let n = 0; n < 200; n++) { for (carry += 0.23; carry >= 1; carry--) step(v); if (v.fell !== null) break; crew.update(v, 0.05, null) }
+      if (v.fell !== null) continue
+      const before = living(v).length
+      const from = v.news.length
+      crew.onLoss = (w) => { if (v.crushed.includes(w.who)) expect(v.rubble.some(([a, b]) => Math.abs(a - w.x) < 1.5 && Math.abs(b - w.y) < 1.5) || w.hidden, `seed ${seed} at ${w.x},${w.y}`).toBe(true) }
+      topple(v)
+      expect(living(v).length).toBe(before - v.crushed.length)
+      expect(living(v).length).toBeGreaterThan(before * 0.6)
+      expect(v.news.slice(from).some((n) => /in the rubble/.test(n.text))).toBe(v.crushed.length > 0)
+      for (let n = 0; n < 20; n++) crew.update(v, 0.05, null)
+    }
+  }, 120_000)
+
+  it('is cleared by hand, and nothing is built until it is', () => {
+    for (const seed of seeds.slice(0, 10)) {
+      const v = run(newValley(seed), (o) => o.fell !== null)
+      const crew = new Crew()
+      crew.catchUp(v)
+      let carry = 0
+      while (v.phase === 'grow' || v.phase === 'build') {
+        for (carry += 0.23; carry >= 1; carry--) step(v)
+        crew.update(v, 0.05, null)
+        const left = new Set(v.rubble.map((c) => at(...c)).filter((i) => !crew.has(clearKey(i))))
+        if (left.size) for (const h of v.houses) if (crew.house(houseKey(h.plot, h.since)) >= 0 && h.since > v.fell!) { const p = v.plots[h.plot]; expect(left.has(at(p.x, p.y)), `seed ${seed}`).toBe(false) }
+      }
+      expect(v.rubble.filter((c) => !crew.has(clearKey(at(...c)))).length, `seed ${seed}`).toBe(0)
+      // New houses stand clear of the wonder, the water, and one another.
+      expect(v.quarter).not.toBe(null)
+      const solid = new Set<number>()
+      for (const p of v.plots) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+        const i = at(p.x + a, p.y + b)
+        expect(solid.has(i), `seed ${seed}`).toBe(false)
+        solid.add(i)
+        expect(ring(v.site, p.x + a, p.y + b)).toBeGreaterThan(0)
+        expect(inLake(p.x + a, p.y + b)).toBe(false)
+      }
+    }
+  }, 240_000)
 })

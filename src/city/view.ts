@@ -3,8 +3,8 @@ import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder } from '../wo
 import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera } from './camera'
-import { Crew, canalKey, fieldKey, graveKey, houseKey, laneKey, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, type Worker } from './crew'
-import { door, golden, rafts, sphinxAt, type Golden } from './layout'
+import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, type Worker } from './crew'
+import { door, golden, rafts, type Golden } from './layout'
 import { DAY, buried, crop, depth, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
 const PW = W * 16
@@ -14,7 +14,7 @@ const rgb = (c: RGB, m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * 
 const COLORS: Record<string, RGB> = {
   sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], worn: [74, 84, 44], dust: [108, 92, 54], sand: [142, 106, 62], road: [112, 80, 50], lane: [122, 92, 58],
   dune1: [202, 160, 92], dune2: [193, 151, 86], packed: [172, 131, 76], earth: [150, 111, 66],
-  soil: [78, 50, 35], dead: [112, 84, 62], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
+  debris: [164, 126, 80], snowheap: [196, 203, 230], soil: [78, 50, 35], dead: [112, 84, 62], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
   snow1: [206, 212, 236], snow2: [196, 203, 230], ice: [150, 164, 214],
   plaza: [206, 168, 108], avenue: [228, 192, 126], lawn: [62, 100, 50],
 }
@@ -30,7 +30,7 @@ const PAINT: [string, string][] = [['', ''], ['', ''], ['@OBBb', '@RBrb'], ['@OG
 interface Hauler { road: number; step: number; way: 1 | -1; load: boolean; speed: number; look: number; x: number; y: number }
 interface Falling { kind: Wonder['kind']; s: { x: number; y: number }; x: number; y: number; vx: number; vy: number; floor: number }
 /** Someone who has just died, or something the water has taken. */
-interface Lost { x: number; y: number; t: number; look: string; big: number; how: 'dies' | 'swept' | 'adrift' }
+interface Lost { x: number; y: number; t: number; look: string; big: number; how: 'dies' | 'swept' | 'adrift' | 'crushed' }
 interface Puff { x: number; y: number; t: number; n: number }
 
 /** Mist that drifts and folds, on a coarse grid, cheap enough to redraw many times a second. */
@@ -52,6 +52,12 @@ export class View {
   private valley: Valley | null = null
   private fine!: Golden
   private wonders: Standing[] = []
+  /** How much of the old wonder is seen to have come down. It follows the simulation at its own pace. */
+  private down = 0
+  private settled = false
+  private cover = new Set<number>()
+  private billows: { x: number; y: number; t: number; n: number }[] = []
+  private flat = 0
   private falling: Falling[] = []
   private splashes: { x: number; y: number; t: number }[] = []
   private haulers: Hauler[] = []
@@ -115,6 +121,12 @@ export class View {
     this.crew.now.onDig = (x, y) => this.puff(x * 16 + 8, y * 16 + 14, 0.4, Math.floor(x * 31 + y * 7 + this.last))
     if (v.phase !== 'dust') this.crew.now.catchUp(v, v.rings ? this.fine : null)
     this.wonders = [...v.standing, v.site].map((w) => new Standing(w))
+    this.down = v.fallen
+    if (v.standing[0]) this.ruined = v.standing[0].kind
+    this.settled = v.fell !== null
+    this.cover = new Set(v.rubble.map((c) => at(...c)))
+    this.billows = []
+    this.flat = v.hour
     this.owner = []
     this.canal.clear()
     this.banks = []
@@ -143,6 +155,8 @@ export class View {
     if (what === 'path') return crew.has(pathKey(Number(n), 0))
     if (what === 'quarry') return v.roads.some((r, k) => crew.has(roadKey(k, r.length - 1)))
     if (what === 'climb') return crew.climbed
+    if (what === 'rubble') return this.settled
+    if (what === 'clear') return v.rubble.some((c) => crew.has(clearKey(at(...c))))
     if (what === 'raft') return crew.lashed.size > 0
     if (what === 'ring') {
       const r = n === 'last' ? this.fine.last - 2 : Number(n)
@@ -212,6 +226,10 @@ export class View {
     if (ditch && crew.has(canalKey(...ditch)) && !buried(v, i)) return white ? 'ice|' : bridge ? 'deep|T4,26' : `deep|${n < 0.5 ? ripple : ''}`
     if (own?.[0] !== 'quarry' && buried(v, i)) return `dune1|${n < 0.6 ? 'T2,29@kn' : n < 0.85 ? 'T2,29@kN' : 'T0,29@kn'}`
     const thing = yards.get(i)
+    if (this.cover.has(i) && !crew.has(clearKey(i)) && this.settled) {
+      // What's left of the old wonder: broken wood and stone, until somebody carries it off.
+      return `${white ? 'snowheap' : 'debris'}|`
+    }
     if (white) {
       if (thing) return `snow${drift}|${thing.startsWith('A') || thing.startsWith('=') ? 'T0,29@ki' : dry ? (DESERT[thing] ?? thing) : thing}`
       if (own?.[0] === 'road' && crew.has(roadKey(own[1], own[2]))) return 'snow2|T8,30@kiri'
@@ -296,7 +314,8 @@ export class View {
           g.fillStyle = rgb(c, 1.08)
           g.fillRect(x + (row ? 1 : 9), y + row + 1, 6, 1)
         }
-      } else if (!SMOOTH.test(base)) for (let k = 0; k < 7; k++) {
+      } else if (base === 'debris' || base === 'snowheap') this.wreck(g, i, x, y)
+      else if (!SMOOTH.test(base)) for (let k = 0; k < 7; k++) {
         const s = hash('speck', i, k)
         g.fillStyle = rgb(c, k < 4 ? 1.16 : 0.86)
         g.fillRect(x + (s % 8) * 2, y + ((s >>> 4) % 8) * 2, 2, 2)
@@ -331,12 +350,15 @@ export class View {
     // Things farther up the screen are drawn first.
     const queue: { y: number; draw: () => void }[] = []
     const put = (name: string, x: number, y: number, big = 1) => queue.push({ y: y + 16 * big - 1, draw: () => g.drawImage(pic(name), Math.round(x), Math.round(y), 16 * big, 16 * big) })
+    this.toppling(v, dt)
     this.wonders.forEach((s, n) => {
       const isNew = n === this.wonders.length - 1
-      const lost = s.update(isNew ? built : 1, isNew ? 0 : v.fallen, isNew ? 0 : 1)
+      if (!isNew && this.settled) return
+      // The more it has lost, the grayer and mossier what's left of it is.
+      const lost = s.update(isNew ? built : 1, isNew ? 0 : this.down, isNew ? 0 : 1 + Math.round(Math.min(1, (this.down - 0.1) * 4) * 5) / 5)
       const z = ART[s.w.kind].scale * 2
       const base = (s.w.y + SIZE[s.w.kind][1]) * 16
-      for (const o of lost.slice(0, 40)) this.falling.push({ kind: s.w.kind, s: o, x: s.w.x * 16 + o.x * z, y: s.w.y * 16 + o.y * z, vx: (noise(o.x, o.y, now) - 0.5) * 46, vy: -12 - noise(o.y, now) * 26, floor: base - 4 + noise(now, o.x) * 10 })
+      for (const o of lost.slice(0, 40)) this.falling.push({ kind: s.w.kind, s: o, x: s.w.x * 16 + o.x * z, y: s.w.y * 16 + o.y * z, vx: (noise(o.x, o.y, now) - 0.5) * 46 + (!isNew && v.fell !== null ? v.way * (20 + noise(o.x, now) * 70) : 0), vy: -12 - noise(o.y, now) * 26, floor: base - 4 + noise(now, o.x) * 10 })
       queue.push({ y: base - 6, draw: () => { s.draw(g); if (isNew) this.site(v, s, built, frame); this.sunk(v, s.w, now) } })
     })
     for (const p of this.haulers) queue.push({ y: p.y + 14, draw: () => {
@@ -378,8 +400,63 @@ export class View {
     if (v.rings) this.finery(v, put, queue, frame)
     for (const q of queue.sort((p, o) => p.y - o.y)) q.draw()
     this.lost(v, dt, t)
+    this.dusting(dt)
     this.rubble(v, dt)
     this.air(v, now, dt, starving)
+  }
+
+  private ruined: Wonder['kind'] = 'tree'
+  /** A tile of rubble, made of pieces of the wonder that fell. */
+  private wreck(g: CanvasRenderingContext2D, i: number, x: number, y: number) {
+    const { art, stones } = building(this.ruined)
+    // Thick in places, and a few scraps in others.
+    const heavy = noise('heavy', (i % W) >> 1, Math.floor(i / W) >> 1) * 0.7 + noise('many', i) * 0.5
+    const many = Math.max(1, Math.round(heavy * heavy * 11))
+    for (let k = 0; k < many; k++) {
+      const s = stones[hash('chunk', i, k) % stones.length]
+      // Pieces of different sizes, lying any way up, bigger ones first.
+      const n = k < 1 ? 4 : k < 3 ? 3 : 2
+      const z = k < 3 ? 2 : 3
+      const size = n * z
+      const [a, b] = [(hash('wx', i, k) % Math.max(1, (17 - size) >> 1)) * 2, (hash('wy', i, k) % Math.max(1, (17 - size) >> 1)) * 2]
+      g.fillStyle = 'rgba(40,24,20,.45)'
+      g.fillRect(x + a, y + b + 2, size, size)
+      g.save()
+      g.translate(x + a + size / 2, y + b + size / 2)
+      g.rotate((hash('turn', i, k) % 4) * (Math.PI / 2))
+      g.drawImage(art, Math.min(s.x * 2, art.width - n), Math.min(s.y * 2, art.height - n), n, n, -size / 2, -size / 2, size, size)
+      g.restore()
+    }
+  }
+
+  /** The old wonder losing pieces, and one day all of it. It comes down in a few seconds, whatever the speed of the clock. */
+  private toppling(v: Valley, dt: number) {
+    if (this.settled) return
+    const from = this.down
+    this.down += Math.min(v.fallen - this.down, dt * (v.fell !== null ? 0.24 : 0.02))
+    const old = this.wonders[0].w
+    const [w, h] = SIZE[old.kind]
+    const puff = (n: number) => this.billows.push({ x: (old.x + noise('bx', n, this.last) * w + (v.fell !== null ? v.way * noise('bw', n, this.last) * 4 : 0)) * 16, y: (old.y + h - noise('by', n, this.last) * (v.fell !== null ? h * 0.8 : 1)) * 16, t: 0, n })
+    if (v.fell === null) { if (this.down > from + 1e-5 && noise('bit', this.last) < 0.25) puff(1); return }
+    for (let n = 0; n < 3; n++) puff(n)
+    if (this.cover.size === 0 && this.down > 0.62) {
+      // The rubble lies where it fell, under the dust.
+      this.cover = new Set(v.rubble.map((c) => at(...c)))
+    }
+    if (this.down > 0.985) { this.settled = true; this.cover = new Set(v.rubble.map((c) => at(...c))); this.wonders.splice(0, 1); this.keys = [] }
+  }
+  /** Dust from the fall, rolling outward and thinning. */
+  private dusting(dt: number) {
+    const g = this.g
+    this.billows = this.billows.filter((b) => {
+      b.t += dt
+      const q = b.t / 3.2
+      if (q >= 1) return false
+      const z = Math.round((5 + q * 26) / 2) * 2
+      g.fillStyle = `rgba(${b.n % 2 ? '206,176,126' : '176,144,104'},${0.42 * (1 - q)})`
+      g.fillRect(Math.round((b.x + Math.sin(b.n + b.x) * q * 40 - z / 2) / 2) * 2, Math.round((b.y - q * 22 - z / 2) / 2) * 2, z, Math.round(z * 0.7))
+      return true
+    })
   }
 
   /** Draws something standing on a tile, with as much of it under water as the tile is. */
@@ -433,6 +510,12 @@ export class View {
       for (let k = 0; k < 6; k++) this.splashes.push({ x: p.x * 16 + k * 6, y: p.y * 16 + 26 + (k % 3) * 3, t: -k * 0.05 })
     }
     this.washed = Math.max(this.washed, ...v.washed.map((o) => o.hour))
+    // Houses in its way go under as it comes down on them.
+    for (const o of v.flat) if (o.hour > this.flat) {
+      const p = v.plots[o.plot]
+      this.losses.push({ x: p.x * 16, y: p.y * 16, t: 0, look: this.houseLook(v, o.plot), big: 2, how: 'crushed' })
+    }
+    this.flat = Math.max(this.flat, ...v.flat.map((o) => o.hour))
     this.losses = this.losses.filter((o) => {
       o.t += dt
       const size = 16 * o.big
@@ -441,6 +524,14 @@ export class View {
         g.drawImage(pic(o.look), Math.round(o.x), Math.round(o.y))
         g.globalAlpha = 1
         return o.t < 3
+      }
+      if (o.how === 'crushed') {
+        // It stands until the pieces reach it, and then is driven down into the ground.
+        const q = Math.max(0, Math.min(1, (o.t - 1.1) / 0.5))
+        if (q >= 1) { for (let k = 0; k < 6; k++) this.billows.push({ x: o.x + k * 6, y: o.y + 28, t: 0, n: k }); return false }
+        const show = Math.round(size * (1 - q))
+        if (show > 0) g.drawImage(pic(o.look), 0, 0, 16, 16 * (1 - q), Math.round(o.x), Math.round(o.y + size - show), size, show)
+        return true
       }
       const long = o.how === 'adrift' ? 7 : 3
       const down = Math.max(0, (o.t - long * 0.35) / (long * 0.65))
@@ -637,7 +728,7 @@ export class View {
     if (progress(v) > 0.4) {
       // A sphinx, on whichever side of the front door is free. In golden times, one on each.
       const y = v.site.y + h - 1
-      const one = sphinxAt(v.site, v.standing)
+      const one = v.sphinx
       const spots: Cell[] = this.crew.now.golden(at(v.site.x + 1, Math.min(H - 1, y + 1))) ? [[v.site.x + 1, y + 1], [v.site.x + w - 2, y + 1]] : one ? [one] : []
       for (const [x, b] of spots) if (b < H) queue.push({ y: b * 16 + 13, draw: () => this.sink(v, at(x, b), x * 16, b * 16 - 16, 16, 32, () => { g.drawImage(pic('T4,4'), x * 16, b * 16 - 16); g.drawImage(pic('T4,5'), x * 16, b * 16) }) })
     }
@@ -736,7 +827,7 @@ export class View {
     }
     const f = (v.hour - v.since) / DAY
     // Dark clouds come up from the west before the last flood, and stay until it's over.
-    const pall = v.phase === 'gold' ? Math.max(0, (f - 10) / 1) : v.phase === 'flood' ? 1 + f : v.phase === 'crumble' ? 5 : 0
+    const pall = v.phase === 'gold' ? Math.max(0, (f - 10) / 1) : v.phase === 'flood' ? 1 + f : v.phase === 'after' && f < 1.5 ? 5 : 0
     this.clouds += (Math.min(1.6, pall) - this.clouds) * Math.min(1, dt * (pall ? 1.4 : 0.6))
     if (this.clouds > 0.01) {
       // They roll in from the edge, and thin out where they are.
@@ -746,12 +837,12 @@ export class View {
       g.drawImage(this.pall, Math.round(x + Math.sin(t * 0.12) * 10), 0)
       g.globalAlpha = 1
     }
-    const want = v.phase === 'flood' ? 0.3 : v.phase === 'crumble' ? 0.24 : v.phase === 'after' ? 0.05 : v.phase === 'gold' && f > 7 ? 0.13 : v.high && v.hour < v.high.to ? 0.13 : 0
+    const want = v.phase === 'flood' ? 0.3 : v.phase === 'after' ? (f < 1.5 ? 0.24 : 0.05) : v.phase === 'gold' && f > 7 ? 0.13 : v.high && v.hour < v.high.to ? 0.13 : 0
     this.gloom += (want - this.gloom) * slow
     this.gold += ((v.phase === 'gold' && f < 7 ? 0.08 : 0) - this.gold) * slow
     if (this.gold > 0.005) { g.fillStyle = `rgba(255,190,80,${this.gold})`; g.fillRect(0, 0, PW, PH) }
     if (this.gloom > 0.005) { g.fillStyle = `rgba(20,26,58,${this.gloom * 1.3})`; g.fillRect(0, 0, PW, PH) }
-    const rain = v.phase === 'flood' ? Math.min(150, 30 + f * 70) : v.phase === 'crumble' ? 90 : v.phase === 'after' ? Math.max(0, 60 - f * 60) : v.high && v.hour < v.high.to - 30 ? 70 : 0
+    const rain = v.phase === 'flood' ? Math.min(150, 30 + f * 70) : v.phase === 'after' ? Math.max(0, 90 - f * 45) : v.high && v.hour < v.high.to - 30 ? 70 : 0
     g.fillStyle = 'rgba(138,143,196,.6)'
     for (let n = 0; n < rain; n++) {
       const y = (t * (250 + (n % 5) * 30) + n * 71) % PH
