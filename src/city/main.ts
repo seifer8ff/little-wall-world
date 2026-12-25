@@ -1,6 +1,6 @@
 import { loadArt } from '../view/art'
 import { Bar } from './bar'
-import { begin, catchUp, fromText, load, save, steady, toText } from './real'
+import { begin, catchUp, clock, fromText, load, save, steady, toText } from './real'
 import { Side } from './side'
 import { DAY, PHASES, TROUBLE, living, newValley, over, progress, stage, step, villageDay, type Phase, type Valley } from './sim'
 import { View } from './view'
@@ -21,7 +21,7 @@ let falling = 0
 // For looking around from the console, and for tools that take pictures of it.
 Object.defineProperty(window, 'valley', { get: () => trial ?? real.valley })
 
-const PARTS: Record<Phase, string> = { dust: 'The dust', grow: '', build: 'Building', gold: 'Golden age', flood: 'The flood', after: 'The next age' }
+const PARTS: Record<Phase, string> = { grow: '', build: 'Building', gold: 'Golden age', flood: 'The flood', after: 'The next age' }
 const STAGES = { camp: 'First cabin', hamlet: 'Hamlet', village: 'Village', city: 'City', golden: 'Golden age' }
 /** Years of eight days, as on the side panel. */
 const when = (v: Valley) => { const d = villageDay(v); return !d ? '' : d <= 8 ? `Day ${d} · ` : `Year ${Math.floor((d - 1) / 8) + 1}, day ${((d - 1) % 8) + 1} · ` }
@@ -157,9 +157,11 @@ async function start() {
       if (over(trial)) restart(trial.seed + 1)
     } else if (!there) return
     const v = trial ?? real.valley
-    view.draw(v, now, trial ? speed / 5 : 1, trial ? 1 : 400)
+    // Sped up, the nights would go by like a blinking light, so there it's always day, except at the slowest speed.
+    const hours = !trial ? clock(real, Date.now()) : speed < 1 ? trial.hour + carry : null
+    view.draw(v, now, trial ? speed / 5 : 1, trial ? (speed < 1 ? 20 : 1) : 400, hours)
     view.aim(v)
-    side.draw(v, now)
+    side.draw(v, now, view.dark, (id) => view.crew.now.asleep(v, id))
     bar.update(v, now, (waits) => view.ready(v, waits))
     if (trial) $('day').textContent = describe(v)
     const took = performance.now() - began

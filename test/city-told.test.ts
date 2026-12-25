@@ -17,7 +17,7 @@ describe('what is told', () => {
   /** Runs a valley with people on the map, and hands over each new piece of news as it comes. */
   const watch = (v: Valley, until: (v: Valley) => boolean, each: (crew: Crew, fresh: Valley['news']) => void) => {
     const crew = new Crew()
-    if (v.phase !== 'dust') crew.catchUp(v)
+    crew.catchUp(v)
     let carry = 0
     let told = v.news.length
     for (let n = 0; n < 90_000 && !until(v); n++) {

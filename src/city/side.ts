@@ -45,12 +45,15 @@ export class Side {
   private light = 1
   private deep = { cold: 0, flood: 0, sand: 0, hunger: 0 }
   private was = 0
+  /** Who is in bed, and how dark it is. */
+  private sleeps: (id: number) => boolean = () => false
   constructor() {
     [this.pic, this.g] = canvas(158, 800);
     [this.faces, this.fg] = canvas(WIDTH, HEIGHT)
   }
 
-  draw(v: Valley, now: number) {
+  draw(v: Valley, now: number, dark = 0, sleeps: (id: number) => boolean = () => false) {
+    this.sleeps = sleeps
     this.progress(v)
     if (now - this.was < 50) return
     const dt = Math.min(0.3, (now - this.was) / 1000)
@@ -77,6 +80,7 @@ export class Side {
     }
     this.rising(g, t)
     this.weather(g, v, t, dt)
+    if (dark > 0.02) { g.fillStyle = `rgba(8,10,34,${dark * 0.42})`; g.fillRect(-LEFT, -8, 158, HEIGHT + 12) }
     g.restore()
   }
 
@@ -128,8 +132,8 @@ export class Side {
     this.seats.update(v)
     if (this.seats.moves !== this.moves) { this.moves = this.seats.moves; this.light = 0 }
     this.light = Math.min(1, this.light + dt * 1.3)
-    const cast = this.seats.seats.filter((s) => s.who).map((s) => ({ seat: s, who: s.who!, state: stateOf(v, s.who!), age: years(v, s.who!) }))
-    const key = `${this.moves}|${cast.map((c) => `${c.who.id}${c.state}${c.age}`).join()}`
+    const cast = this.seats.seats.filter((s) => s.who).map((s) => ({ seat: s, who: s.who!, state: stateOf(v, s.who!), shut: this.sleeps(s.who!.id), age: years(v, s.who!) }))
+    const key = `${this.moves}|${cast.map((c) => `${c.who.id}${c.state}${c.age}${c.shut ? 'z' : ''}`).join()}`
     if (key === this.crowd) return
     this.crowd = key
     this.ill = []
@@ -146,7 +150,7 @@ export class Side {
     }
     for (const c of cast) {
       const [x, y] = this.seats.spot(c.seat)
-      face(g, c.who, c.age, c.state, x, y, size)
+      face(g, c.who, c.age, c.state, x, y, size, c.shut)
       if (c.state === 'sick') this.ill.push([x + size / 2, y + 4])
       if (c.state === 'sooty') this.burnt.push([x + size / 2, y + 2])
     }
@@ -275,8 +279,8 @@ const TINT: Record<State, string> = {
 }
 const BIG = 32
 /** Draws one person, however old they are and whatever is happening to them. */
-export function face(g: CanvasRenderingContext2D, p: Person, age: Years, state: State, x: number, y: number, size: number) {
-  if (size < BIG) { mini(g, p.id, age, state, x, y); return }
+export function face(g: CanvasRenderingContext2D, p: Person, age: Years, state: State, x: number, y: number, size: number, shut = false) {
+  if (size < BIG) { mini(g, p.id, age, state, x, y, shut); return }
   const [h, c] = [age === 'old' ? 'g' : HAIR[hash('hair', p.id) % HAIR.length], CLOTH[hash('cloth', p.id) % CLOTH.length]]
   // The one you see on the map wears the same clothes.
   const look = LOOKS[p.id % LOOKS.length]
@@ -289,6 +293,12 @@ export function face(g: CanvasRenderingContext2D, p: Person, age: Years, state: 
   const dot = (a: number, b: number, w: number, d: number, color: string) => { g.fillStyle = css(color); g.fillRect(x + a * u, y + b * u, w * u, d * u) }
   const crown = age === 'baby' ? 4 : age === 'child' ? 3 : 0
   const small = age === 'baby' || age === 'child'
+  if (shut) {
+    // Eyes closed.
+    const [row, a, b, w] = age === 'baby' ? [9, 5, 9, 2] : small ? [8, 5, 9, 2] : [8, 4, 9, 3]
+    const skin = state === 'sick' ? 'Z' : state === 'cold' ? 'B' : state === 'hungry' ? 'g' : state === 'sooty' ? 'n' : 'S'
+    for (const e of [a, b]) { dot(e, row, w, 2, skin); dot(e, row + 1, w, 1, 'r') }
+  }
   // Below the eyes.
   const cheek = small ? 10 : 9
   if (state === 'hungry') { dot(small ? 4 : 3, cheek, 1, 2, 'k'); dot(small ? 11 : 12, cheek, 1, 2, 'k') }
@@ -303,7 +313,7 @@ export function face(g: CanvasRenderingContext2D, p: Person, age: Years, state: 
 }
 
 /** A face small enough for a crowd: eight dots wide. */
-function mini(g: CanvasRenderingContext2D, id: number, age: Years, state: State, x: number, y: number) {
+function mini(g: CanvasRenderingContext2D, id: number, age: Years, state: State, x: number, y: number, shut = false) {
   const s = hash('mini', id)
   const pick = (from: string, shift: number) => COLOR[from[(s >>> shift) % from.length]]
   const gray = (c: readonly number[]) => rgb(Array(3).fill(((c[0] + c[1] + c[2]) / 3) * 0.6))
@@ -322,8 +332,7 @@ function mini(g: CanvasRenderingContext2D, id: number, age: Years, state: State,
   dot(1, 2, 1, long, hair)
   dot(6, 2, 1, long, hair)
   if (id % 3) dot(2, 2, 4, 1, hair)
-  dot(2, 4, 1, 1, css('k'))
-  dot(5, 4, 1, 1, css('k'))
+  if (!shut) { dot(2, 4, 1, 1, css('k')); dot(5, 4, 1, 1, css('k')) } else { g.fillStyle = css('O'); g.fillRect(x + 2 * z, y + 5 * z - 1, z, 1); g.fillRect(x + 5 * z, y + 5 * z - 1, z, 1) }
   if (state === 'glad') { dot(3, 6, 2, 1, css('W')); dot(2, 5, 1, 1, css('O')); dot(5, 5, 1, 1, css('O')) } else dot(3, 6, 2, 1, state === 'sick' ? css('z') : state === 'cold' ? css('b') : plain(COLOR.O))
   dot(0, 7, 8, small ? 1 : 2, state === 'glad' && id % 3 === 0 ? css('Y') : state === 'sick' ? css('z') : plain(pick('RbGBOrn', 4)))
   if (state === 'hungry') { dot(1, 5, 1, 1, css('k')); dot(6, 5, 1, 1, css('k')) }

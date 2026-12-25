@@ -1,6 +1,6 @@
 import { H, W } from '../wonders/land'
 import { potAt, type Worker } from './crew'
-import type { Valley } from './sim'
+import { DAY, SAND, type Valley } from './sim'
 
 /** What the picture shows: its middle, in tiles, and how close it is. */
 export interface Frame { x: number; y: number; zoom: number }
@@ -27,8 +27,8 @@ export class Camera {
     const dt = Math.min(0.3, Math.max(0, t - this.last))
     this.last = t
     if (v !== this.valley) { this.valley = v; this.frame = WIDE; this.moved = -99 }
-    // It starts wide for the dust, and ends wide for the wonder.
-    if (v.phase !== 'grow' || !v.houses.length) return (this.frame = WIDE)
+    // It steps back to watch the sand blow in, and again for the wonder.
+    if (v.phase !== 'grow' || (v.hour >= SAND && v.hour < SAND + 3.7 * DAY)) return (this.frame = WIDE)
 
     const xs: number[] = []
     const ys: number[] = []

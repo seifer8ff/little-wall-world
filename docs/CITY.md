@@ -6,8 +6,8 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 
 | Stage | Begins when | What you see |
 |---|---|---|
-| The dust | The age begins | Sand blows in from the left and the jungle dries |
-| Two people | Day 2 | A tent, then a cabin. They forage beside the lake |
+| Two people | The first morning | They walk into a green valley, make a fire, and build a cabin before dark |
+| The dust | Day 3 | Sand blows in from the left and the jungle dries around them |
 | Hamlet | 3 houses | Footpaths between doors, the first fields |
 | Village | 8 houses | Lanes, canals, more fields |
 | The wonder | About 45 people | Quarries and stone roads. Building slows or stops when people suffer |
@@ -46,6 +46,16 @@ It's a ruin when the age begins, and it goes on losing pieces. Between about a t
 - **Then the town is laid out again.** A lane runs through where it stood, with a new quarter of houses along it.
 
 In `sim.ts`: `falls` is when it's due, `topple` brings it down, and `cleared` sets how fast the ground comes free.
+
+## Day and night
+
+The sun sets around seven and rises around five, valley time, so on the wall there's a night every three hours, and it's dark for about one of them.
+
+- **People go home to bed,** each at their own time, and walk out again in the morning. A few sit up by the fire. Work stops, and a house half built waits.
+- **Light comes from things that give light:** the fire, lamps in the houses, which go out one by one toward midnight, braziers in the golden city, and a house on fire. Night falls in steps, block by block, and never blinks.
+- **In the side panel** the crowd dims, and whoever is asleep has their eyes closed.
+- In the sped-up copy it's always day, except at "A minute a day". Any faster, the nights would flicker.
+- The simulation only builds and hauls in working hours, and the old wonder only falls by day, when it can be seen.
 
 ## Threats
 
@@ -95,7 +105,7 @@ The first ten dead each get a grave, and after that one stands for every three, 
 
 ## The camera
 
-It starts wide for the dust, moves in close on the first two people, and pulls back as the valley grows. Up close it keeps everyone in the picture, but it stays still until somebody is about to walk out of it.
+It starts close on the first two people, steps back to watch the sand blow in, and pulls back again as the valley grows. Up close it keeps everyone in the picture, but it stays still until somebody is about to walk out of it.
 
 ## How the code is split
 
@@ -110,4 +120,4 @@ It borrows its ground plan, its stone-by-stone wonders and lettering from the fi
 
 ## Not here yet
 
-The other four ages, day and night, the pyramid becoming the next age's ruin, and the tall layout.
+The other four ages, the pyramid becoming the next age's ruin, and the tall layout.

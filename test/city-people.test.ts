@@ -4,8 +4,8 @@ import { textWidth } from '../src/core/font'
 import { Camera } from '../src/city/camera'
 import { Crew, clearKey, houseKey, lineAt, potAt, storeAt, storeTiles } from '../src/city/crew'
 import { Seats } from '../src/city/seats'
-import { golden, layGround } from '../src/city/layout'
-import { DAY, LONG, TROUBLE, depth, famished, living, newValley, over, snow, step, threat, topple, wet, years, type Danger, type Valley } from '../src/city/sim'
+import { door, golden, layGround } from '../src/city/layout'
+import { DAY, LONG, TROUBLE, depth, famished, living, night, newValley, over, snow, step, stormy, threat, topple, wet, years, type Danger, type Valley } from '../src/city/sim'
 
 const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
 const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
@@ -49,7 +49,7 @@ describe('the people you see', () => {
       const camera = new Camera()
       let carry = 0
       let was = camera.aim(v, [], time)
-      while (v.phase === 'dust' || (v.phase === 'grow' && v.hour < 35 * DAY)) {
+      while ((v.phase === 'grow' && v.hour < 35 * DAY)) {
         carry += 0.05 * 4.6
         for (; carry >= 1; carry--) step(v)
         crew.update(v, 0.05, null)
@@ -266,4 +266,59 @@ describe('hunger', () => {
     run(v, (o) => o.blight === null, (o) => { if (famished(o)) hungry++ })
     expect(hungry).toBeGreaterThan(12)
   }, 120_000)
+})
+
+describe('the night', () => {
+  it('falls once a day, slowly, and never all at once', () => {
+    expect(night(12)).toBe(0)
+    expect(night(0)).toBe(1)
+    for (let h = 0; h < 48; h += 0.05) expect(Math.abs(night(h + 0.05) - night(h))).toBeLessThan(0.05)
+  })
+
+  it('sends people home to bed on foot, a few at a time, and brings them all out again', () => {
+    for (const seed of seeds.slice(0, 6)) for (const size of [1, 9]) {
+      const v = run(newValley(seed), (o) => o.houses.length >= size && o.empty === null && !threat(o) && o.hour % DAY === 12)
+      v.nextEvent = 1e9
+      const crew = new Crew()
+      crew.catchUp(v)
+      crew.slow = 20
+      const was = new Map<number, [number, number, boolean]>()
+      let least = 99
+      let day = 0
+      let gone = 0
+      for (let h = v.hour; h < v.hour + 1; h += 0.01) { crew.dark = night(h); crew.update(v, 0.05, null) }
+      for (let n = 0; n < 24 * 40; n++) {
+        if (n && n % 40 === 0) step(v)
+        crew.dark = night(v.hour + (n % 40) / 40)
+        const before = crew.workers.filter((w) => w.hidden).length
+        for (let k = 0; k < 6; k++) crew.update(v, 0.05, null)
+        gone = Math.max(gone, crew.workers.filter((w) => w.hidden).length - before)
+        for (const w of crew.workers) {
+          const p = was.get(w.who)
+          if (p && !p[2] && !w.hidden) expect(Math.hypot(w.x - p[0], w.y - p[1]), `seed ${seed}`).toBeLessThan(1.6)
+          // Whoever has just gone to bed was at somebody's door.
+          if (p && !p[2] && w.hidden && !stormy(v)) expect(v.houses.some((o) => { const [x, y] = door(v.plots[o.plot]); return Math.hypot(x - w.x, y - w.y) < 1.6 }), `seed ${seed}`).toBe(true)
+          was.set(w.who, [w.x, w.y, w.hidden])
+        }
+        const out = crew.workers.filter((w) => !w.hidden).length
+        if (crew.dark === 1) least = Math.min(least, out)
+        if (v.hour % DAY === 10) day = Math.max(day, out)
+      }
+      expect(least, `seed ${seed} ${size}`).toBeLessThan(size > 1 ? 7 : 3)
+      expect(day, `seed ${seed} ${size}`).toBeGreaterThan(least)
+      expect(gone, `seed ${seed}`).toBeLessThan(6)
+    }
+  }, 60_000)
+
+  it('finds the first family with a roof over their heads', () => {
+    for (const seed of seeds.slice(0, 12)) {
+      const v = newValley(seed)
+      expect(living(v).length).toBe(2)
+      const crew = new Crew()
+      crew.catchUp(v)
+      crew.slow = 400
+      while (v.hour < 21) { step(v); crew.dark = night(v.hour); for (let k = 0; k < 1500; k++) crew.update(v, 0.3, null) }
+      expect(crew.house(houseKey(v.houses[0].plot, v.houses[0].since)), `seed ${seed}`).toBe(1)
+    }
+  }, 60_000)
 })

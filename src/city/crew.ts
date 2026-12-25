@@ -51,6 +51,8 @@ export class Crew {
   private done = new Set<string>()
   private waiting = new Map<string, number>()
   private taken = new Set<string>()
+  /** How far along a house was when its builder had to leave it. */
+  private rested = new Map<string, number>()
   /** When work on each house began, in seconds of watching. */
   private begun = new Map<string, number>()
   private clock = 0
@@ -64,6 +66,10 @@ export class Crew {
   hurried = 0
   /** How much longer each job takes on the clock on the wall, where a house shouldn't go up in seconds. */
   slow = 1
+  /** How dark it is, from 0 to 1. */
+  dark = 0
+  /** Something's on fire, and nobody can sleep. */
+  private alarm = false
   /** When the clock runs fast, so do they. */
   haste = 1
   /** Rafts finished so far, in the order rafts() gives. */
@@ -107,7 +113,8 @@ export class Crew {
   house(key: string) {
     if (this.done.has(key)) return 1
     const from = this.begun.get(key)
-    return from === undefined ? -1 : Math.min(1, (this.clock - from) / (3 * this.slow))
+    if (from === undefined) return this.rested.get(key) ?? -1
+    return Math.min(1, (this.clock - from) / (3 * this.slow))
   }
 
   /** What has been decided on that nobody has done yet. Things in a line are done in order. `past` is for what was done long ago. */
@@ -165,6 +172,7 @@ export class Crew {
     this.waiting.clear()
     this.taken.clear()
     this.begun.clear()
+    this.rested.clear()
     this.jobs = []
     for (const w of this.workers) { w.job = null; w.working = false; w.busy = 0; w.path = [] }
   }
@@ -194,7 +202,7 @@ export class Crew {
 
   /** One of the few doors nearest the store. */
   private nearby(v: Valley, { x, y }: Store, luck: number): Cell {
-    const doors = v.houses.map((h) => door(v.plots[h.plot])).sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y)).slice(0, 6)
+    const doors = this.built(v).map((h) => door(v.plots[h.plot])).sort((a, b) => Math.hypot(a[0] - x, a[1] - y) - Math.hypot(b[0] - x, b[1] - y)).slice(0, 6)
     return doors[Math.floor(luck * doors.length)]
   }
 
@@ -247,6 +255,13 @@ export class Crew {
     const [x, y] = door(v.plots[(v.houses.find((h) => h.plot === living(v).find((p) => p.id === w.who)?.home) ?? v.houses[0]).plot])
     return go('sit', [x + (w.who % 2 && x + 1 < W && !inLake(x + 1, y) ? 1 : 0), y], 7 + luck * 8)
   }
+
+  /** Houses somebody has finished building. */
+  private built(v: Valley) { return v.houses.filter((h) => this.done.has(houseKey(h.plot, h.since))) }
+  private roofs = 0
+
+  /** Is this person in bed? Everyone goes at a time of their own, and a few sit up by the fire. */
+  asleep(v: Valley, id: number): boolean { return !this.alarm && this.roofs > 0 && !drowning(v) && abed(v, id, this.dark) }
 
   /** Finds a way on foot. False if there isn't one. */
   private walk(v: Valley, w: Worker, to: Cell, swim = false): boolean {
@@ -304,7 +319,15 @@ export class Crew {
       w.busy = 0.2
       return
     }
-    if ((!golden || this.stock || w.load) && this.larder(v, w)) return
+    // A roof comes before anything else, while there are only a few of them.
+    const roof = this.workers.length < 4 && !w.load && this.jobs.some((j) => j.what === 'house' && !this.taken.has(j.key) && !this.done.has(j.key))
+    if (!roof && (!golden || this.stock || w.load) && (this.dark < 0.6 || w.load) && this.larder(v, w)) return
+    if (this.dark > 0.6 && !golden) {
+      // Whoever is still up sits by the fire.
+      const [px, py] = potAt(v)
+      const seats = [[-1, 0], [1, 1], [0, 1], [2, 0], [-1, 1], [2, 1]].map(([a, b]): Cell => [px + a, py + b]).filter(([x, y]) => inside(x, y) && !inLake(x, y))
+      if (seats.length) { go('queue', seats, 12 + luck * 30, false); return }
+    }
     // What's under water waits until it isn't.
     const mine = this.jobs.filter((j) => !this.taken.has(j.key) && !this.done.has(j.key) && !deep(v, j.x, j.y))
     if (mine.length && !w.ill) {
@@ -344,6 +367,8 @@ export class Crew {
     this.hour = v.hour
     dt *= this.haste
     this.clock += dt
+    this.roofs = this.built(v).length
+    this.alarm = v.houses.some((h) => h.burning !== undefined)
     const lively = (v.phase === 'grow' || v.phase === 'build' || v.phase === 'gold') && v.empty === null
     if (v.fell !== null && !this.fell) { this.fell = true; this.crush(v) }
     if (this.clock - this.looked > 0.3) {
@@ -353,7 +378,7 @@ export class Crew {
       if (!lively && !drowning(v)) this.catchUp(v, golden, false)
       this.regrow(v)
       if (golden) for (const i of this.laid) if (golden.tiles[i] === 'moat' || golden.tiles[i] === 'pool') this.water.add(i)
-      if (!stormy(v) && snow(v) < 0.5) for (const j of this.jobs) {
+      if (!stormy(v) && snow(v) < 0.5 && this.dark < 0.5) for (const j of this.jobs) {
         if (deep(v, j.x, j.y)) continue
         const w = (this.waiting.get(j.key) ?? 0) + passed
         this.waiting.set(j.key, w)
@@ -440,6 +465,8 @@ export class Crew {
       const h = v.houses.find((o) => o.plot === p.home) ?? v.houses[0];
       [w.x, w.y] = h ? door(v.plots[h.plot]) : door(v.plots[0])
     }
+    // Those who are in bed stay there.
+    if (!afar && this.asleep(v, id)) w.hidden = true
     this.workers.push(w)
   }
 
@@ -452,6 +479,7 @@ export class Crew {
     this.waiting.delete(j.key)
     this.taken.delete(j.key)
     this.begun.delete(j.key)
+    this.rested.delete(j.key)
     if (j.cells) for (const c of j.cells) this.tread(j, c)
   }
 
@@ -519,20 +547,31 @@ export class Crew {
   private act(v: Valley, w: Worker, dt: number, golden: Golden | null) {
     if (w.leaving && !w.path.length && !w.hidden) {
       // Home, and in through the door.
-      const doors = v.houses.map((h) => door(v.plots[h.plot]))
+      const doors = this.built(v).map((h) => door(v.plots[h.plot]))
       const far = (c: Cell) => Math.hypot(c[0] - w.x, c[1] - w.y)
       const home = doors.length ? doors.reduce((p, q) => (far(q) < far(p) ? q : p)) : null
       if (!home || far(home) < 0.6 || !this.walk(v, w, home) || !w.path.length) { gone.add(w); return }
     }
-    const shelter = stormy(v) || snow(v) > 0.72
+    const bed = this.asleep(v, w.who)
+    const storm = stormy(v) || snow(v) > 0.72
+    const shelter = storm || bed
     w.down = false
     if (shelter) {
       // Drop everything and get indoors.
-      if (w.job) { this.taken.delete(w.job.key); w.job = null; w.working = false; w.path = []; w.busy = 0 }
+      if (w.job) {
+        // A house half built stays half built.
+        const from = this.begun.get(w.job.key)
+        if (from !== undefined) { this.rested.set(w.job.key, Math.min(1, (this.clock - from) / (3 * this.slow))); this.begun.delete(w.job.key) }
+        this.taken.delete(w.job.key)
+        w.job = null
+        w.working = false
+        w.path = []
+        w.busy = 0
+      }
       if (w.hidden) return
       if (!w.path.length) {
         if (w.busy < 0) { w.hidden = true; return }
-        const doors = v.houses.map((h) => door(v.plots[h.plot]))
+        const doors = this.built(v).map((h) => door(v.plots[h.plot]))
         const far = (c: Cell) => Math.hypot(c[0] - w.x, c[1] - w.y)
         this.walk(v, w, doors.length ? doors.reduce((p, q) => (far(q) < far(p) ? q : p)) : [Math.round(w.x), Math.round(w.y)])
         w.busy = -1
@@ -564,7 +603,7 @@ export class Crew {
       return
     }
     if (w.path.length) {
-      let left = PACE * dt * (shelter ? 1.5 : weak ? 0.55 : w.working ? 0.9 : 1)
+      let left = PACE * dt * (storm ? 1.5 : weak ? 0.55 : w.working ? 0.9 : 1)
       while (left > 0 && w.path.length) {
         const [x, y] = w.path[0]
         const far = Math.hypot(x - w.x, y - w.y)
@@ -580,7 +619,7 @@ export class Crew {
         if (w.job.cells && !w.working) w.path = w.job.cells.slice(1)
         w.working = true
         w.busy = w.job.takes * (w.job.key ? this.slow : 1)
-        if (w.job.what === 'house' || w.job.what === 'raise') { const from = this.begun.get(w.job.key); if (from === undefined) this.begun.set(w.job.key, this.clock); else w.busy = Math.max(1, w.busy - (this.clock - from)) }
+        if (w.job.what === 'house' || w.job.what === 'raise') { const part = this.rested.get(w.job.key) ?? 0; this.rested.delete(w.job.key); this.begun.set(w.job.key, this.clock - part * 3 * this.slow); w.busy *= 1 - part }
       }
       return
     }
@@ -665,7 +704,7 @@ export const STORE = 15
 function spare(v: Valley, yards = true): Uint8Array {
   const used = new Uint8Array(W * H)
   const take = (x: number, y: number) => { if (inside(x, y)) used[at(x, y)] = 1 }
-  for (const p of v.plots) { for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) take(p.x + a, p.y + b); if (yards) for (const o of p.yard) take(o.x, o.y) }
+  for (const p of v.plots) { if (p === v.plots[v.green ?? -1]) continue; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) take(p.x + a, p.y + b); if (yards) for (const o of p.yard) take(o.x, o.y) }
   for (const c of [...v.farms.flatMap((f) => f.cells), ...v.canals.flat(), ...v.roads.flat(), ...v.lanes, ...v.graves]) take(...c)
   for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (!inside(x, y) || inLake(x, y) || ring(v.site, x, y) === 0 || v.standing.some((o) => ring(o, x, y) === 0)) used[i] = 1 }
   return used
@@ -759,6 +798,8 @@ export function growth(v: Valley): Growth[] {
   return out
 }
 
+/** Some go to bed early and some late, and they get up the same way. In golden times more stay out. */
+export const abed = (v: Valley, id: number, dark: number) => dark > 0.3 + noise('bed', id) * 0.55 && noise('owl', id) > (v.phase === 'gold' ? 0.4 : 0.1)
 export const houseKey = (plot: number, since: number) => `h${plot}:${since}`
 export const patchKey = (plot: number, again: number) => `p${plot}:${again}`
 export const pathKey = (plot: number, k: number) => `t${plot}:${k}`

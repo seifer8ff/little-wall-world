@@ -140,7 +140,7 @@ describe('the clock on the wall', () => {
     full(once, at)
     for (let t = now; t <= at; t += 3_333_333) full(often, t)
     full(often, at)
-    expect(once.valley.hour).toBe(30 + 5 * 8 * 24)
+    expect(once.valley.hour).toBe(6 + 5 * 8 * 24)
     expect(often.valley).toEqual(once.valley)
   })
 

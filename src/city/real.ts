@@ -13,14 +13,21 @@ export interface Real {
   zero: number
 }
 
-/** A new valley starts partway into the dust, so somebody turns up within a few hours. */
-export const begin = (seed: number, now: number): Real => ({ valley: newValley(seed), zero: now - 30 * HOUR_MS })
+/** A new valley starts at once, with two people walking in. */
+export function begin(seed: number, now: number): Real {
+  const valley = newValley(seed)
+  return { valley, zero: now - valley.hour * HOUR_MS }
+}
+/** The time of day in the valley, with fractions. */
+export const clock = (r: Real, now: number) => Math.max(r.valley.hour, Math.min(r.valley.hour + 1, (now - r.zero) / HOUR_MS))
 
 export const toText = (r: Real) => JSON.stringify({ format: FORMAT, zero: r.zero, valley: r.valley })
 export function fromText(text: string): Real {
   const o = JSON.parse(text)
   if (o?.format !== FORMAT || typeof o.zero !== 'number' || !Array.isArray(o.valley?.people) || typeof o.valley.hour !== 'number') throw new Error('This is not a valley')
   const valley = o.valley as Valley
+  // Before anyone had come to the valley there used to be two days of dust. Nothing is lost by starting again.
+  if (!valley.people.length && valley.empty === null) throw new Error('Nobody lives here yet')
   // Old news has all been told.
   valley.news = valley.news.slice(-40)
   return { valley, zero: o.zero }
@@ -36,7 +43,7 @@ export function steady(r: Real, now: number) {
 export function catchUp(r: Real, now: number, spent: () => boolean): boolean {
   while (r.zero + (r.valley.hour + 1) * HOUR_MS <= now) {
     step(r.valley)
-    if (over(r.valley)) { r.zero += r.valley.hour * HOUR_MS; r.valley = newValley(r.valley.seed + 1) }
+    if (over(r.valley)) { const next = newValley(r.valley.seed + 1); r.zero += (r.valley.hour - next.hour) * HOUR_MS; r.valley = next }
     if (spent()) return false
   }
   return true

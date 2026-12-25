@@ -5,10 +5,12 @@ import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera } from './camera'
 import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, shrub, storeAt, STORE, storeTiles, type Worker } from './crew'
 import { door, golden, rafts, type Golden } from './layout'
-import { DAY, LASTS, LONG, buried, crop, depth, famished, hauling, hunger, living, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
+import { DAY, LASTS, LONG, SAND, buried, crop, depth, famished, hauling, hunger, living, night, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
 const PW = W * 16
 const PH = H * 16
+/** The night is drawn in blocks this big. */
+const CELL = 8
 type RGB = [number, number, number]
 const rgb = (c: RGB, m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * m))).join()})`
 const COLORS: Record<string, RGB> = {
@@ -77,6 +79,15 @@ export class View {
   /** Stones set down along the roads when nobody could carry them any farther. */
   private dropped: { road: number; step: number; x: number; y: number }[] = []
   private crows = 0
+  /** The time of day, and how dark it is. */
+  private hour = 12
+  dark = 0
+  /** Everything that gives light this frame: where, how far, and how bright. */
+  private lamps: [number, number, number, number][] = []
+  private shade: Pic
+  private sg: CanvasRenderingContext2D
+  private sdata: ImageData
+  private shaded = 0
   /** How thick the dust is over each column of the valley. */
   private haze = new Float32Array(W)
   private gale = new Float32Array(W)
@@ -101,6 +112,8 @@ export class View {
     [this.pic, this.g] = canvas(PW, PH);
     [this.land, this.lg] = canvas(PW, PH);
     [this.mist, this.mg] = canvas(PW / 4, PH / 4)
+    ;[this.shade, this.sg] = canvas(PW / CELL, PH / CELL)
+    this.sdata = this.sg.createImageData(PW / CELL, PH / CELL)
     this.mdata = this.mg.createImageData(PW / 4, PH / 4)
   }
 
@@ -123,7 +136,8 @@ export class View {
     this.crew.now = new Crew()
     this.crew.now.onLoss = (w: Worker, how) => this.losses.push({ x: w.x * 16, y: w.y * 16 - 3, t: 0, look: `C${how === 'dies' ? 5 : 1},${w.look}`, big: 1, how })
     this.crew.now.onDig = (x, y) => this.puff(x * 16 + 8, y * 16 + 14, 0.4, Math.floor(x * 31 + y * 7 + this.last))
-    if (v.phase !== 'dust') this.crew.now.catchUp(v, v.rings ? this.fine : null)
+    this.crew.now.dark = this.dark
+    this.crew.now.catchUp(v, v.rings ? this.fine : null)
     this.wonders = [...v.standing, v.site].map((w) => new Standing(w))
     this.down = v.fallen
     if (v.standing[0]) this.ruined = v.standing[0].kind
@@ -164,6 +178,7 @@ export class View {
     if (what === 'picked') return crew.picked.size > 5
     if (what === 'berries') return crew.regrown || !crew.picked.size
     if (what === 'dying' || what === 'green') return v.farms.some((f) => f.cells.some((_, k) => { const c = crop(v, f, k); return what === 'dying' ? c === 'dead' : typeof c === 'number' && c > 0.1 }))
+    if (what === 'sand') return this.front(v) > 0.05
     if (what === 'rubble') return this.settled
     if (what === 'clear') return v.rubble.some((c) => crew.has(clearKey(at(...c))))
     if (what === 'raft') return crew.lashed.size > 0
@@ -179,7 +194,7 @@ export class View {
 
   // ---- The land, one tile at a time --------------------------------------
   /** How far across the valley the sand has blown: 0 is the left edge, 1 is all of it. */
-  private front(v: Valley) { return (v.hour + 10) / (3.6 * DAY) }
+  private front(v: Valley) { return (v.hour - SAND) / (3.6 * DAY) }
   /** Sand comes from the left, in long tongues. Ground behind a wonder is sheltered, and stays green the longest. */
   private lateness(v: Valley) {
     const smooth = (id: string, a: number) => {
@@ -346,10 +361,14 @@ export class View {
 
   // ---- One frame ---------------------------------------------------------
   /** `haste` is how much faster than usual the clock runs, and `slow` how much longer work takes. */
-  draw(v: Valley, now: number, haste = 1, slow = 1) {
+  draw(v: Valley, now: number, haste = 1, slow = 1, clock: number | null = null) {
     if (v !== this.valley) this.begin(v)
     this.crew.now.haste = Math.max(1, haste)
     this.crew.now.slow = slow
+    this.hour = clock === null ? 12 : clock % DAY
+    this.dark += (night(this.hour) - this.dark) * Math.min(1, Math.max(0, now - this.last) / 700)
+    this.crew.now.dark = this.dark
+    this.lamps = []
     const dt = Math.min(0.2, (now - this.last) / 1000)
     this.last = now
     const g = this.g
@@ -419,6 +438,7 @@ export class View {
     this.dusting(dt)
     this.rubble(v, dt)
     this.air(v, now, dt, starving)
+    this.nightfall(v, now)
   }
 
   private ruined: Wonder['kind'] = 'tree'
@@ -603,10 +623,22 @@ export class View {
     const look = burnt ? 'T6,2' : fresh < 0.4 ? (h.plot ? 'T6,28' : 'T2,2') : fresh < 0.9 ? 'T2,2' : worn === 2 ? (h.plot % 2 ? 'T7,2' : 'T6,2') : `${plain}${worn ? '@ORRrBbYO' : ''}${white}`
     const ill = sickHome(v, h)
     const g = this.g
+    const home = !worn && fresh >= 0.9 && v.empty === null && h.burning === undefined
+    const lamplit = home && !ill && this.dark > 0.2 && this.lit(id)
+    if (ill) this.lamp(x + 16, y + 24, 30, 0.6)
+    else if (lamplit) this.lamp(x + 16, y + 24, 32, 0.8)
+    if (h.burning !== undefined) this.lamp(x + 16, y + 14, 84, 1)
     queue.push({ y: y + 31, draw: () => this.sink(v, at(p.x, Math.min(H - 1, p.y + 1)), x, y, 32, 32, () => {
       g.fillStyle = 'rgba(4,3,3,.28)'
       g.fillRect(x + 2, y + 28, 30, 5)
       g.drawImage(pic(look), x, y, 32, 32)
+      if (lamplit) {
+        // A lamp inside.
+        g.fillStyle = css('O')
+        g.fillRect(x + 10, y + 20, 11, 8)
+        g.fillStyle = css('S')
+        g.fillRect(x + 12, y + 22, 7, 6)
+      }
       if (ill) {
         // A green light in the doorway.
         g.fillStyle = css('Z')
@@ -645,7 +677,7 @@ export class View {
     const f = s.front(built)
     for (const x of [f.left - 15, f.right - 1]) for (let y = f.y - 6; y < f.base - 6; y += 16) g.drawImage(pic('T6,28'), x, y)
     for (let x = f.left - 4; x < f.right - 8; x += 16) g.drawImage(pic('T7,28'), x, f.y - 13)
-    if (!hauling(v)) return
+    if (!hauling(v) || this.resting(v)) return
     for (let n = 0; n < 3; n++) g.drawImage(pic(`C${(frame + n) % 2 ? 3 : 4},${lookOf(n + 1)}`), Math.round(f.left + (f.right - f.left - 16) * (0.15 + 0.35 * n)), f.y - 15)
   }
 
@@ -656,9 +688,13 @@ export class View {
   }
   private carrying(v: Valley) { return hauling(v) || (v.phase === 'gold' && v.rings < this.fine.last) }
 
+  /** Has work stopped for the night? */
+  private resting(v: Valley) { return this.dark > 0.55 && !v.water }
+
   /** People bringing stone from the quarries. */
   private haul(v: Valley, dt: number) {
-    const on = this.carrying(v)
+    const rest = this.resting(v)
+    const on = this.carrying(v) && !rest
     // When they're too hungry to go on, they set the stone down where they are. Later it's picked up again.
     if (famished(v)) for (const p of this.haulers) if (p.load && p.way > 0) { p.load = false; p.way = -1; this.dropped.push({ road: p.road, step: p.step, x: p.x, y: p.y }) }
     const count = on ? Math.min(v.phase === 'gold' ? 9 : 7, Math.ceil(living(v).length / 13)) : 0
@@ -677,12 +713,12 @@ export class View {
       if (v.empty !== null) { this.losses.push({ x: p.x, y: p.y, t: 0, look: `C5,${p.look}`, big: 1, how: 'dies' }); return false }
       if (end < 1) return false
       // In a storm they make for whichever end is nearer, and take cover there.
-      const cover = stormy(v) || snow(v) > 0.7
+      const cover = stormy(v) || snow(v) > 0.7 || rest
       if (cover) { p.way = p.step > end / 2 ? 1 : -1; if ((p.way > 0 && p.step >= end - 0.1) || (p.way < 0 && p.step <= 0.1)) return false }
       // Nobody carries stone through deep water: they turn around.
       const ahead = road[Math.max(0, Math.min(end, Math.floor(p.step) + (p.way > 0 ? 1 : 0)))]
       if (v.high && !cover && depth(v, at(...ahead)) > 0.3) { p.way = p.way > 0 ? -1 : 1; p.step = Math.max(0, Math.min(end, p.step + p.way * 0.05)) }
-      p.step += p.way * p.speed * dt * (cover ? 2.4 : on ? (v.phase === 'gold' ? 1.4 : 1) : 1.6)
+      p.step += p.way * p.speed * dt * (cover ? (rest ? 1.2 : 2.4) : on ? (v.phase === 'gold' ? 1.4 : 1) : 1.6)
       if (p.step >= end) { p.step = end; p.way = -1; p.load = false }
       if (p.step <= 0 && p.way < 0) {
         if (this.haulers.filter((o) => o.road === p.road).length > count) return false
@@ -713,7 +749,7 @@ export class View {
       if (!this.crew.now.has(roadKey(n, road.length - 1)) || wet(v, at(x, y))) return
       for (const side of [0, 1]) put('=tool', Math.max(0, Math.min(W - 1, x + (side ? 0.7 : -0.7))) * 16, y * 16 - 2 + side * 5)
     })
-    if (!this.carrying(v)) return
+    if (!this.carrying(v) || this.resting(v)) return
     v.roads.forEach((road, n) => {
       const end = this.reach(road)
       const [x, y] = road[0]
@@ -758,7 +794,7 @@ export class View {
       if (!wet(v, at(x, y)) && !(this.cover.has(at(x, y)) && !this.crew.now.has(clearKey(at(x, y))))) {
         // The shared fire. In hard times, a big pot with nothing in it.
         if (starving > 0.6) put('T4,28@BgbakabarrRr', x * 16, y * 16 - 10, 2)
-        else if (v.houses.length < 12) put(`A${frame},19`, x * 16, y * 16)
+        else if (v.houses.length < 12 || this.dark > 0.2) { put(`A${frame},19`, x * 16, y * 16); this.lamp(x * 16 + 8, y * 16 + 6, 62, 1) }
       }
     }
     this.larder(v, queue)
@@ -769,6 +805,7 @@ export class View {
       const spots: Cell[] = this.crew.now.golden(at(v.site.x + 1, Math.min(H - 1, y + 1))) ? [[v.site.x + 1, y + 1], [v.site.x + w - 2, y + 1]] : one ? [one] : []
       for (const [x, b] of spots) if (b < H) queue.push({ y: b * 16 + 13, draw: () => this.sink(v, at(x, b), x * 16, b * 16 - 16, 16, 32, () => { g.drawImage(pic('T4,4'), x * 16, b * 16 - 16); g.drawImage(pic('T4,5'), x * 16, b * 16) }) })
     }
+    if (v.phase === 'gold' && v.rings <= 14) this.lamp(left + w * 8, top - 6, 56, 0.9)
     if (v.phase === 'gold') put(v.rings > 14 ? 'C1,11' : `A${frame},20`, left + (w * 16) / 2 - 8, top - 12)
     // Rafts, each there from the moment somebody has lashed it on. Later ones carry a fire or a hut.
     const { lashed } = this.crew.now
@@ -779,6 +816,7 @@ export class View {
       const grown = lashed.size - n
       if (n % 5 === 2 && grown > 2) queue.push({ y: 929 + b, draw: () => g.drawImage(pic(grown > 4 ? `T1,3${PAINT[n % 4][0]}` : 'T6,28'), x, y - 4) })
       else if (n % 7 === 3 && grown > 2) queue.push({ y: 929 + b, draw: () => g.drawImage(pic(`A${frame},19`), x, y - 2) })
+      if (n % 5 !== 2 && n % 7 === 3 && grown > 2) this.lamp(x + 8, y + 4, 52, 1)
     })
     void now
     void top
@@ -825,11 +863,13 @@ export class View {
       const [x, y] = [o.x * 16, o.y * 16]
       const tile = at(o.x, Math.min(H - 1, o.y + (big ? 1 : 0)))
       const add = (name: string, a: number, b: number, z = 1) => queue.push({ y: b + 16 * z - 1, draw: () => this.sink(v, tile, a, b, 16 * z, 16 * z, () => g.drawImage(pic(name), a, b, 16 * z, 16 * z)) })
+      if (big && fresh >= 1 && this.lit(n * 7 + 3)) this.lamp(x + (o.what === 'house' ? 16 : 24), y + 24, o.what === 'house' ? 30 : 40, 0.8)
       if (o.what === 'house') add(fresh < 0.5 ? 'T6,28' : fresh < 1 ? 'T2,2' : `T5,${4 + (o.look % 2)}${o.look === 1 ? '@RBrb' : ''}`, x, y - 2, 2)
       else if (o.what === 'palace') {
         if (fresh < 1) { add('T6,28', x, y + 16); add('T7,28', x + 16, y + 16); add('T6,28', x + 32, y + 16) }
         else queue.push({ y: y + 31, draw: () => this.sink(v, tile, x, y, 48, 32, () => { for (let b = 0; b < 2; b++) for (let a = 0; a < 3; a++) g.drawImage(pic(`T${6 + a},${14 + b}`), x + a * 16, y + b * 16) }) })
       } else if (o.what === 'gate') return
+      else if (o.what === 'lamp') { this.lamp(x + 8, y + 6, 40, 0.95); add(`A${(frame + o.x) % 2},19`, x, y) }
       else add(o.what === 'wall' ? 'T7,5@BYbO' : o.what === 'tree' ? 'T4,21' : o.what === 'fir' ? 'T4,20' : o.what === 'palm' ? 'T0,18' : `A${(frame + o.x) % 2},19`, x, y)
     })
     void put
@@ -906,6 +946,56 @@ export class View {
     }
   }
 
+  private lamp(x: number, y: number, far: number, bright: number) {
+    if (this.dark < 0.02) return
+    // Water puts out whatever it reaches, but the rafts float.
+    const v = this.valley!
+    const i = at(Math.max(0, Math.min(W - 1, Math.floor(x / 16))), Math.max(TOP, Math.min(H - 1, Math.floor(y / 16))))
+    if (v.phase !== 'after' && depth(v, i) > 0.45) return
+    this.lamps.push([x, y, far, bright])
+  }
+  /** Is there a lamp lit in this house? They go out one by one toward midnight, and a few come on before dawn. */
+  private lit(id: number) {
+    const u = noise('lamp', id)
+    return this.hour > 12 ? this.hour < 20.6 + u * 3.6 : u > 0.93 || (this.hour > 4.4 + u * 1.2 && this.hour < 7)
+  }
+  /** Night comes down over everything, except around fires and lamps. It fades in steps, block by block. */
+  private nightfall(v: Valley, now: number) {
+    if (this.dark < 0.02) return
+    const cols = PW / CELL
+    const rows = PH / CELL
+    if (now - this.shaded > 160) {
+      this.shaded = now
+      const glow = new Float32Array(cols * rows)
+      this.lamps.forEach(([x, y, far, bright], n) => {
+        // Firelight breathes, very slightly.
+        const r = far * (0.97 + 0.03 * Math.sin(now / 900 + n * 1.7))
+        for (let b = Math.max(0, Math.floor((y - r) / CELL)); b <= Math.min(rows - 1, (y + r) / CELL); b++) for (let a = Math.max(0, Math.floor((x - r) / CELL)); a <= Math.min(cols - 1, (x + r) / CELL); a++) {
+          const d = Math.hypot((a + 0.5) * CELL - x, ((b + 0.5) * CELL - y) * 1.15) / r
+          if (d < 1) { const k = b * cols + a; glow[k] = Math.max(glow[k], bright * Math.min(1, (1 - d) * 1.7)) }
+        }
+      })
+      // Sunset first, and then the blue of night. Snow keeps it lighter.
+      const blue = Math.max(0, Math.min(1, (this.dark - 0.25) / 0.5))
+      const sky = [150 + (14 - 150) * blue, 62 + (17 - 62) * blue, 58 + (56 - 58) * blue]
+      const deep = Math.min(0.3 + 0.36 * blue, 0.66 - this.gloom * 0.9 - snow(v) * 0.14) * this.dark
+      const d = this.sdata.data
+      for (let k = 0; k < cols * rows; k++) {
+        const l = Math.round(glow[k] * 5) / 5
+        const cold = deep * (1 - l)
+        const warm = l * 0.16 * this.dark
+        const all = cold + warm
+        const o = k * 4
+        d[o] = (sky[0] * cold + 255 * warm) / all
+        d[o + 1] = (sky[1] * cold + 150 * warm) / all
+        d[o + 2] = (sky[2] * cold + 50 * warm) / all
+        d[o + 3] = all * 255
+      }
+      this.sg.putImageData(this.sdata, 0, 0)
+    }
+    this.g.drawImage(this.shade, 0, 0, PW, PH)
+  }
+
   /** Crows. One or two turn up before the food runs out, then more and more. */
   private murder(v: Valley, t: number, dt: number, starving: number) {
     this.crows += ((v.blight && v.hour < v.blight.to ? Math.max(0.14, starving) : v.empty !== null ? 0.2 : starving * 0.6) - this.crows) * Math.min(1, dt * 0.6)
@@ -977,10 +1067,10 @@ export class View {
   /** Sand on the wind: a little always, more while the jungle dries, and a wall of it in a storm. */
   private sand(v: Valley, now: number, dt: number) {
     const g = this.g
-    const days = v.hour / DAY
+    const days = (v.hour - SAND) / DAY
     const storm = stormy(v)
-    const drying = Math.min(1, 0.45 + days / 3) * Math.max(0, Math.min(1, (6 - days) / 2))
-    const calm = (v.phase === 'grow' || v.phase === 'build' || v.phase === 'gold') && !snow(v) ? 0.08 : 0
+    const drying = days <= 0 ? 0 : Math.min(1, 0.45 + days / 3) * Math.max(0, Math.min(1, (6 - days) / 2))
+    const calm = (v.phase === 'grow' || v.phase === 'build' || v.phase === 'gold') && !snow(v) && days > 0 ? 0.08 : 0
     const ease = Math.min(1, dt * 0.7)
     this.wind += (Math.max(storm ? 1 : 0, drying * 0.8, calm) - this.wind) * ease
     // A storm comes in from the left as a wall, and leaves the same way.
