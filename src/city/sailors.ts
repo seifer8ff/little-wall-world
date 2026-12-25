@@ -1,0 +1,703 @@
+import { noise } from '../core/rng'
+import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
+import { PACE, PATIENCE, STORE, abed, fieldKey, graveKey, houseKey, lookOf, patchKey, stores } from './crew'
+import { STEPS, bared, blow, galing, lifts, planOf, plucked } from './sea'
+import { struck, tip, type SeaPlan } from './sea-plan'
+import { DAY, LONG, crop, famished, hauling, hunger, isSick, living, snow, years, type Valley } from './sim'
+
+/**
+ * The people of the age of water. As on land, nothing is shown until one of
+ * them has gone and done it. They walk on planks and gardens. Over water they
+ * go by boat, and every boat is a real one: it stays where it was left.
+ */
+export interface Boat { x: number; y: number; /** Who is in it, or who is coming for it. */ who: number | null; sail: boolean; /** Lying on the sea bed. */ aground: boolean; /** Being dragged here. */ to?: Cell }
+export interface Sailor {
+  who: number
+  look: number
+  x: number
+  y: number
+  path: Cell[]
+  /** How each step of the path is made. */
+  how: Way[]
+  job: Task | null
+  busy: number
+  working: boolean
+  hidden: boolean
+  ill: boolean
+  down: boolean
+  boat: Boat | null
+  swims: boolean
+  leaving?: boolean
+  /** Gone from this place for good, over the edge of the map. */
+  going?: boolean
+  /** Others in the same boat. */
+  crew?: number[]
+  load?: 'in' | 'home' | 'stone'
+  sacks?: number
+}
+type Way = 'foot' | 'boat' | 'swim'
+type What = 'plank' | 'house' | 'patch' | 'field' | 'grave' | 'boat' | 'weave' | 'soil' | 'plant' | 'span' | 'raise' | 'strip' | 'lift' | 'pull' | 'cut' | 'stack' | 'tend' | 'fish' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit' | 'stroll'
+interface Task { key: string; x: number; y: number; takes: number; what: What; /** Must they stand on it, or is beside it near enough? */ on: boolean; slot?: number }
+
+export const plankKey = (i: number, hour: number) => `d${i}:${hour}`
+const liftKey = (i: number) => `u${i}`
+const stripKey = (plot: number) => `s${plot}`
+const pullKey = (i: number) => `q${i}`
+export const isleKey = (n: number, part: 'w' | 'e' | 'g', k: number) => `${part}${n}:${k}`
+export const spanKey = (n: number, k: number) => `b${n}:${k}`
+export const homeKey = (n: number, k: number) => `g${n}:${k}`
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+const N = W * H
+const NO = new Set<number>()
+
+export class Sailors {
+  workers: Sailor[] = []
+  boats: Boat[] = []
+  private done = new Set<string>()
+  private waiting = new Map<string, number>()
+  private taken = new Set<string>()
+  private begun = new Map<string, number>()
+  private rested = new Map<string, number>()
+  private clock = 0
+  private looked = -1
+  private hour = 0
+  private jobs: Task[] = []
+  byHand = 0
+  hurried = 0
+  slow = 1
+  dark = 0
+  haste = 1
+  stock = 0
+  /** Kelp that has been eaten, until it grows back. */
+  picked = new Set<number>()
+  private lean = -999
+  regrown = false
+  private alarm = false
+  private roofs = 0
+  /** Tiles that can be walked on, and tiles a boat can cross. A footbridge is both. */
+  foot = new Uint8Array(N)
+  float = new Uint8Array(N)
+  /** Planks that are down. */
+  planks = new Set<number>()
+  onLoss: (w: Sailor, how: 'dies' | 'swept') => void = () => {}
+  onDig: (x: number, y: number) => void = () => {}
+  private plan!: SeaPlan
+  /** True once anybody has set sail, or set out over the sea bed. */
+  sailed = false
+
+  has(key: string) { return this.done.has(key) }
+  /** Nothing of this age is laid in streets. */
+  golden(_i: number) { return false }
+  house(key: string) {
+    if (this.done.has(key)) return 1
+    const from = this.begun.get(key)
+    if (from === undefined) return this.rested.get(key) ?? -1
+    return Math.min(1, (this.clock - from) / (3 * this.slow))
+  }
+  /** Has this house been taken down for the gardens? */
+  stripped(plot: number) { return this.done.has(stripKey(plot)) }
+  lifted(i: number) { return this.done.has(liftKey(i)) }
+  pulled(i: number) { return this.done.has(pullKey(i)) }
+  /** How far along an island is: woven, covered with soil, and planted, each from 0 to 1. */
+  isle(n: number): [number, number, number] {
+    const { cells } = this.plan.isles[n]
+    const part = (p: 'w' | 'e' | 'g') => cells.reduce((m, _, k) => m + (this.done.has(isleKey(n, p, k)) ? 1 : 0), 0) / cells.length
+    return [part('w'), part('e'), part('g')]
+  }
+  span(n: number): number { const { cells } = this.plan.spans[n]; return cells.reduce((m, _, k) => m + (this.done.has(spanKey(n, k)) ? 1 : 0), 0) / cells.length }
+
+  // ---- The map as it is now ------------------------------------------------
+  private survey(v: Valley) {
+    const { plan, foot, float } = this
+    this.sea = null
+    foot.fill(0)
+    float.fill(0)
+    this.planks.clear()
+    for (const [i, hour] of v.sea!.planks) if (this.done.has(plankKey(i, hour)) && !this.done.has(liftKey(i))) { this.planks.add(i); foot[i] = 1 }
+    for (let i = TOP * W; i < N; i++) {
+      const [x, y] = [i % W, Math.floor(i / W)]
+      if (foot[i] || (v.fell === null && tip(v.old!, x, y)) || (v.stones > 0 && ring(v.site, x, y) === 0)) continue
+      float[i] = 1
+    }
+    v.farms.forEach((f, n) => f.cells.forEach((c, k) => { if (this.done.has(fieldKey(n, k)) && !this.done.has(pullKey(at(...c)))) float[at(...c)] = 0 }))
+    plan.isles.forEach((o, n) => o.cells.forEach((c, k) => { if (this.done.has(isleKey(n, 'w', k))) { foot[at(...c)] = 1; float[at(...c)] = 0 } }))
+    plan.spans.forEach((s, n) => { if (this.span(n) === 1) for (const c of s.cells) if (!(v.stones > 0 && ring(v.site, ...c) === 0)) foot[at(...c)] = 1 })
+    if (v.sea!.dry > 0) for (let i = TOP * W; i < N; i++) if (float[i] && bared(v, i)) { float[i] = 0; foot[i] = 1 }
+    for (const b of this.boats) b.aground = v.sea!.dry > 0 && !float[at(Math.max(0, Math.min(W - 1, Math.round(b.x))), Math.round(b.y))]
+  }
+  /** Open water that boats can reach from the quarry, and so from anywhere. */
+  private reach(): Set<number> { return (this.sea ??= this.spread()) }
+  private sea: Set<number> | null = null
+  private spread(): Set<number> {
+    const from = at(...this.plan.quarry[0])
+    if (!this.float[from]) return NO
+    const seen = new Set([from])
+    for (const i of seen) for (const [dx, dy] of SIDES) { const [x, y] = [(i % W) + dx, Math.floor(i / W) + dy]; if (x >= 0 && x < W && y >= TOP && y < H && this.float[at(x, y)]) seen.add(at(x, y)) }
+    return seen
+  }
+  /** Water beside planks or a garden, where a boat can be tied up. */
+  private moorings(): number[] {
+    const busy = new Set(this.boats.map((b) => (b.to ? at(...b.to) : at(Math.max(0, Math.min(W - 1, Math.round(b.x))), Math.round(b.y)))))
+    return [...this.reach()].filter((i) => !busy.has(i) && !this.foot[i] && SIDES.some(([dx, dy]) => { const [x, y] = [(i % W) + dx, Math.floor(i / W) + dy]; return x >= 0 && x < W && y >= TOP && y < H && this.foot[at(x, y)] && !this.float[at(x, y)] }))
+      .sort((a, b) => noise('moor', a) - noise('moor', b))
+  }
+
+  /** A boat left where planks now lie, or shut in by them, is dragged over to open water. */
+  private haulOut(v: Valley, dt: number) {
+    if (v.sea!.dry > 0) return
+    for (const b of this.boats) {
+      if (b.who !== null) continue
+      if (!b.to) {
+        const i = at(b.x, b.y)
+        if (this.reach().has(i) && !this.solid(i)) continue
+        const to = this.moorings().sort((p, q) => Math.hypot((p % W) - b.x, Math.floor(p / W) - b.y) - Math.hypot((q % W) - b.x, Math.floor(q / W) - b.y))[0]
+        if (to === undefined) continue
+        b.to = [to % W, Math.floor(to / W)]
+      }
+      const [x, y] = b.to
+      const far = Math.hypot(x - b.x, y - b.y)
+      if (far <= dt * 1.2) { [b.x, b.y] = b.to; b.to = undefined } else { b.x += ((x - b.x) / far) * dt * 1.2; b.y += ((y - b.y) / far) * dt * 1.2 }
+    }
+  }
+  private solid(i: number) { return this.foot[i] === 1 && !this.float[i] }
+
+  // ---- What there is to do -------------------------------------------------
+  private lifting: { hour: number; list: ReturnType<typeof lifts> } | null = null
+  private wanted(v: Valley, past = false): Task[] {
+    const out: Task[] = []
+    const { plan } = this
+    const sea = v.sea!
+    const add = (what: What, key: string, [x, y]: Cell, takes: number, on = false) => {
+      if (this.done.has(key)) return false
+      out.push({ key, x, y, takes, what, on })
+      return true
+    }
+    const graves = () => v.yard.forEach((_, k) => add('grave', graveKey(k), v.graves[k], 1))
+    /** Has the town been turned into gardens, or is it being? */
+    const gardens = v.phase !== 'grow' && v.phase !== 'build'
+    if (gardens && v.phase !== 'gold' && !past) return out
+    if (famished(v) && !past) { graves(); return out }
+    if (galing(v) && !past) return out
+    let open = 0
+    for (const [i, hour] of sea.planks) if ((past || open < 5) && add('plank', plankKey(i, hour), [i % W, Math.floor(i / W)], 0.5)) open++
+    for (const h of v.houses) {
+      const p = v.plots[h.plot]
+      const key = houseKey(h.plot, h.since)
+      if (past || ([[0, 0], [1, 0], [0, 1], [1, 1], [0, 2]].every(([a, b]) => this.planks.has(at(p.x + a, p.y + b))) || (h.plot === 0 && v.fell === null))) add('house', key, [p.x, p.y + 2], 3, true)
+      if (!h.worn && v.again) add('patch', patchKey(h.plot, v.again), [p.x, p.y + 2], 2, true)
+    }
+    v.farms.forEach((f, n) => { if (f.opened !== null) for (let k = 0, m = 0; k < f.cells.length && k <= (v.hour - f.opened) / 3 && m < 2; k++) if (add('field', fieldKey(n, k), f.cells[k], 0.8)) m++ })
+    graves()
+    plan.isles.forEach((o, n) => {
+      const begun = sea.begun[n] !== null || (gardens && v.rings >= sea.turns[n])
+      if (!begun) return
+      // Woven from one side to the other, then earth, then plants.
+      for (const [what, part, takes] of [['weave', 'w', 0.8], ['soil', 'e', 0.7], ['plant', 'g', 0.6]] as const) {
+        let m = 0
+        o.cells.forEach((c, k) => { if (m < (past ? 99 : 8) && add(what, isleKey(n, part, k), c, takes)) m++ })
+        if (m) return
+      }
+      o.homes.forEach(([a, b], k) => add('raise', homeKey(n, k), [Math.round(o.x + a + 0.5), Math.min(H - 1, Math.floor(o.y + b + 2.2))], 3, true))
+    })
+    if (!gardens) return out
+    const ready = (n: number) => n < 0 || plan.isles[n].cells.every((_, k) => this.done.has(isleKey(n, 'w', k)))
+    // A bridge goes up as soon as there's something to join, so the rest can come on foot.
+    plan.spans.forEach((s, n) => { if (ready(s.from) && ready(s.to) && !s.cells.some((c) => this.planks.has(at(...c)))) { let m = 0; s.cells.forEach((c, k) => { if (m < (past ? 99 : 4) && add('span', spanKey(n, k), c, 0.6)) m++ }) } })
+    if (!this.lifting || this.lifting.hour !== v.sea!.planks.length) this.lifting = { hour: v.sea!.planks.length, list: lifts(v) }
+    for (const l of this.lifting.list) {
+      if (v.rings < l.step) continue
+      if (l.plot >= 0 && add('strip', stripKey(l.plot), [v.plots[l.plot].x, v.plots[l.plot].y + 2], 2)) continue
+      let m = 0
+      for (const i of [...l.tiles].reverse()) if (m < (past ? 999 : 7) && add('lift', liftKey(i), [i % W, Math.floor(i / W)], 0.4)) m++
+    }
+    v.farms.forEach((f, n) => { if (f.opened !== null && v.rings >= plucked(v, n)) for (const c of f.cells) add('pull', pullKey(at(...c)), c, 0.5) })
+    return out
+  }
+
+  catchUp(v: Valley, _golden: unknown = null, jump = true) {
+    this.plan = planOf(v)
+    if (jump) {
+      this.stock = Math.round(stores(v))
+      this.picked.clear()
+      this.regrown = false
+      if (hunger(v) > 0.3) for (const c of this.plan.kelp.slice(0, Math.round(this.plan.kelp.length * hunger(v) * 0.7))) this.picked.add(at(...c))
+      for (const w of this.workers) w.load = undefined
+    }
+    this.survey(v)
+    for (let more = this.wanted(v, true); more.length; more = this.wanted(v, true)) for (const j of more) this.done.add(j.key)
+    this.survey(v)
+    this.waiting.clear()
+    this.taken.clear()
+    this.begun.clear()
+    this.rested.clear()
+    this.jobs = []
+    for (const w of this.workers) { w.job = null; w.working = false; w.busy = 0; w.path = []; w.how = [] }
+    if (!jump) return
+    // The boats are tied up here and there.
+    if (this.workers.some((w) => !w.hidden && !this.foot[at(Math.round(Math.max(0, w.x)), Math.round(w.y))])) this.workers = []
+    this.boats = []
+    if (v.sea!.dry < 1) for (const i of this.moorings().slice(0, this.fleet(v))) this.boats.push({ x: i % W, y: Math.floor(i / W), who: null, sail: noise('sail', i) < 0.35, aground: false })
+    this.survey(v)
+    // They came on rafts, and most of them mean to sail on.
+    if (v.hour - v.founded! < 5 && !v.sea!.left.length) this.sailed = false
+    if (this.boats.length) this.launched = Math.max(this.launched, this.boats.length)
+  }
+  private launched = 0
+  private fleet(v: Valley) { return v.phase === 'gold' ? Math.min(18, 8 + Math.floor(v.rings * 3)) : Math.min(12, 3 + Math.floor(living(v).length / 6)) }
+
+  // ---- Getting about -------------------------------------------------------
+  /**
+   * The quickest way there, on foot and by whatever boats are lying about.
+   * `must` is for when they have to go, and will swim if there's no other way.
+   * `on` is false if a tile beside it will do.
+   */
+  private go(w: Sailor, [gx, gy]: Cell, on: boolean, must = false, swim = false): boolean {
+    if (!swim) this.letGo(w)
+    const free = new Map<number, Boat>()
+    for (const b of this.boats) if (b.who === null && !b.aground && !b.to) free.set(at(b.x, b.y), b)
+    const goal = at(gx, gy)
+    const near = (i: number) => i === goal || (!on && Math.abs((i % W) - gx) + Math.abs(Math.floor(i / W) - gy) === 1)
+    const from = at(Math.max(0, Math.min(W - 1, Math.round(w.x))), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
+    BACK.fill(-2)
+    const start = from + (w.boat ? N : 0)
+    BACK[start] = -1
+    OPEN[0] = start
+    let end = 1
+    let found = -1
+    for (let n = 0; n < end; n++) {
+      const s = OPEN[n]
+      const sailing = s >= N
+      const i = sailing ? s - N : s
+      if (near(i) && (this.foot[i] || sailing || swim) && !(on && sailing && this.foot[i])) { found = s; break }
+      const x = i % W
+      const y = Math.floor(i / W)
+      for (const [dx, dy] of Math.abs(gx - x) > Math.abs(gy - y) ? SIDES : TALL) {
+        const [a, b] = [x + dx, y + dy]
+        if (a < 0 || a >= W || b < TOP || b >= H) continue
+        const j = at(a, b)
+        const reach = (t: number) => { if (BACK[t] === -2) { BACK[t] = s; OPEN[end++] = t } }
+        if (this.foot[j]) reach(j)
+        if (this.float[j] && (sailing || (!this.foot[j] && free.has(j)))) reach(j + N)
+        if (swim && this.float[j]) reach(j)
+      }
+    }
+    if (found < 0) return must && !swim && this.go(w, [gx, gy], on, true, true)
+    w.path = []
+    w.how = []
+    for (let s = found; s !== start; s = BACK[s]) { const i = s >= N ? s - N : s; w.path.unshift([i % W, Math.floor(i / W)]); w.how.unshift(s >= N ? 'boat' : this.foot[i] ? 'foot' : 'swim') }
+    // The boat they mean to take is theirs from now on.
+    if (!w.boat) { const k = w.how.indexOf('boat'); if (k >= 0) { const b = free.get(at(...w.path[k])); if (b) b.who = w.who } }
+    return true
+  }
+  private letGo(w: Sailor) { for (const b of this.boats) if (b.who === w.who && b !== w.boat) b.who = null }
+  private drop(w: Sailor) {
+    if (w.job) {
+      const from = this.begun.get(w.job.key)
+      if (from !== undefined) { this.rested.set(w.job.key, Math.min(1, (this.clock - from) / (3 * this.slow))); this.begun.delete(w.job.key) }
+      this.taken.delete(w.job.key)
+    }
+    w.job = null
+    w.working = false
+    w.path = []
+    w.how = []
+    w.busy = 0
+    this.letGo(w)
+  }
+
+  /** Moves someone along their path. True when they've arrived. */
+  private move(w: Sailor, dt: number, pace: number): boolean {
+    let left = pace * dt
+    while (left > 0 && w.path.length) {
+      const [x, y] = w.path[0]
+      const how = w.how[0]
+      if (how === 'boat' && !w.boat) {
+        const b = this.boats.find((o) => o.x === x && o.y === y && (o.who === w.who || o.who === null) && !o.aground && !o.to)
+        // Somebody else has taken it, or it lies on the sand now.
+        if (!b) { this.drop(w); w.busy = 0.5; return false }
+        b.who = w.who
+      }
+      const far = Math.hypot(x - w.x, y - w.y)
+      const speed = how === 'swim' ? 0.45 : 1
+      if (far <= left * speed) {
+        [w.x, w.y] = [x, y]
+        left -= far / speed
+        w.path.shift()
+        w.how.shift()
+        w.swims = how === 'swim'
+        if (how === 'boat') w.boat ??= this.boats.find((o) => o.who === w.who && o.x === x && o.y === y) ?? null
+      } else {
+        if (how !== 'boat' && w.boat) { [w.boat.x, w.boat.y] = [Math.round(w.x), Math.round(w.y)]; w.boat.who = null; w.boat = null }
+        w.x += ((x - w.x) / far) * left * speed
+        w.y += ((y - w.y) / far) * left * speed
+        left = 0
+      }
+      if (w.boat) [w.boat.x, w.boat.y] = [w.x, w.y]
+    }
+    return !w.path.length
+  }
+
+  // ---- Everyday life -------------------------------------------------------
+  private built(v: Valley) { return v.houses.filter((h) => this.done.has(houseKey(h.plot, h.since)) && !this.stripped(h.plot)) }
+  /** Every doorstep there is, old and new. */
+  private doors(v: Valley): Cell[] {
+    const out = this.built(v).map((h): Cell => [v.plots[h.plot].x, v.plots[h.plot].y + 2])
+    this.plan.isles.forEach((o, n) => o.homes.forEach(([a, b], k) => { if (this.done.has(homeKey(n, k))) out.push([Math.round(o.x + a + 0.5), Math.floor(o.y + b + 2.2)]) }))
+    const good = out.filter((c) => this.foot[at(...c)])
+    return good.length ? good : [this.plan.pot]
+  }
+  private shoreline(): Cell[] {
+    const out: Cell[] = []
+    for (let i = TOP * W; i < N; i++) if (this.foot[i]) out.push([i % W, Math.floor(i / W)])
+    return out.length ? out : [this.plan.pot]
+  }
+  private near(cells: Cell[], w: Sailor) { return cells.reduce((a, b) => (Math.hypot(b[0] - w.x, b[1] - w.y) < Math.hypot(a[0] - w.x, a[1] - w.y) ? b : a)) }
+  asleep(v: Valley, id: number): boolean { return !this.alarm && this.roofs > 0 && v.phase !== 'after' && abed(v, id, this.dark) }
+
+  private task(w: Sailor, what: What, cell: Cell, takes: number, on = false, slot?: number): boolean {
+    w.job = { key: '', x: cell[0], y: cell[1], takes, what, on, slot }
+    if (this.go(w, cell, on)) return true
+    w.job = null
+    return false
+  }
+  private pick<T>(list: T[], w: Sailor, id: string): T { return list[Math.floor(noise(id, this.clock, w.who) * list.length)] }
+  /** Open water a little way off, where the fish are. */
+  private shoals(): Cell[] {
+    const out: Cell[] = []
+    // Never far from home: a few boat lengths off the nearest planks or garden.
+    const home = new Uint8Array(N)
+    for (let i = TOP * W; i < N; i++) if (this.foot[i]) for (let b = -4; b <= 4; b++) for (let a = -5; a <= 5; a++) { const [x, y] = [(i % W) + a, Math.floor(i / W) + b]; if (x >= 0 && x < W && y >= 0 && y < H) home[at(x, y)] = 1 }
+    const close = this.roofs < 4
+    const [px, py] = this.plan.pot
+    for (const i of this.reach()) { const [x, y] = [i % W, Math.floor(i / W)]; if (!this.foot[i] && home[i] && y > TOP && !(close && Math.hypot(x - px, y - py) > 8) && x > 0 && x < W - 1 && !SIDES.some(([a, b]) => y + b < H && this.foot[at(x + a, y + b)])) out.push([x, y]) }
+    return out
+  }
+  private ripe(v: Valley): Cell[] { return v.farms.flatMap((f) => f.cells.filter((_, k) => { const c = crop(v, f, k); return typeof c === 'number' && c > 0.86 })) }
+
+  /** Food is brought to the store as it comes in, and carried home as it's eaten. */
+  private larder(v: Valley, w: Sailor): boolean {
+    if (w.ill || !v.houses.length || v.phase === 'flood' || v.phase === 'after') return false
+    const { store } = this.plan
+    const front: Cell = [store.x + (w.who % 2), Math.min(H - 1, store.y + 1)]
+    if (w.load === 'in') return this.task(w, 'store', front, 0.4)
+    if (w.load === 'home') return this.task(w, 'eat', this.near(this.doors(v), w), 0.3)
+    const want = stores(v)
+    const coming = this.workers.filter((o) => o !== w && (o.job?.what === 'gather' || o.job?.what === 'fish' || o.load === 'in')).length
+    const going = this.workers.filter((o) => o !== w && o.job?.what === 'fetch').length
+    // Planks come before fish, as long as there's some food in the store.
+    const short = this.stock > 2 && this.jobs.some((j) => (j.what === 'plank' || j.what === 'house') && !this.taken.has(j.key))
+    if (coming < (short ? 1 : 4) && want - this.stock - coming > 0.6) {
+      const grain = this.ripe(v)
+      if (grain.length && noise('grain', this.clock, w.who) < 0.6) return this.task(w, 'gather', this.pick(grain, w, 'from'), 1)
+      const sea = this.shoals()
+      return sea.length > 0 && snow(v) < 0.5 && this.task(w, 'fish', this.pick(sea, w, 'cast'), 3)
+    }
+    if (going < 7 && this.stock - going - want > 0.6) return this.task(w, 'fetch', front, 0.5)
+    return false
+  }
+  /** What the hungry do: strip the kelp, wait at the pot, or sit in a doorway. */
+  private scrape(v: Valley, w: Sailor, luck: number): boolean {
+    const bad = hunger(v)
+    if (bad < 0.3 || !v.houses.length || v.phase === 'gold') return false
+    if (luck < 0.62 && !w.ill) {
+      const claimed = new Set(this.workers.flatMap((o) => (o.job?.what === 'pick' ? [at(o.job.x, o.job.y)] : [])))
+      const left = this.plan.kelp.filter((c) => !this.picked.has(at(...c)) && !claimed.has(at(...c)))
+      if (left.length) return this.task(w, 'pick', this.near(left, w), 1)
+    }
+    if (bad < 0.5 || this.stock - stores(v) > 2) return false
+    const line = this.line().slice(0, Math.round(bad * 9))
+    const slot = line.findIndex((_, k) => !this.workers.some((o) => o.job?.slot === k))
+    if (slot >= 0 && luck < 0.9) return this.task(w, 'queue', line[slot], 3, true, slot)
+    return bad > 0.6 && this.task(w, 'sit', this.near(this.doors(v), w), 7 + luck * 8, true)
+  }
+  /** Planks near the pot, nearest first. */
+  private line(): Cell[] {
+    const { pot, store } = this.plan
+    return [...this.planks].map((i): Cell => [i % W, Math.floor(i / W)])
+      .filter(([x, y]) => !(x === pot[0] && y === pot[1]) && !(x >= store.x && x < store.x + 2 && y >= store.y && y < store.y + 2))
+      .sort((a, b) => Math.hypot(a[0] - pot[0], a[1] - pot[1]) - Math.hypot(b[0] - pot[0], b[1] - pot[1])).slice(0, 9)
+  }
+
+  private next(v: Valley, w: Sailor) {
+    // Out of the water first, whatever else there is to do.
+    if (w.swims && this.go(w, this.near(this.shoreline(), w), true, true)) return
+    const luck = noise('stroll', this.clock, w.who, w.x, w.y)
+    if (!this.larder(v, w)) this.choose(v, w, luck)
+  }
+  private choose(v: Valley, w: Sailor, luck: number) {
+    if (this.dark > 0.6) {
+      if (v.phase !== 'gold') { const seats = this.line().slice(0, 6); if (seats.length && this.task(w, 'queue', this.pick(seats, w, 'seat'), 12 + luck * 30, true)) return }
+      w.busy = 4 + luck * 8
+      return
+    }
+    if (w.load === 'stone') { this.stack(v, w); return }
+    const mine = w.ill ? [] : this.jobs.filter((j) => !this.taken.has(j.key) && !this.done.has(j.key))
+    if (mine.length) {
+      const cost = (j: Task) => Math.hypot(j.x - w.x, j.y - w.y) - (this.waiting.get(j.key) ?? 0) * 1.2 - (j.what === 'house' || j.what === 'raise' ? 5 : j.what === 'plank' ? 4 : j.what === 'strip' ? 3 : 0)
+      mine.sort((a, b) => cost(a) - cost(b))
+      // Only a little way, and only when nobody has had a boat for it in a long time.
+      const swim = mine.find((j) => Math.hypot(j.x - w.x, j.y - w.y) < (j.what === 'weave' ? 8 : 5) && (this.waiting.get(j.key) ?? 0) > PATIENCE * 0.8 * this.slow)
+      for (const job of [...mine.slice(0, 4), ...(swim ? [swim] : [])]) {
+        if (!this.go(w, [job.x, job.y], job.on, job === swim)) continue
+        this.taken.add(job.key)
+        w.job = job
+        return
+      }
+    }
+    if (this.scrape(v, w, luck)) return
+    // Stone comes by boat, from the foot of the mountains.
+    const cutters = this.workers.filter((o) => o !== w && (o.job?.what === 'cut' || o.load === 'stone')).length
+    if (hauling(v) && !w.ill && cutters < Math.min(6, Math.ceil(living(v).length / 14)) && snow(v) < 0.4) { if (this.task(w, 'cut', this.pick(this.plan.quarry, w, 'cut'), 2.5, true)) return }
+    const afloat = this.workers.filter((o) => o.boat || o.job?.what === 'fish').length
+    if (luck < (v.phase === 'gold' ? 0.25 : 0.45) && !w.ill && afloat < Math.min(v.phase === 'gold' ? 7 : 5, this.boats.length / 2) && snow(v) < 0.5 && v.sea!.dry === 0) { const sea = this.shoals(); if (sea.length && this.task(w, 'fish', this.pick(sea, w, 'cast'), 6 + luck * 14)) return }
+    if (v.phase === 'gold') {
+      const paths = this.plan.isles.flatMap((o, n) => (this.done.has(isleKey(n, 'g', 0)) ? o.cells : []))
+      if (paths.length && this.task(w, 'tend', this.pick(paths, w, 'walk'), 2 + luck * 5, true)) return
+    }
+    const plots = v.farms.flatMap((f, n) => (f.opened !== null ? f.cells.filter((c, k) => this.done.has(fieldKey(n, k)) && !this.pulled(at(...c))) : []))
+    if (plots.length && luck < 0.75 && !w.ill && v.sea!.dry === 0) { if (this.task(w, 'tend', this.pick(plots, w, 'hoe'), this.slow > 1 ? 14 + luck * 40 : 2)) return }
+    if (this.task(w, 'stroll', this.pick(this.doors(v), w, 'door'), 1.5 + luck * 4, true)) return
+    if (this.task(w, 'stroll', this.pick(this.shoreline(), w, 'shore'), 1.5 + luck * 4, true)) return
+    w.busy = 2
+  }
+  /** Stone is handed up to the masons from a boat beside the wall. */
+  private stack(v: Valley, w: Sailor) {
+    const { x, y } = v.site
+    const spots: Cell[] = [[x + 1, y + 6], [x + 4, y + 6], [x + 7, y + 6], [x - 1, y + 3], [x + 9, y + 3], [x + 3, y - 1], [x + 6, y - 1]]
+    if (this.task(w, 'stack', this.near(spots.filter(([a, b]) => b < H && this.float[at(a, b)]).concat([this.plan.quarry[0]]), w), 1.2, true)) return
+    w.load = undefined
+  }
+  /** A new boat, built at the edge of the planks. */
+  private launch(v: Valley): Task[] {
+    if (this.boats.length >= this.fleet(v) || v.sea!.dry > 0 || !this.roofs) return []
+    const spot = this.moorings()[0]
+    return spot === undefined ? [] : [{ key: `n${this.launched}`, x: spot % W, y: Math.floor(spot / W), takes: 4, what: 'boat', on: false }]
+  }
+
+  private finish(j: Task) {
+    if (!j.key) return
+    this.done.add(j.key)
+    this.waiting.delete(j.key)
+    this.taken.delete(j.key)
+    this.begun.delete(j.key)
+    this.rested.delete(j.key)
+    if (j.what === 'boat') { this.launched++; this.boats.push({ x: j.x, y: j.y, who: null, sail: noise('sail', this.launched) < 0.35, aground: false }) }
+    this.changed = true
+  }
+  private changed = true
+
+  update(v: Valley, dt: number, _golden: unknown = null) {
+    if (!this.plan || v.hour - this.hour > 60 || v.hour < this.hour) this.catchUp(v)
+    this.hour = v.hour
+    dt *= this.haste
+    this.clock += dt
+    this.roofs = this.built(v).length
+    this.alarm = v.houses.some((h) => h.burning !== undefined)
+    const lively = v.empty === null && v.phase !== 'after'
+    if (this.clock - this.looked > 0.3) {
+      const passed = this.clock - Math.max(0, this.looked)
+      this.looked = this.clock
+      if (this.changed || v.sea!.dry > 0 || galing(v) || v.fell === null || this.sank !== v.fell) { this.survey(v); this.changed = false }
+      if (v.fell !== null && this.sank !== v.fell) { this.sank = v.fell; this.crush(v) }
+      if (this.torn !== v.sea!.planks.length) { this.torn = v.sea!.planks.length; this.survey(v) }
+      this.jobs = lively ? this.wanted(v) : []
+      if (lively) this.jobs.push(...this.launch(v))
+      if (hunger(v) > 0.15) this.lean = v.hour
+      else for (const i of this.picked) if (v.hour - this.lean > 20 + noise('regrow', i) * 4 * DAY) { this.picked.delete(i); this.regrown = true }
+      if (!galing(v) && snow(v) < 0.5 && this.dark < 0.5) for (const j of this.jobs) {
+        const w = (this.waiting.get(j.key) ?? 0) + passed
+        this.waiting.set(j.key, w)
+        if (w > PATIENCE * 4 * this.slow && !this.taken.has(j.key)) { this.finish(j); this.hurried++ }
+      }
+      this.match(v)
+    }
+    this.haulOut(v, dt)
+    for (const w of this.workers) this.act(v, w, dt * (v.phase === 'gold' ? 1.35 : 1))
+    this.workers = this.workers.filter((w) => { if (!gone.has(w)) return true; this.drop(w); if (w.boat) { if (w.going || w.x < 0 || w.x > W - 1) this.boats = this.boats.filter((b) => b !== w.boat); else { w.boat.who = null; [w.boat.x, w.boat.y] = [Math.round(w.boat.x), Math.round(w.boat.y)] } } return false })
+    gone.clear()
+  }
+  private sank: number | null = null
+  private torn = -1
+
+  /** The pyramid comes down. Whoever died in it was under it, and everybody else close by gets clear. */
+  private crush(v: Valley) {
+    const below = (w: Sailor) => !w.hidden && struck(v.old!, Math.round(w.x), Math.round(w.y))
+    const dead = new Set(v.crushed)
+    for (const w of this.workers) if (dead.has(w.who) && !below(w)) {
+      const other = this.workers.find((o) => below(o) && !dead.has(o.who))
+      const id = w.who
+      if (other) { this.letGo(w); this.letGo(other); w.who = other.who; other.who = id; if (w.boat) w.boat.who = w.who; if (other.boat) other.boat.who = other.who; continue }
+      const free = living(v).map((p) => p.id).find((k) => !this.workers.some((o) => o.who === k))
+      if (free !== undefined) { this.letGo(w); w.who = free; if (w.boat) w.boat.who = free }
+    }
+    for (const w of this.workers) if (!dead.has(w.who) && below(w)) { this.drop(w); const safe = this.doors(v).filter((c) => !struck(v.old!, ...c)); if (safe.length) this.go(w, this.near(safe, w), true, true) }
+  }
+
+  /** Everyone on the map is somebody in the crowd. */
+  private match(v: Valley) {
+    const people = living(v)
+    const here = new Map(people.map((p) => [p.id, p]))
+    const seen = new Set(this.workers.map((w) => w.who))
+    const off = v.sea!.left.filter((o) => v.hour - o.hour < 20)
+    const early = v.hour - v.founded! < 40
+    // Those who sail on share boats. Over the dry sea bed everybody walks.
+    const setOut = off.filter((o) => !this.off.has(o.id))
+    if (setOut.length) {
+      for (const o of setOut) this.off.add(o.id)
+      if (early) for (let k = 0; k < setOut.length; k += 3) this.sail(setOut.slice(k, k + 3).map((o) => o.id), k / 3)
+      else for (const o of setOut) {
+        const w = this.workers.find((q) => q.who === o.id) ?? (this.workers.length < 70 ? this.enter(v, o.id, false) : null)
+        if (!w) continue
+        this.drop(w)
+        w.hidden = false
+        w.leaving = false
+        w.going = true
+        this.sailed = true
+      }
+    }
+    const grown = people.filter((p) => v.hour - p.born > 5 * LONG * DAY)
+    const most = v.empty !== null ? 0 : v.phase === 'gold' ? 34 : v.phase === 'after' ? 24 : 20
+    for (const w of this.workers) {
+      if (w.going) continue
+      const p = here.get(w.who)
+      if (!p) { this.onLoss(w, 'dies'); gone.add(w); continue }
+      w.ill = isSick(v, p)
+      if (years(v, p) === 'old' && w.look !== 10) w.look = 7
+    }
+    const out = this.workers.filter((w) => !gone.has(w) && !w.leaving && !w.going)
+    const fresh = grown.filter((p) => p.came !== undefined && v.hour - p.came < 30 && !seen.has(p.id))
+    const rest = grown.filter((p) => !seen.has(p.id) && !fresh.includes(p))
+    const over = out.length + fresh.length - most
+    if (over > 0) out.filter((w) => !w.job?.key && !w.boat && !fresh.some((p) => p.id === w.who) && !(v.hour - (here.get(w.who)?.came ?? -99) < 60)).slice(0, over).forEach((w) => { this.drop(w); w.leaving = true })
+    fresh.forEach((p) => this.enter(v, p.id, true))
+    if (!(early && off.length === 0 && people.length > 5 && v.hour - v.founded! < 6)) rest.slice(0, Math.max(0, most - out.length - fresh.length)).forEach((p) => this.enter(v, p.id, false))
+    else rest.slice(0, 9 - out.length).forEach((p) => this.enter(v, p.id, false))
+  }
+  private off = new Set<number>()
+  private sail(ids: number[], n: number) {
+    const [x0, y0] = [this.plan.start[0][0], this.plan.start[0][1]]
+    // From the rafts themselves, out to the open side.
+    const spots = this.moorings().sort((a, b) => Math.hypot((a % W) - x0, Math.floor(a / W) - y0) - Math.hypot((b % W) - x0, Math.floor(b / W) - y0))
+    const at0 = spots[Math.min(spots.length - 1, n)]
+    if (at0 === undefined) return
+    for (const w of this.workers) if (ids.includes(w.who)) { this.drop(w); if (w.boat) w.boat.who = null }
+    this.workers = this.workers.filter((w) => !ids.includes(w.who))
+    const boat: Boat = { x: at0 % W, y: Math.floor(at0 / W), who: ids[0], sail: true, aground: false }
+    this.boats.push(boat)
+    this.workers.push({ who: ids[0], look: lookOf(ids[0]), x: boat.x, y: boat.y, path: [], how: [], job: null, busy: n * 1.6 * Math.min(8, this.slow), working: false, hidden: false, ill: false, down: false, boat, swims: false, going: true, crew: ids.slice(1).map(lookOf) })
+    this.sailed = true
+  }
+
+  private enter(v: Valley, id: number, afar: boolean): Sailor {
+    const p = living(v).find((o) => o.id === id)
+    const w: Sailor = { who: id, look: p && years(v, p) === 'old' && lookOf(id) !== 10 ? 7 : lookOf(id), x: 0, y: 0, path: [], how: [], job: null, busy: 0, working: false, hidden: false, ill: !!p && isSick(v, p), down: false, boat: null, swims: false }
+    const sea = this.reach()
+    const edge = afar ? [...sea].filter((i) => (i % W === 0 || i % W === W - 1) && Math.floor(i / W) > TOP) : []
+    if (edge.length) {
+      // They come in from the open sea, in a boat of their own.
+      const i = edge[Math.floor(noise('shore', id) * edge.length)]
+      const left = i % W === 0
+      w.x = left ? -1.6 : W + 0.6
+      w.y = Math.floor(i / W)
+      w.boat = { x: w.x, y: w.y, who: id, sail: true, aground: false }
+      this.boats.push(w.boat)
+      w.path = [[i % W, w.y]]
+      w.how = ['boat']
+      w.busy = this.workers.filter((o) => o.x < 0 || o.x > W - 1).length * 0.8
+    } else {
+      const h = p && v.houses.find((o) => o.plot === p.home && !this.stripped(o.plot))
+      const home: Cell = h ? [v.plots[h.plot].x, v.plots[h.plot].y + 2] : this.pick(this.doors(v), w, 'born');
+      [w.x, w.y] = this.foot[at(...home)] ? home : this.doors(v)[0]
+      if (this.asleep(v, id)) w.hidden = true
+    }
+    this.workers.push(w)
+    return w
+  }
+
+  private act(v: Valley, w: Sailor, dt: number) {
+    const pace = PACE * (w.boat ? 0.9 : 1)
+    if (w.going) {
+      if (w.busy > 0) { w.busy -= dt; return }
+      if (w.x < -1 || w.x > W) { gone.add(w); return }
+      if (!w.path.length) {
+        // To the nearest edge that can be reached.
+        const y = Math.max(TOP + 1, Math.min(H - 1, Math.round(w.y)))
+        if (w.x < 0.1 || w.x > W - 1.1) { const out = w.x < 1 ? -1 : W; w.path = [[out, Math.round(w.y)], [out < 0 ? -2 : W + 1, Math.round(w.y)]]; w.how = w.path.map(() => (w.boat ? 'boat' : 'foot')) }
+        else {
+          const side = noise('side', w.who) < 0.5 ? 0 : W - 1
+          const tries: Cell[] = [[side, y], [W - 1 - side, y], [side, 5], [W - 1 - side, 5]]
+          if (!tries.some((c) => (w.boat ? this.float[at(...c)] : this.foot[at(...c)]) && this.go(w, c, true)) && !this.go(w, [side, y], false, true)) { gone.add(w); return }
+        }
+      }
+      this.move(w, dt, pace * 0.75)
+      return
+    }
+    if (w.leaving && !w.path.length && !w.hidden) {
+      const home = this.near(this.doors(v), w)
+      if (Math.hypot(home[0] - w.x, home[1] - w.y) < 0.6 || !this.go(w, home, true, true) || !w.path.length) { gone.add(w); return }
+    }
+    const bed = this.asleep(v, w.who)
+    const hard = blow(v) > 0.3 || snow(v) > 0.72
+    w.down = false
+    if ((bed || hard) && this.roofs) {
+      if (w.job) this.drop(w)
+      if (w.hidden) return
+      if (!w.path.length) {
+        const home = this.near(this.doors(v), w)
+        if (Math.hypot(home[0] - w.x, home[1] - w.y) < 0.6 && !w.boat) { w.hidden = true; return }
+        if (!this.go(w, home, true, true)) { w.busy = 1; return }
+      }
+      this.move(w, dt, pace * (hard ? 1.6 : 1))
+      return
+    }
+    if (w.hidden) {
+      if (w.busy > 0) { w.busy -= dt; return }
+      w.hidden = false
+      w.busy = noise('out', w.x, w.y) * 2
+    }
+    // The planks have gone from under them, or the water from under their boat.
+    const here = at(Math.max(0, Math.min(W - 1, Math.round(w.x))), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
+    if (w.boat && !this.float[here] && w.x >= 0 && w.x <= W - 1) { this.drop(w); w.boat.who = null; [w.boat.x, w.boat.y] = [Math.round(w.x), Math.round(w.y)]; w.boat = null }
+    w.swims = !w.boat && !this.foot[here] && this.float[here] === 1
+    if (w.path.length) {
+      if (w.busy > 0 && w.x < 0) { w.busy -= dt; return }
+      if (this.move(w, dt, pace * (w.ill || hunger(v) > 0.8 ? 0.55 : 1)) && w.job) {
+        w.working = true
+        w.busy = w.job.takes * (w.job.key ? this.slow : w.job.what === 'cut' || w.job.what === 'fish' ? Math.min(6, this.slow) : 1)
+        if (w.job.what === 'house' || w.job.what === 'raise') { const part = this.rested.get(w.job.key) ?? 0; this.rested.delete(w.job.key); this.begun.set(w.job.key, this.clock - part * 3 * this.slow); w.busy *= 1 - part }
+      }
+      return
+    }
+    if (w.job && !w.working) { w.working = true; w.busy = w.job.takes * (w.job.key ? this.slow : 1); if (w.job.what === 'house' || w.job.what === 'raise') this.begun.set(w.job.key, this.clock) }
+    if (w.job?.slot && w.busy > 0) {
+      const slot = w.job.slot - 1
+      if (!this.workers.some((o) => o.job?.slot === slot)) { const cell = this.line()[slot]; if (cell && this.go(w, cell, true)) { w.job.slot = slot; w.job.x = cell[0]; w.job.y = cell[1]; return } }
+      if (hunger(v) > 0.4) w.busy = Math.max(w.busy, 2)
+    }
+    w.busy -= dt
+    w.down = w.busy > 0 && (w.job?.what === 'sit' || (w.ill && w.who % 2 === 0 && !w.job?.key && !w.boat && !w.swims))
+    if (w.busy > 0) return
+    const j = w.job
+    if (j) {
+      if (j.what === 'gather' || j.what === 'fish') { if (stores(v) - this.stock > 0.6) { w.load = 'in'; w.sacks = Math.max(1, Math.min(3, Math.round((stores(v) - this.stock) / 3))) } }
+      else if (j.what === 'store') { this.stock = Math.min(STORE, this.stock + (w.sacks ?? 1)); w.load = undefined }
+      else if (j.what === 'fetch') { const n = Math.min(this.stock, 3, Math.max(1, Math.round((this.stock - stores(v)) / 2))); if (n > 0) { this.stock -= n; w.sacks = n; w.load = 'home' } }
+      else if (j.what === 'eat') w.load = undefined
+      else if (j.what === 'cut') w.load = 'stone'
+      else if (j.what === 'stack') w.load = undefined
+      else if (j.what === 'pick') { for (const [a, b] of this.plan.kelp) if (Math.abs(a - j.x) + Math.abs(b - j.y) <= 1) this.picked.add(at(a, b)) }
+      else if (j.what === 'house' && !this.done.has(j.key) && !this.foot[here]) { this.drop(w); return }
+      if (j.key && !this.done.has(j.key)) this.byHand++
+      this.finish(j)
+      w.job = null
+      w.working = false
+      this.letGo(w)
+    }
+    if (v.phase === 'after') { w.busy = 3 + noise('wait', w.who, this.clock) * 5; return }
+    if (!w.leaving) this.next(v, w)
+  }
+}
+const TALL = [[0, 1], [0, -1], [1, 0], [-1, 0]]
+const BACK = new Int16Array(N * 2)
+const OPEN = new Int16Array(N * 2)
+const gone = new Set<Sailor>()
+export { STEPS }

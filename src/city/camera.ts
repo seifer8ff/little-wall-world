@@ -25,12 +25,12 @@ export class Camera {
   private roomy = 0
   private last = 0
 
-  aim(v: Valley, workers: Worker[], t: number): Frame {
+  aim(v: Valley, workers: Pick<Worker, 'x' | 'y' | 'hidden' | 'path'>[], t: number): Frame {
     const dt = Math.min(0.3, Math.max(0, t - this.last))
     this.last = t
     if (v !== this.valley) { this.valley = v; this.frame = WIDE; this.moved = -99 }
     // It steps back to watch the sand blow in, and again for the wonder.
-    if (v.phase !== 'grow' || (v.hour >= SAND && v.hour < SAND + 3.7 * DAY)) return (this.frame = WIDE)
+    if (v.phase !== 'grow' || (!v.sea && v.hour >= SAND && v.hour < SAND + 3.7 * DAY)) return (this.frame = WIDE)
 
     const xs: number[] = []
     const ys: number[] = []
@@ -38,6 +38,8 @@ export class Camera {
     for (const h of v.houses) { const p = v.plots[h.plot]; see(p.x - 0.5, p.y - 0.5, 3, 3) }
     const [px, py] = potAt(v)
     see(px, py, 1, 1)
+    // What's left of the pyramid is half the view, while it stands.
+    if (v.sea && v.fell === null) see(v.old!.x + 1, v.old!.y, 6, 5)
     for (const w of workers) {
       if (w.hidden) continue
       see(w.x, w.y, 1, 1)

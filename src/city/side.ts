@@ -3,6 +3,7 @@ import { hash, noise } from '../core/rng'
 import { building, letters } from '../wonders/view'
 import { COLOR, canvas, css, pic, type Pic } from '../view/art'
 import { LOOKS } from './crew'
+import { blow } from './sea'
 import { HEIGHT, Seats, WIDTH, type Seat } from './seats'
 import { DAY, drifts, hunger, isSick, living, progress, snow, stormy, threat, villageDay, years, type Person, type Valley, type Years } from './sim'
 
@@ -43,7 +44,7 @@ export class Side {
   private moves = 0
   /** Fades out and in again when everyone has to move. */
   private light = 1
-  private deep = { cold: 0, flood: 0, sand: 0, hunger: 0 }
+  private deep = { cold: 0, storm: 0, flood: 0, sand: 0, hunger: 0 }
   private was = 0
   /** Who is in bed, and how dark it is. */
   private sleeps: (id: number) => boolean = () => false
@@ -203,17 +204,20 @@ export class Side {
     const want = {
       cold: v.empty === null ? snow(v) : 0,
       flood: danger?.kind === 'flood' ? danger.level : 0,
+      storm: v.empty === null ? blow(v) : 0,
       sand: v.empty === null ? (stormy(v) ? 0.25 + drifts(v) * 0.75 : drifts(v) * 0.8) : 0,
       hunger: v.empty === null ? hunger(v) : 0,
     }
-    for (const k of ['cold', 'flood', 'sand', 'hunger'] as const) this.deep[k] += (want[k] - this.deep[k]) * Math.min(1, dt * 0.8)
+    for (const k of ['cold', 'storm', 'flood', 'sand', 'hunger'] as const) this.deep[k] += (want[k] - this.deep[k]) * Math.min(1, dt * 0.8)
     const rows = this.seats.seats.filter((s) => s.who).map((s) => this.seats.spot(s)[1])
     if (!rows.length) return
     const top = Math.min(...rows)
     const middle = (top + Math.max(...rows) + this.seats.plan.size) / 2
     /** Where the surface is. It fills from the floor up to the middle of the crowd. */
     const level = (k: number) => HEIGHT + 4 - Math.min(1, k) * (HEIGHT + 4 - middle - 2)
-    const { cold, flood, sand, hunger: hungry } = this.deep
+    // A storm at sea looks like high water, and rougher.
+    const { cold, storm, sand, hunger: hungry } = this.deep
+    const flood = Math.max(this.deep.flood, storm)
     const z = 3
     if (cold > 0.02) {
       const y0 = level(cold)
@@ -237,7 +241,7 @@ export class Side {
       g.fillRect(-LEFT, y0, WIDTH + LEFT * 2, HEIGHT + 6 - y0)
       for (let y = y0, n = 0; y < HEIGHT; y += 18, n++) for (let x = -30; x < WIDTH; x += 30) {
         g.fillStyle = n ? 'rgba(138,143,196,.75)' : css('W')
-        g.fillRect(Math.round((x + (n % 2) * 15 + ((t * 6) % 30)) / z) * z, y + (Math.sin(t * 1.3 + x * 0.05 + n) > 0 ? z : 0), 12, z)
+        g.fillRect(Math.round((x + (n % 2) * 15 + ((t * 6) % 30)) / z) * z, y + (Math.sin(t * (1.3 + storm) + x * 0.05 + n) > 0 ? z * (storm > 0.4 ? 3 : 1) : 0), 12, z)
       }
       g.fillStyle = 'rgba(138,143,196,.7)'
       for (let n = 0; n < 26 * flood; n++) g.fillRect((n * 41) % WIDTH, ((n * 67 + t * 210) % (y0 + 20)) - 10, 2, 9)

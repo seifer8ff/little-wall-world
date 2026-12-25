@@ -3,6 +3,7 @@ import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder } from '../wo
 import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera, Glide } from './camera'
+import { SeaView } from './sea-view'
 import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, shrub, storeAt, STORE, storeTiles, type Worker } from './crew'
 import { door, golden, rafts, type Golden } from './layout'
 import { DAY, LASTS, LONG, SAND, buried, crop, depth, famished, hauling, hunger, living, night, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
@@ -46,11 +47,11 @@ export function fog(x: number, y: number, t: number, size = 1): number {
 export class View {
   readonly pic: Pic
   readonly crew = { now: new Crew() }
-  private g: CanvasRenderingContext2D
+  g: CanvasRenderingContext2D
   private land: Pic
   private lg: CanvasRenderingContext2D
   private keys: string[] = []
-  private valley: Valley | null = null
+  valley: Valley | null = null
   private fine!: Golden
   private wonders: Standing[] = []
   /** How much of the old wonder is seen to have come down. It follows the simulation at its own pace. */
@@ -58,12 +59,12 @@ export class View {
   private settled = false
   private cover = new Set<number>()
   /** Dust from the fall. A thick one hides the rubble landing under it. */
-  private billows: { x: number; y: number; t: number; n: number; thick?: boolean }[] = []
+  billows: { x: number; y: number; t: number; n: number; thick?: boolean }[] = []
   /** Where rubble has yet to land, and in how many seconds. */
   private landing: { i: number; t: number; hid: boolean }[] | null = null
-  private flat = 0
-  private falling: Falling[] = []
-  private splashes: { x: number; y: number; t: number }[] = []
+  flat = 0
+  falling: Falling[] = []
+  splashes: { x: number; y: number; t: number }[] = []
   private haulers: Hauler[] = []
   private owner: (['field' | 'road' | 'quarry', number, number] | ['lane'] | undefined)[] = []
   private canal = new Map<number, [number, number]>()
@@ -71,8 +72,8 @@ export class View {
   private banks: [number, number][][] = []
   /** How ruined each house was when a new family came, until somebody patches it. */
   private chips: number[] = []
-  private ruins = new Map<number, number>()
-  private last = 0
+  ruins = new Map<number, number>()
+  last = 0
   private gold = 0
   private gloom = 0
   private wind = 0
@@ -83,7 +84,7 @@ export class View {
   private hour = 12
   dark = 0
   /** Everything that gives light this frame: where, how far, and how bright. */
-  private lamps: [number, number, number, number][] = []
+  lamps: [number, number, number, number][] = []
   private shade: Pic
   private sg: CanvasRenderingContext2D
   private sdata: ImageData
@@ -94,8 +95,8 @@ export class View {
   /** When the sand reaches each tile, from 0 to 1. */
   private late = new Float32Array(W * H)
   private puffs: Puff[] = []
-  private losses: Lost[] = []
-  private washed = 0
+  losses: Lost[] = []
+  washed = 0
   private clouds = 0
   private rolled = 0
   private pall = shroud()
@@ -165,8 +166,14 @@ export class View {
     this.fine = golden(v.seed, v.site, v.standing, v.graves.slice(0, Math.min(v.graves.length, v.yard.length + 5)))
   }
 
+  /** The age of water has its own people and its own way of drawing them. */
+  readonly sea = new SeaView(this)
+  /** Whoever is at work in this valley. */
+  hands(v: Valley) { return v.sea ? this.sea.crew : this.crew.now }
+
   /** Can this be seen yet? The message bar holds its news until it can. */
   ready(v: Valley, waits: string): boolean {
+    if (v.sea) return this.sea.ready(v, waits)
     const [what, n] = waits.split(':')
     const crew = this.crew.now
     if (what === 'house') { const h = v.houses.find((o) => o.plot === Number(n)); return !!h && crew.house(houseKey(h.plot, h.since)) >= 0 }
@@ -190,7 +197,7 @@ export class View {
     return true
   }
 
-  private puff(x: number, y: number, t: number, n: number) { if (this.puffs.length < 70) this.puffs.push({ x, y, t, n }) }
+  puff(x: number, y: number, t: number, n: number) { if (this.puffs.length < 70) this.puffs.push({ x, y, t, n }) }
 
   // ---- The land, one tile at a time --------------------------------------
   /** How far across the valley the sand has blown: 0 is the left edge, 1 is all of it. */
@@ -362,6 +369,16 @@ export class View {
   // ---- One frame ---------------------------------------------------------
   /** `haste` is how much faster than usual the clock runs, and `slow` how much longer work takes. */
   draw(v: Valley, now: number, haste = 1, slow = 1, clock: number | null = null) {
+    if (v.sea) {
+      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; this.sea.begin(v) }
+      this.hour = clock === null ? 12 : clock % DAY
+      this.dark += (night(this.hour) - this.dark) * Math.min(1, Math.max(0, now - this.last) / 700)
+      this.lamps = []
+      const dt = Math.min(0.2, (now - this.last) / 1000)
+      this.last = now
+      this.sea.draw(v, now, dt, Math.max(1, haste), slow)
+      return
+    }
     if (v !== this.valley) this.begin(v)
     this.crew.now.haste = Math.max(1, haste)
     this.crew.now.slow = slow
@@ -441,7 +458,7 @@ export class View {
     this.nightfall(v, now)
   }
 
-  private ruined: Wonder['kind'] = 'tree'
+  ruined: Wonder['kind'] = 'tree'
   /** A tile of rubble, made of pieces of the wonder that fell. */
   private wreck(g: CanvasRenderingContext2D, i: number, x: number, y: number) {
     const { art, stones } = building(this.ruined)
@@ -488,7 +505,7 @@ export class View {
     if (this.down > 0.985 && !this.landing.length) { this.settled = true; this.cover = new Set(v.rubble.map((c) => at(...c))); this.wonders.splice(0, 1); this.keys = [] }
   }
   /** Dust from the fall, rolling outward and thinning. */
-  private dusting(dt: number) {
+  dusting(dt: number) {
     const g = this.g
     this.billows = this.billows.filter((b) => {
       b.t += dt
@@ -545,7 +562,7 @@ export class View {
   }
 
   /** The dead fade where they lay. What the water takes drifts off and goes under. */
-  private lost(v: Valley, dt: number, t: number) {
+  lost(v: Valley, dt: number, t: number) {
     const g = this.g
     for (const o of v.washed) if (o.hour > this.washed) {
       const p = v.plots[o.plot]
@@ -598,15 +615,15 @@ export class View {
       return true
     })
   }
-  private houseLook(v: Valley, plot: number): string {
+  houseLook(v: Valley, plot: number): string {
     const id = at(v.plots[plot].x, v.plots[plot].y)
     const shape = plot === 0 ? 'T1,3' : SHAPES[hash(v.seed, 'shape', id) % SHAPES.length]
     return shape + PAINT[plot === 0 ? 0 : hash(v.seed, 'paint', id) % PAINT.length][shape.startsWith('T5') ? 1 : 0]
   }
 
   /** A house at double size, set a little off the grid, with its own shape and roof. */
-  private house(v: Valley, h: House, queue: { y: number; draw: () => void }[], frame: number, t: number, starving: number) {
-    const crew = this.crew.now
+  house(v: Valley, h: House, queue: { y: number; draw: () => void }[], frame: number, t: number, starving: number) {
+    const crew = this.hands(v)
     const built = crew.house(houseKey(h.plot, h.since))
     const p = v.plots[h.plot]
     if (built < 0 || [[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => crew.golden(at(p.x + a, p.y + b))) || v.washed.some((o) => o.plot === h.plot && v.hour - o.hour < 4)) return
@@ -671,7 +688,7 @@ export class View {
   }
 
   /** Scaffolding and builders on the unfinished wonder. */
-  private site(v: Valley, s: Standing, built: number, frame: number) {
+  site(v: Valley, s: Standing, built: number, frame: number) {
     if (built <= 0 || built >= 1) return
     const g = this.g
     const f = s.front(built)
@@ -689,7 +706,7 @@ export class View {
   private carrying(v: Valley) { return hauling(v) || (v.phase === 'gold' && v.rings < this.fine.last) }
 
   /** Has work stopped for the night? */
-  private resting(v: Valley) { return this.dark > 0.55 && !v.water }
+  resting(v: Valley) { return this.dark > 0.55 && !v.water }
 
   /** People bringing stone from the quarries. */
   private haul(v: Valley, dt: number) {
@@ -824,9 +841,9 @@ export class View {
   }
 
   /** The store: a wooden floor with as many sacks and baskets on it as there's food for. */
-  private larder(v: Valley, queue: { y: number; draw: () => void }[]) {
+  larder(v: Valley, queue: { y: number; draw: () => void }[]) {
     const place = storeAt(v)
-    const crew = this.crew.now
+    const crew = this.hands(v)
     if (!place || !v.houses.length || crew.house(houseKey(v.houses[0].plot, v.houses[0].since)) < 1 || (v.phase !== 'grow' && v.phase !== 'build' && !crew.stock) || crew.golden(at(place.x + 1, place.y))) return
     const [x, y, wide, high] = [place.x * 16, place.y * 16, place.w * 16, place.h * 16]
     const g = this.g
@@ -875,14 +892,14 @@ export class View {
     void put
   }
 
-  private rubble(v: Valley, dt: number) {
+  rubble(v: Valley, dt: number) {
     const g = this.g
     this.falling = this.falling.filter((f) => {
       f.vy += 150 * dt
       f.x += f.vx * dt
       f.y += f.vy * dt
       if (f.y > f.floor) {
-        if (v.water > 0.5) this.splashes.push({ x: Math.round(f.x), y: Math.round(f.floor), t: 0 })
+        if (v.water > 0.5 || v.sea) this.splashes.push({ x: Math.round(f.x), y: Math.round(f.floor), t: 0 })
         return false
       }
       const z = ART[f.kind].scale * 2
@@ -900,14 +917,8 @@ export class View {
     })
   }
 
-  // ---- What's in the air. Nothing here may flash --------------------------
-  private air(v: Valley, now: number, dt: number, starving: number) {
+  snowfall(v: Valley, t: number) {
     const g = this.g
-    const t = now / 1000
-    const slow = Math.min(1, dt * 0.5)
-    this.murder(v, t, dt, starving)
-    this.sickness(v, now)
-    this.sand(v, now, dt)
     const cold = snow(v)
     if (cold > 0.02) {
       g.fillStyle = `rgba(70,80,140,${cold * 0.17})`
@@ -921,6 +932,17 @@ export class View {
         g.fillRect(Math.round(x), Math.round(y), n % 5 ? 1 : 2, n % 5 ? 1 : 2)
       }
     }
+  }
+
+  // ---- What's in the air. Nothing here may flash --------------------------
+  private air(v: Valley, now: number, dt: number, starving: number) {
+    const g = this.g
+    const t = now / 1000
+    const slow = Math.min(1, dt * 0.5)
+    this.murder(v, t, dt, starving)
+    this.sickness(v, now)
+    this.sand(v, now, dt)
+    this.snowfall(v, t)
     const f = (v.hour - v.since) / DAY
     // Dark clouds come up from the west before the last flood, and stay until it's over.
     const pall = v.phase === 'gold' ? Math.max(0, f - LASTS.gold! + 1) : v.phase === 'flood' ? 1 + f : v.phase === 'after' && f < 1.5 ? 5 : 0
@@ -946,7 +968,7 @@ export class View {
     }
   }
 
-  private lamp(x: number, y: number, far: number, bright: number) {
+  lamp(x: number, y: number, far: number, bright: number) {
     if (this.dark < 0.02) return
     // Water puts out whatever it reaches, but the rafts float.
     const v = this.valley!
@@ -955,12 +977,12 @@ export class View {
     this.lamps.push([x, y, far, bright])
   }
   /** Is there a lamp lit in this house? They go out one by one toward midnight, and a few come on before dawn. */
-  private lit(id: number) {
+  lit(id: number) {
     const u = noise('lamp', id)
     return this.hour > 12 ? this.hour < 20.6 + u * 3.6 : u > 0.93 || (this.hour > 4.4 + u * 1.2 && this.hour < 7)
   }
   /** Night comes down over everything, except around fires and lamps. It fades in steps, block by block. */
-  private nightfall(v: Valley, now: number) {
+  nightfall(v: Valley, now: number) {
     if (this.dark < 0.02) return
     const cols = PW / CELL
     const rows = PH / CELL
@@ -997,13 +1019,13 @@ export class View {
   }
 
   /** Crows. One or two turn up before the food runs out, then more and more. */
-  private murder(v: Valley, t: number, dt: number, starving: number) {
+  murder(v: Valley, t: number, dt: number, starving: number) {
     this.crows += ((v.blight && v.hour < v.blight.to ? Math.max(0.14, starving) : v.empty !== null ? 0.2 : starving * 0.6) - this.crows) * Math.min(1, dt * 0.6)
     const many = Math.round(this.crows * 14)
     if (!many) return
     const g = this.g
     const open = v.farms.filter((f) => f.opened !== null)
-    const homes = v.houses.filter((h) => h.burning === undefined && (!v.rings || v.rings < 1))
+    const homes = v.houses.filter((h) => h.burning === undefined && !(v.sea && v.phase !== 'grow' && v.phase !== 'build') && (!v.rings || v.rings < 1))
     for (let n = 0; n < many; n++) {
       const [cx, cy] = open.length ? open[n % open.length].cells[0] : door(v.plots[0])
       const a = t * (0.5 + noise('wing', n) * 0.25) + n * 2.4
@@ -1029,7 +1051,7 @@ export class View {
   }
 
   /** Green mist that gathers around sick houses and spreads down the streets. */
-  private sickness(v: Valley, now: number) {
+  sickness(v: Valley, now: number) {
     if (now - this.mistAt > 66) {
       const cols = PW / 4
       const rows = PH / 4
@@ -1129,8 +1151,13 @@ export class View {
   // ---- The camera --------------------------------------------------------
   /** The browser does the moving, so it costs nothing to draw. */
   aim(v: Valley) {
-    this.glide.aim(this.lens.aim(v, this.crew.now.workers, this.last / 1000))
-    if (v !== this.aimed) { this.aimed = v; this.glide.jump() }
+    this.glide.aim(this.lens.aim(v, v.sea ? this.sea.crew.workers.filter((w) => !w.going && w.x >= 0 && w.x < W) : this.crew.now.workers, this.last / 1000))
+    if (v !== this.aimed) {
+      // From one age to the next in the same valley, the picture only drifts.
+      const next = !!v.sea && !!this.aimed && !this.aimed.sea && this.aimed.seed === v.seed && v.hour < 3 * DAY
+      this.aimed = v
+      if (!next) this.glide.jump()
+    }
   }
   private aimed: Valley | null = null
   private glide = new Glide()

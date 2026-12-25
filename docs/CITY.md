@@ -1,8 +1,8 @@
 # Little Wall World: the plan
 
-One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. This covers the pyramid age. Run `npm run dev` and open the page, or `/?seed=7` for a sped-up copy of valley 7.
+One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. There are two ages so far: the pyramid, and then the age of water in the same valley. Run `npm run dev` and open the page, or `/?seed=7` for a sped-up copy of valley 7, and `/?seed=7&age=water` for its age of water.
 
-## One age
+## The pyramid age
 
 | Stage | Begins when | What you see |
 |---|---|---|
@@ -13,6 +13,28 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 | The wonder | About 45 people | Quarries and stone roads. Building slows or stops when people suffer |
 | Golden age | The last stone | Stone comes in from the quarries, and people relay the city by hand from the wonder outward, into avenues, pools and gardens |
 | The end | 33 days later | Rain, then a flood. A few live, on the pyramid and on rafts |
+
+## The age of water
+
+It begins with the people the flood left on the pyramid, with the same faces, and ends when the last of them walk away to find green land. The next valley opens with two people walking in.
+
+| Stage | Begins when | What you see |
+|---|---|---|
+| Rafts | The first morning | Most of them sail on. Five stay, and lean a cabin against the old pyramid. The drowned city shows through the water |
+| Village | 8 houses | Houses on ragged planks, walkways between them, gardens on rafts, kelp, fishing boats with lamps at night |
+| The ring | About 40 people | White stone comes by boat from the foot of the mountains. The wall holds the sea out |
+| The pyramid falls | Partway through | It breaks up and slides under, with the nearest planks and houses. Its stones stay as a reef |
+| The first gardens | The ring is a third done | They weave two round islands, carry earth onto them, and plant them |
+| Golden age | The last stone | The town is taken up plank by plank, newest house first, and a garden island is woven wherever there's room. Bridges join them |
+| The end | 33 days later | The sea runs out, the gardens wither, the boats lie on the sand, the mountain smokes, and they leave |
+
+- **Boats are real.** Each stays where it was left, and whoever needs one walks to it. If there's none, people swim, but only a little way. A boat shut in by new planks is dragged over them.
+- **Storms** take the place of sand and high water. A pier breaks, sometimes a house is carried off, and they mend the pier afterward.
+- **The dead** are laid on an island of their own, a plank at a time. In the golden age it's planted with white trees.
+- **Houses are shared.** In the golden age about fifteen houses hold everyone, a big family in each.
+- **The garden city** is the same above the middle line as below it, and more than half of it stays open water.
+
+`sea-plan.ts` decides where things go, `sea.ts` holds the rules that differ, `sailors.ts` the people and boats, and `sea-view.ts` the drawing. Everything else is shared with the pyramid age. In `sim.ts`, `follow` decides which age comes next.
 
 ## Time
 
@@ -45,7 +67,7 @@ There's no server. The same starting point always plays out the same way, so eve
 - **`npm run restart`** publishes a new world instead.
 - **Open pages** look for a new world every two minutes, and reload if there's a new version of the page.
 - **What's shared** is everything in `sim.ts`: people, houses, weather, deaths and news. Where exactly each person is walking is up to each screen.
-- **Only arithmetic that every browser does alike** is allowed in `sim.ts`, `layout.ts` and `land.ts`, so no `Math.hypot`, `Math.sin` or `**`. A test checks. Nothing that draws may change the valley.
+- **Only arithmetic that every browser does alike** is allowed in `sim.ts`, `sea.ts`, `layout.ts`, `sea-plan.ts` and `land.ts`, so no `Math.hypot`, `Math.sin` or `**`. A test checks. Nothing that draws may change the valley.
 
 ## The wonder of the age before
 
@@ -131,4 +153,4 @@ It borrows its ground plan, its stone-by-stone wonders and lettering from the fi
 
 ## Not here yet
 
-The other four ages, the pyramid becoming the next age's ruin, and the tall layout.
+The ages of magma, ice and trees, the ring becoming the next age's ruin, and the tall layout.

@@ -1,6 +1,6 @@
 # Little Wall World
 
-A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). Two people walk into a green valley and build a cabin, and then the sand blows in. If the weather, hunger and fever let them, their valley grows into a city that builds a pyramid, has its golden age, and is lost to a flood. The ruins of the age before stand beside them, until they fall.
+A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). Two people walk into a green valley and build a cabin, and then the sand blows in. If the weather, hunger and fever let them, their valley grows into a city that builds a pyramid, has its golden age, and is lost to a flood. Then the few who are left begin again on the water, on rafts tied to the drowned pyramid, and end up with a floating garden. The ruins of the age before stand beside them, until they fall.
 
 It keeps time with the real clock, even while nobody has it open. **Every real day is a year there:** eight days, about three hours each. An age takes about two weeks.
 

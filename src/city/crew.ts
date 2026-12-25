@@ -1,6 +1,7 @@
 import { noise } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { door, given, inside, rafts, rubbleOf, type Golden } from './layout'
+import { planOf } from './sea'
 import { DAY, LONG, buried, cleared, crop, depth, famished, hunger, isSick, living, snow, stormy, wet, years, type Valley } from './sim'
 
 /**
@@ -37,12 +38,12 @@ export interface Worker {
   /** Which raft they're lashing together. */
   raft?: number
 }
-type What = 'clear' | 'grave' | 'lay' | 'raise' | 'road' | 'canal' | 'field' | 'house' | 'patch' | 'path' | 'tend' | 'forage' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit'
-interface Job { /** Their place in the line at the pot. */ slot?: number; key: string; x: number; y: number; takes: number; dust: boolean; what: What; cells?: Cell[] }
+export type What = 'clear' | 'grave' | 'lay' | 'raise' | 'road' | 'canal' | 'field' | 'house' | 'patch' | 'path' | 'tend' | 'forage' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit'
+export interface Job { /** Their place in the line at the pot. */ slot?: number; key: string; x: number; y: number; takes: number; dust: boolean; what: What; cells?: Cell[] }
 
-const PACE = 2.4
+export const PACE = 2.4
 /** If nobody gets to it in this many seconds, it's done out of sight, so the world never falls behind. */
-const PATIENCE = 13
+export const PATIENCE = 13
 export const LOOKS = [5, 10, 9, 1, 2]
 export const lookOf = (id: number) => LOOKS[id % LOOKS.length]
 
@@ -673,6 +674,7 @@ export const BUSHES: Cell[] = Array.from({ length: W * H }, (_, i): Cell => [i %
 const pots = new Map<number, Cell>()
 /** Where the shared pot stands: in front of the first cabin. */
 export function potAt(v: Valley): Cell {
+  if (v.sea) return planOf(v).pot
   let found = pots.get(v.seed)
   if (found) return found
   const [x, y] = door(v.plots[0])
@@ -713,6 +715,7 @@ export interface Store { x: number; y: number; w: number; h: number }
 const places = new Map<number, Store | null>()
 /** Where food is kept, near the first cabin and the pot. Big if there's room, or small and piled high. */
 export function storeAt(v: Valley): Store | null {
+  if (v.sea) return planOf(v).store
   let found = places.get(v.seed)
   if (found !== undefined) return found
   // Somebody's garden can make way for it.
