@@ -1,4 +1,4 @@
-import { noise } from '../core/rng'
+import { noise, span } from '../core/rng'
 
 /** Lays out an age: where the wonder goes, then a city around it, fields around that, and quarries at the end of the roads. */
 export const W = 35
@@ -21,7 +21,7 @@ export interface Field { cells: Cell[]; canal: number; reach: number }
 export interface City { quarters: Quarter[]; lanes: Cell[]; canals: Cell[][] }
 
 export const at = (x: number, y: number) => y * W + x
-const lake = (x: number, y: number) => (x - 3) ** 2 / 9 + (y - 12) ** 2 / 3 < 1.1
+const lake = (x: number, y: number) => ((x - 3) * (x - 3)) / 9 + ((y - 12) * (y - 12)) / 3 < 1.1
 const LAKE = Uint8Array.from({ length: W * H }, (_, i) => (lake(i % W, Math.floor(i / W)) ? 1 : 0))
 export const inLake = (x: number, y: number) => (x >= 0 && y >= 0 && x < W && y < H && Number.isInteger(x) && Number.isInteger(y) ? LAKE[y * W + x] === 1 : lake(x, y))
 const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y < H
@@ -35,7 +35,7 @@ export function ring(o: Wonder, x: number, y: number): number {
   const [w, h] = SIZE[o.kind]
   return Math.max(o.x - x, x - (o.x + w - 1), o.y - y, y - (o.y + h - 1), 0)
 }
-const between = (a: Cell, b: Cell) => Math.hypot(a[0] - b[0], a[1] - b[1])
+const between = (a: Cell, b: Cell) => span(a[0] - b[0], a[1] - b[1])
 
 const clearFor = (x: number, y: number, w: number, h: number, standing: Wonder[]) => {
   if (x < 1 || y < TOP || x + w > W - 1 || y + h > H - 1) return false
@@ -234,7 +234,7 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
     let best: Cell | null = null
     let top = -Infinity
     for (const [x, y] of tiles) {
-      const long = Math.hypot(3 - x, 12 - y)
+      const long = span(3 - x, 12 - y)
       if (dry(x, y) || roads.has(at(x, y)) || long < 7 || long > 21) continue
       let open = 0
       for (let v = -3; v <= 3; v++) for (let u = -3; u <= 3; u++) if (free(x + u, y + v) && !roads.has(at(x + u, y + v)) && ring(site, x + u, y + v) > 2) open++
@@ -275,7 +275,7 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
     const big = plots.reduce((a, p, n) => (p.length > plots[a].length ? n : a), 0)
     const small = plots.reduce((a, p, n) => (p.length < plots[a].length ? n : a), 0)
     if (plots[small].length * 2 >= plots[big].length) break
-    const away = (p: Plot) => Math.min(...paths[small].map((c) => between(c, [p.x, p.y])), ...plots[small].map((o) => Math.hypot(o.x - p.x, o.y - p.y) - 2))
+    const away = (p: Plot) => Math.min(...paths[small].map((c) => between(c, [p.x, p.y])), ...plots[small].map((o) => span(o.x - p.x, o.y - p.y) - 2))
     const p = plots[big].reduce((a, b) => (away(b) < away(a) ? b : a))
     plots[big].splice(plots[big].indexOf(p), 1)
     plots[small].push(p)
@@ -354,8 +354,8 @@ export function heights(site: Wonder): number[] {
     const y = Math.floor(i / W)
     if (y < TOP) return 9
     if (inLake(x, y)) return 0
-    const near = Math.max(0, 1 - Math.hypot(x - cx, (y - cy) * 1.2) / 16)
-    const lake = Math.min(1, Math.hypot(x - 3, y - 12) / 28)
+    const near = Math.max(0, 1 - span(x - cx, (y - cy) * 1.2) / 16)
+    const lake = Math.min(1, span(x - 3, y - 12) / 28)
     return Math.min(0.97, 0.06 + 0.5 * near + 0.33 * lake + 0.1 * noise('height', x, y))
   })
 }

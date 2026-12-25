@@ -1,4 +1,4 @@
-import { hash, noise } from '../core/rng'
+import { hash, noise, span } from '../core/rng'
 import { H, TOP, W, at, heights, type Cell, type Field, type Plot } from '../wonders/land'
 import { heaps, layGround, newQuarter, rubbleOf, shore, type Ground } from './layout'
 
@@ -144,7 +144,7 @@ export interface Valley extends Ground {
   born: number
 }
 
-const far = (v: Valley, k: number) => Math.hypot(v.plots[k].x - v.plots[0].x, v.plots[k].y - v.plots[0].y)
+const far = (v: Valley, k: number) => span(v.plots[k].x - v.plots[0].x, v.plots[k].y - v.plots[0].y)
 export function newValley(seed: number): Valley {
   const ground = layGround(seed)
   const v: Valley = {
@@ -235,7 +235,7 @@ export function threat(v: Valley): { kind: Danger; level: number } | null {
   const kind = (Object.keys(levels) as Danger[]).reduce((a, b) => (levels[b] > levels[a] ? b : a))
   return levels[kind] > 0.08 ? { kind, level: levels[kind] } : null
 }
-const apart = (v: Valley, a: House, b: House) => Math.hypot(v.plots[a.plot].x - v.plots[b.plot].x, v.plots[a.plot].y - v.plots[b.plot].y)
+const apart = (v: Valley, a: House, b: House) => span(v.plots[a.plot].x - v.plots[b.plot].x, v.plots[a.plot].y - v.plots[b.plot].y)
 const troubled = (v: Valley) => [v.cold, v.blight, v.fever, v.storm, v.high].some((s) => s && v.hour < s.to + 20) || v.houses.some((h) => h.burning !== undefined)
 
 // ---- Fields ---------------------------------------------------------------
@@ -257,7 +257,7 @@ export function crop(v: Valley, f: Farm, k: number): number | null | 'dead' | 'b
   if (v.blight && v.hour < v.blight.to) {
     // It starts in one corner of each field and creeps across. Brown stalks first, then nothing.
     const [cx, cy] = f.cells[f.turn < 0.5 ? 0 : f.cells.length - 1]
-    const gone = v.hour - v.blight.from - f.turn * 9 - Math.hypot(x - cx, y - cy) * 5 - luck * 5
+    const gone = v.hour - v.blight.from - f.turn * 9 - span(x - cx, y - cy) * 5 - luck * 5
     if (gone > 40) return 'bare'
     if (gone > 0) return 'dead'
   }
@@ -567,7 +567,7 @@ function suffer(v: Valley) {
     if (h.burning !== undefined && h.burning > v.hour) for (const p of people) if (p.home === h.plot) p.soot = v.hour + 40
     if (h.burning === undefined || v.hour !== h.burning - 8) continue
     const a = v.plots[h.plot]
-    const next = v.houses.find((o) => o.burning === undefined && Math.hypot(v.plots[o.plot].x - a.x, v.plots[o.plot].y - a.y) < 5 && roll(v, 'jump', o.plot) < 0.45)
+    const next = v.houses.find((o) => o.burning === undefined && span(v.plots[o.plot].x - a.x, v.plots[o.plot].y - a.y) < 5 && roll(v, 'jump', o.plot) < 0.45)
     if (next && v.houses.length > 3) { next.burning = v.hour + 16; once(v, `sparks${v.seen.length}`, 'The fire is spreading', 'bad') }
   }
 }

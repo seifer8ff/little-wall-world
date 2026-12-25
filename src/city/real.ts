@@ -49,6 +49,7 @@ export function catchUp(r: Real, now: number, spent: () => boolean): boolean {
   return true
 }
 
+/** Only used where there's no shared world: on the dev server, and in a copy saved as a file. */
 export function load(now: number): Real {
   for (const key of [KEY, `${KEY}-backup`]) {
     try {
@@ -63,10 +64,48 @@ export function load(now: number): Real {
 }
 let kept = 0
 export function save(r: Real) {
+  const text = toText(r)
+  store(KEY, text)
+  // An older copy, in case this one is ever cut short.
+  if (Date.now() - kept > DAY_MS / 4) { store(`${KEY}-backup`, text); kept = Date.now() }
+}
+function store(key: string, text: string) {
+  try { localStorage.setItem(key, text) } catch { /* storage is full or not allowed: the valley still runs */ }
+}
+
+// ---- One world for everyone ---------------------------------------------------
+/**
+ * What the site publishes beside the page: the world as it stood when the site
+ * was last published. Every browser carries on from there by the same rules, so
+ * they all show the same world, and no server is needed.
+ */
+export interface World {
+  /** Changes whenever a new snapshot is published. */
+  id: string
+  /** Which version of the page it belongs to. An older page would play by older rules. */
+  build: string
+  text: string
+}
+const SHARED = `${KEY}-shared`
+
+export function readWorld(text: string): World {
+  const o = JSON.parse(text)
+  if (typeof o?.id !== 'string' || typeof o.build !== 'string') throw new Error('This is not a world')
+  fromText(text)
+  return { id: o.id, build: o.build, text }
+}
+/** The world as it is now. What this version of the page had already worked out from the same snapshot saves it doing so again. */
+export function join(w: World, now: number, build: string): Real {
   try {
-    const text = toText(r)
-    localStorage.setItem(KEY, text)
-    // An older copy, in case this one is ever cut short.
-    if (Date.now() - kept > DAY_MS / 4) { localStorage.setItem(`${KEY}-backup`, text); kept = Date.now() }
-  } catch { /* storage is full or not allowed: the valley still runs */ }
+    const o = JSON.parse(localStorage.getItem(SHARED) ?? 'null')
+    if (o?.id === w.id && o.build === build) { const r = fromText(o.text); if (!early(r, now)) return r }
+  } catch { /* nothing kept, or nothing usable */ }
+  return fromText(w.text)
+}
+/** Has this gone further than the present? Then the clock was wrong at some point, and it has to start from the snapshot again. */
+export const early = (r: Real, now: number) => r.zero + r.valley.hour * HOUR_MS > now + 2 * HOUR_MS
+export const keep = (w: World, r: Real, build: string) => store(SHARED, JSON.stringify({ id: w.id, build, text: toText(r) }))
+/** The last world seen here, for when the site can't be reached. */
+export function remembered(): World | null {
+  try { const o = JSON.parse(localStorage.getItem(SHARED) ?? 'null'); return o && fromText(o.text) ? o : null } catch { return null }
 }

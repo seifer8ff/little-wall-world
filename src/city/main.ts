@@ -1,6 +1,6 @@
 import { loadArt } from '../view/art'
 import { Bar } from './bar'
-import { begin, catchUp, clock, fromText, load, save, steady, toText } from './real'
+import { begin, catchUp, clock, early, fromText, join, keep, load, readWorld, remembered, save, steady, toText, type World } from './real'
 import { Side } from './side'
 import { DAY, PHASES, TROUBLE, living, newValley, over, progress, stage, step, villageDay, type Phase, type Valley } from './sim'
 import { View } from './view'
@@ -9,7 +9,30 @@ import { View } from './view'
 const $ = (id: string) => document.getElementById(id)!
 const asked = Number(new URLSearchParams(location.search).get('seed'))
 
-let real = load(Date.now())
+declare const __BUILD__: string
+/** The world everyone sees, or null where there isn't one and this browser keeps a valley of its own. */
+let world: World | null = null
+let real = begin(1, Date.now())
+/** Asks the site for its world. Null means there is none here, and an error that the site can't be reached. */
+async function ask(): Promise<World | null> {
+  if (!location.protocol.startsWith('http')) return null
+  // A new address every minute, so nothing along the way answers from memory.
+  const r = await fetch(`./world.json?${Math.floor(Date.now() / 60_000)}`, { cache: 'no-store' })
+  if (r.status === 404 || !(r.headers.get('content-type') ?? '').includes('json')) return null
+  if (!r.ok) throw new Error(`The site answered ${r.status}`)
+  return readWorld(await r.text())
+}
+async function arrive() {
+  for (;;) {
+    try { world = await ask(); break } catch (e) {
+      console.warn(e)
+      if ((world = remembered())) break
+      await new Promise((done) => setTimeout(done, 15_000))
+    }
+  }
+  real = world ? join(world, Date.now(), __BUILD__) : load(Date.now())
+}
+const remember = () => (world ? keep(world, real, __BUILD__) : save(real))
 /** A copy to play with. The real valley carries on behind it. */
 let trial: Valley | null = asked ? newValley(asked) : null
 /** Hours of valley time for each second watched, in the copy. */
@@ -28,7 +51,7 @@ const when = (v: Valley) => { const d = villageDay(v); return !d ? '' : d <= 8 ?
 const describe = (v: Valley) => `${when(v)}${v.empty !== null ? 'Nobody left' : PARTS[v.phase] || STAGES[stage(v)]}`
 
 async function start() {
-  await loadArt()
+  await Promise.all([loadArt(), arrive()])
   const view = new View()
   const side = new Side()
   const bar = new Bar()
@@ -93,7 +116,8 @@ async function start() {
     if (!open) return
     const v = real.valley
     $('fresh').textContent = 'Start over'
-    $('now').textContent = `${describe(v)}, ${living(v).length} people. A year goes by here every real day.`
+    $('now').textContent = `${describe(v)}, ${living(v).length} people. A year goes by here every real day.${world ? ' Everyone who opens this page sees the same valley.' : ''}`
+    for (const id of ['save', 'load', 'fresh']) $(id).hidden = !!world
     $('stats').textContent = `Page ${innerWidth} x ${innerHeight}, pixel ratio ${devicePixelRatio}. ${fps.toFixed(0)} frames a second, slowest ${slowest.toFixed(0)} ms. Browser ${/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 'unknown'}.`
     slowest = 0
   }
@@ -149,7 +173,8 @@ async function start() {
     last = now
     // After a night asleep there's a lot to catch up on. It's done a slice at a time, before anything is shown.
     const there = catchUp(real, Date.now(), () => performance.now() - began > 60)
-    if (there && real.valley.hour !== hour) { hour = real.valley.hour; save(real) }
+    if (world && early(real, Date.now())) real = fromText(world.text)
+    if (there && real.valley.hour !== hour) { hour = real.valley.hour; remember() }
     if (trial) {
       if (!paused) carry += dt * speed
       for (; carry >= 1; carry--) step(trial)
@@ -178,17 +203,36 @@ async function start() {
     if (document.visibilityState !== 'visible' || (lock && !lock.released)) return
     try { lock = await navigator.wakeLock.request('screen') } catch { /* needs a kiosk app, or a tap */ }
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(real); else stayAwake() })
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') remember(); else { stayAwake(); check() } })
   addEventListener('pointerdown', stayAwake)
-  addEventListener('pagehide', () => save(real))
+  addEventListener('pagehide', remember)
   stayAwake()
-  // A quiet reload at four in the morning clears memory and picks up new versions, but only when the site can be reached.
+  // ---- News from the site ---------------------------------------------------------
+  const reload = () => { remember(); location.reload() }
+  /** Looks for a new world, or a new version of the page. Either one turns up here within a few minutes. */
+  async function check() {
+    if (!world) return
+    try {
+      const w = await ask()
+      if (!w || (w.id === world.id && w.build === __BUILD__)) return
+      if (w.build !== __BUILD__) {
+        // The page itself can lag a little behind, so try again for as long as it takes, but not over and over.
+        const tried = Number(sessionStorage.getItem('reloaded') ?? 0)
+        if (Date.now() - tried > 60_000) { sessionStorage.setItem('reloaded', String(Date.now())); location.reload() }
+        return
+      }
+      world = w
+      real = fromText(w.text)
+      hour = -1
+    } catch { /* offline: try again later */ }
+  }
+  setInterval(check, 120_000)
+  if (world && world.build !== __BUILD__) setTimeout(check, 5_000)
+  // A quiet reload at four in the morning clears memory, but only when the site can be reached.
   const opened = Date.now()
   setInterval(async () => {
     if (new Date().getHours() !== 4 || Date.now() - opened < 6 * 3_600_000 || trial) return
-    try {
-      if ((await fetch(location.href, { cache: 'no-store' })).ok) { save(real); location.reload() }
-    } catch { /* offline: try again later */ }
+    try { if ((await fetch(location.href, { cache: 'no-store' })).ok) reload() } catch { /* offline: try again later */ }
   }, 600_000)
 }
 start().catch((e) => {

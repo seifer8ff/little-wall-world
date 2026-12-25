@@ -8,7 +8,7 @@ It keeps time with the real clock, even while nobody has it open. **Every real d
 - Open `/?seed=7` to go straight to a sped-up copy of valley 7.
 - [docs/CITY.md](docs/CITY.md) is the plan, and says how the code is split.
 
-The valley is saved in the browser. Clearing the browser's data ends it, so save a backup from the menu now and then. The address matters too: a valley started on the dev server doesn't appear on the published site until you load it there from a backup.
+**Everyone who opens the site sees the same valley.** On the dev server there's no shared world, so the browser keeps a valley of its own instead, with backups and Start over in the menu.
 
 ## Run it
 
@@ -28,7 +28,8 @@ npm run dev
 | `npm run test:all` | The same, and the family valley too. Run it after changing `src/core` or `src/view` |
 | `npm run sim -- --years 50 --seed 7` | Simulates years of the family version without a screen and reports the balance. Add `--log` for the story, or `--event birds` to force an event |
 | `npm run build` | Builds the site into `dist` |
-| `npm run deploy` | Builds, then pushes only `dist` to the `gh-pages` branch |
+| `npm run deploy` | Publishes what you have now. The world everyone sees carries on |
+| `npm run restart` | Publishes what you have now, with a new world for everyone. Add `-- --seed 7` to choose which |
 
 ## The art
 
@@ -48,7 +49,7 @@ The site goes on GitHub Pages from your own computer, because the art isn't in g
 4. `npm run deploy`
 5. On GitHub, under Settings, Pages, choose the `gh-pages` branch.
 
-After that, `npm run deploy` is all it takes. The tablet picks up the new version by itself at four in the morning.
+After that, `npm run deploy` or `npm run restart` is all it takes. Screens that are already open follow within a few minutes.
 
 ## Credits
 

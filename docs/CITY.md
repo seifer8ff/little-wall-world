@@ -34,7 +34,18 @@ Eight days go by in the valley for each real one, so every real day is a year th
 
 - `HOUR_MS` in `real.ts` sets the speed of everything. `LONG` in `sim.ts` stretches only the slow things: lives, growth, the pyramid and the golden age.
 - Work takes longer here than in the sped-up copy. A house takes about 20 minutes, and rubble several minutes a tile. Between jobs, people hoe the fields and gather beside the lake.
-- The valley is saved after each of its hours. When the page opens again, it runs through whatever was missed before it shows anything.
+- When the page opens, it runs through whatever was missed before it shows anything.
+
+## One world for everyone
+
+There's no server. The same starting point always plays out the same way, so every browser can work out the same world by itself.
+
+- **`world.json`** is published beside the page: the world as it stood when the site was last published. Every browser carries on from there.
+- **An update changes only the future.** `rules.mjs`, the simulation on its own, is published too. The next `npm run deploy` first carries the world up to the present with the rules it was published with, and hands it to the new ones. If the new version can't take it through the next age, nothing is published.
+- **`npm run restart`** publishes a new world instead.
+- **Open pages** look for a new world every two minutes, and reload if there's a new version of the page.
+- **What's shared** is everything in `sim.ts`: people, houses, weather, deaths and news. Where exactly each person is walking is up to each screen.
+- **Only arithmetic that every browser does alike** is allowed in `sim.ts`, `layout.ts` and `land.ts`, so no `Math.hypot`, `Math.sin` or `**`. A test checks. Nothing that draws may change the valley.
 
 ## The wonder of the age before
 

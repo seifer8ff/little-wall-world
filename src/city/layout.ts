@@ -1,4 +1,4 @@
-import { hash, noise } from '../core/rng'
+import { hash, noise, span } from '../core/rng'
 import { H, SIZE, TOP, W, at, findSite, inLake, most, ring, route, settle, type Cell, type City, type Field, type Plot, type Wonder } from '../wonders/land'
 
 /** Where everything in the valley goes, decided before anyone arrives. */
@@ -20,7 +20,7 @@ export interface Ground {
 
 export const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y < H
 export const door = (p: Plot): Cell => [p.x, Math.min(H - 1, p.y + 2)]
-const far = (a: Cell, b: Cell) => Math.hypot(a[0] - b[0], a[1] - b[1])
+const far = (a: Cell, b: Cell) => span(a[0] - b[0], a[1] - b[1])
 
 const plans = new Map<number, Ground>()
 /** Plans a valley, or remembers the plan if it was needed not long ago. Nobody may change a plan: a valley makes its own copies. */
@@ -177,7 +177,7 @@ export function newQuarter(seed: number, g: Ground, ground: Cell[], old: Wonder)
 }
 
 /** How far a tile is from the lake: 1.05 is the water's edge. */
-export const shore = (x: number, y: number) => Math.sqrt((x - 3) ** 2 / 9 + (y - 12) ** 2 / 3)
+export const shore = (x: number, y: number) => Math.sqrt(((x - 3) * (x - 3)) / 9 + ((y - 12) * (y - 12)) / 3)
 /** Where the sphinx can sit: beside the front door, on whichever side is free. */
 export function sphinxAt(site: Wonder, standing: Wonder[]): Cell | null {
   const y = site.y + 7
@@ -192,7 +192,7 @@ export function rafts(site: Wonder): Cell[] {
   const open: Cell[] = [first]
   while (open.length && out.length < 30) {
     // The nearest one next, so they stay in one piece.
-    open.sort((a, b) => Math.hypot(a[0] - first[0] - 0.5, (a[1] - first[1]) * 1.6) - Math.hypot(b[0] - first[0] - 0.5, (b[1] - first[1]) * 1.6))
+    open.sort((a, b) => span(a[0] - first[0] - 0.5, (a[1] - first[1]) * 1.6) - span(b[0] - first[0] - 0.5, (b[1] - first[1]) * 1.6))
     const [x, y] = open.shift()!
     out.push([x, y])
     for (const [a, b] of [[x + 1, y], [x - 1, y], [x, y + 1]] as Cell[]) if (inside(a, b) && b >= site.y + 5 && !seen.has(at(a, b))) { seen.add(at(a, b)); open.push([a, b]) }

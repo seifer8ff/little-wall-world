@@ -26,6 +26,12 @@ export function hash(...parts: (number | string)[]): number {
 /** A fixed value from 0 to 1 for the given parts. */
 export const noise = (...parts: (number | string)[]) => hash(...parts) / 4294967296
 
+/**
+ * How far apart, given the differences. Math.hypot may differ in its last digit
+ * from one browser to another, and square roots never do.
+ */
+export const span = (x: number, y: number) => Math.sqrt(x * x + y * y)
+
 export interface Rng {
   (): number
   int(n: number): number

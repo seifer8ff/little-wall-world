@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
 import { textWidth } from '../src/core/font'
-import { begin, catchUp, fromText, steady, toText, type Real } from '../src/city/real'
+import { readFileSync } from 'node:fs'
+import { begin, catchUp, fromText, join, readWorld, steady, toText, type Real } from '../src/city/real'
 import { Camera } from '../src/city/camera'
 import { Crew, clearKey, houseKey } from '../src/city/crew'
 import { Seats } from '../src/city/seats'
@@ -170,5 +171,33 @@ describe('the clock on the wall', () => {
     for (const wrong of [now - 9e11, now + 9e11]) { steady(r, wrong); full(r, wrong); expect(r.valley.hour - hour).toBeLessThan(3) }
     expect(() => fromText('{}')).toThrow()
     expect(() => fromText('hello')).toThrow()
+  })
+})
+
+describe('one world for everyone', () => {
+  it('is worked out only with arithmetic that every browser does alike', () => {
+    for (const f of ['src/city/sim.ts', 'src/city/layout.ts', 'src/wonders/land.ts']) {
+      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '')
+      expect(code.match(/Math\.(?!min|max|floor|ceil|round|abs|sqrt|sign|trunc|imul)\w+|\*\*|\bDate\b|toLocale|\bIntl\b/g), f).toBe(null)
+    }
+  })
+
+  it('is the same from a snapshot as from the beginning, whenever anyone turns up', () => {
+    const now = 1_800_000_000_000
+    const day = 86_400_000
+    const first = begin(9, now)
+    catchUp(first, now + 3 * day, () => false)
+    const w = readWorld(JSON.stringify({ id: 'a', build: 'b', ...JSON.parse(toText(first)) }))
+    const at = now + 20 * day
+    const early = join(w, now + 4 * day, 'b')
+    for (let t = now + 4 * day; t < at; t += day / 3) catchUp(early, t, () => false)
+    catchUp(early, at, () => false)
+    const late = join(w, at, 'b')
+    catchUp(late, at, () => false)
+    catchUp(first, at, () => false)
+    // News that's long over is dropped from a snapshot. It has no bearing on anything.
+    const same = (r: Real) => ({ ...r.valley, news: r.valley.news.slice(-1) })
+    expect(same(late)).toEqual(same(early))
+    expect(same(late)).toEqual(same(first))
   })
 })
