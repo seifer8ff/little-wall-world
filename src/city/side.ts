@@ -6,6 +6,7 @@ import { LOOKS } from './crew'
 import { LAST } from './blaze'
 import { blow } from './sea'
 import { HEIGHT, Seats, WIDTH, type Seat } from './seats'
+import { mist } from './perils'
 import { DAY, drifts, hunger, isSick, living, progress, snow, stormy, threat, villageDay, years, type Person, type Valley, type Years } from './sim'
 
 type RGB = [number, number, number]
@@ -49,7 +50,7 @@ export class Side {
   private moves = 0
   /** Fades out and in again when everyone has to move. */
   private light = 1
-  private deep = { cold: 0, storm: 0, flood: 0, sand: 0, hunger: 0 }
+  private deep = { cold: 0, storm: 0, flood: 0, sand: 0, hunger: 0, fog: 0 }
   private was = 0
   /** Who is in bed, and how dark it is. */
   private sleeps: (id: number) => boolean = () => false
@@ -214,11 +215,12 @@ export class Side {
     const want = {
       cold: v.empty === null ? snow(v) : 0,
       flood: danger?.kind === 'flood' ? danger.level : 0,
-      storm: v.empty === null ? blow(v) : 0,
+      storm: v.empty !== null ? 0 : v.sea?.wave ? (v.hour < v.sea.wave.hit - 5 ? 0 : 1) : v.sea?.spout ? 0.6 : blow(v),
+      fog: v.empty === null ? mist(v) : 0,
       sand: v.empty === null ? (stormy(v) ? 0.25 + drifts(v) * 0.75 : drifts(v) * 0.8) : 0,
       hunger: v.empty === null ? hunger(v) : 0,
     }
-    for (const k of ['cold', 'storm', 'flood', 'sand', 'hunger'] as const) this.deep[k] += (want[k] - this.deep[k]) * Math.min(1, dt * 0.8)
+    for (const k of ['cold', 'storm', 'flood', 'sand', 'hunger', 'fog'] as const) this.deep[k] += (want[k] - this.deep[k]) * Math.min(1, dt * 0.8)
     // Sparks and a red glow from below, while something burns.
     this.heat += ((danger?.kind === 'fire' ? danger.level : 0) - this.heat) * Math.min(1, dt * 0.8)
     if (this.heat > 0.02) {
@@ -266,6 +268,15 @@ export class Side {
       }
       g.fillStyle = 'rgba(138,143,196,.7)'
       for (let n = 0; n < 26 * flood; n++) g.fillRect((n * 41) % WIDTH, ((n * 67 + t * 210) % (y0 + 20)) - 10, 2, 9)
+    }
+    if (this.deep.fog > 0.02) {
+      // Low banks drift across in front of them, thickest at the floor.
+      for (let k = 0; k < 11; k++) {
+        const wide = 60 + (k % 4) * 22
+        const y = HEIGHT - 10 - k * 21 * this.deep.fog
+        const x = ((k * 61 + t * (5 + (k % 3) * 3)) % (WIDTH + wide)) - wide
+        for (const [a, b, c, h] of [[0, 6, 1, 12], [0.14, 0, 0.72, 24], [0.3, -6, 0.36, 36]]) { g.fillStyle = `rgba(206,213,234,${0.26 * this.deep.fog})`; g.fillRect(Math.round((x + a * wide) / z) * z, Math.round((y + b) / z) * z, Math.round((c * wide) / z) * z, h) }
+      }
     }
     if (sand > 0.02) {
       for (let x = 0; x < WIDTH + z; x += z) {

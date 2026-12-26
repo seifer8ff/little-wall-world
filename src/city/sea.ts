@@ -1,10 +1,11 @@
 import { noise, span } from '../core/rng'
 import { H, TOP, W, at, ring, route, type Cell } from '../wonders/land'
 import { laySea, struck, tip, type SeaPlan } from './sea-plan'
+import { drawn, type Perils } from './perils'
 import { DAY, LONG, blank, living, say, once, roll, sound, type Person, type Spell, type Valley } from './sim'
 
 /** What the age of water has that the age before it didn't. */
-export interface Sea {
+export interface Sea extends Perils {
   /** Every plank tile there should be, and the hour it was decided on, in the order they're laid. */
   planks: [number, number][]
   /** Those who go somewhere else, and when they set out. */
@@ -236,7 +237,13 @@ export function shoal(v: Valley, i: number): number {
   }
   return 0.1 + ((y - TOP) / (H - TOP)) * 0.25 + smooth(4, 'shoal') * 0.75 + noise(v.seed, 'pool', i) * 0.05
 }
-export const bared = (v: Valley, i: number) => !!v.sea && v.sea.dry > 0 && i >= TOP * W && v.sea.dry * 0.95 > shoal(v, i)
+export const bared = (v: Valley, i: number) => {
+  if (!v.sea || i < TOP * W || (!v.sea.dry && !v.sea.wave)) return false
+  const low = Math.max(v.sea.dry * 0.95, drawn(v, i))
+  return low > 0 && low > shoal(v, i)
+}
+/** Is any of the sea bed bare, or about to be? */
+export const ebbing = (v: Valley) => !!v.sea && (v.sea.dry > 0 || !!v.sea.wave)
 /** They pack up and go, a few at a time. */
 export function leave(v: Valley, days: number) {
   const people = living(v)

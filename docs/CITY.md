@@ -39,12 +39,16 @@ It begins with the people the flood left on the pyramid, with the same faces, an
 
 - **Boats are real.** Each stays where it was left, and whoever needs one walks to it. If there's none, people swim, but only a little way. A boat shut in by new planks is dragged over them.
 - **Storms** take the place of sand and high water. A pier breaks, sometimes a house is carried off, and they mend the pier afterward.
+- **Fog** rolls in and nobody goes fishing. Two or three boats are lost in it, with only their lanterns showing, and people light beacons at the ends of the planks. Most find their way home when it lifts. Now and then one never does.
+- **The red tide** starts at one edge and stains the whole sea. The fish float up dead and the kelp dies, so it does the work of a famine.
+- **A waterspout** crosses the map, right through the town. It tears up planks and gardens, takes up to three houses, throws boats, and carries off anyone too slow. They're dropped in the sea, and swim home. It kills nobody.
+- **The great wave** comes at most once an age, and only to a village that can live through it. First the sea draws back: boats lie on the sand, and people go out to pick up the stranded fish. Then they run indoors, and it goes over everything. It takes up to a third of the houses, and a few people with them.
 - **Fish** swim in four shoals, and the boats go to where they are. In a hungry year there are fewer.
 - **The dead** are laid on an island of their own, a plank at a time. In the golden age it's planted with white trees.
 - **Houses are shared.** In the golden age about fifteen houses hold everyone, a big family in each.
 - **The garden city** is the same above the middle line as below it, and more than half of it stays open water.
 
-`sea-plan.ts` decides where things go, `sea.ts` holds the rules that differ, `sailors.ts` the people and boats, and `sea-view.ts` the drawing. Everything else is shared with the pyramid age. In `sim.ts`, `follow` decides which age comes next.
+`sea-plan.ts` decides where things go, `sea.ts` holds the rules that differ, `perils.ts` the fog, red tide, waterspout and great wave, `sailors.ts` the people and boats, and `sea-view.ts` and `perils-view.ts` the drawing. The rules run an hour ahead of the picture, so a plank or a house is only lost on the screen when the wind or the wave is seen to reach it. Everything else is shared with the pyramid age. In `sim.ts`, `follow` decides which age comes next.
 
 ## Time
 
@@ -53,10 +57,14 @@ Eight days go by in the valley for each real one, so every real day is a year th
 | In the valley | On the wall |
 |---|---|
 | A day | 3 hours |
+| The great wave crossing the map | 3 hours |
 | Sandstorm | 4 hours |
+| Waterspout | 5 hours |
+| Fog | 7 hours |
 | Blizzard | 10 hours |
 | High water | 13 hours |
 | From one harvest of a field to the next | 16 hours |
+| Red tide | 17 hours |
 | Famine | 19 hours |
 | Fever | 22 hours |
 | Clearing the fallen wonder | A day |
@@ -111,6 +119,7 @@ Only one comes at a time, and each builds up before it hurts.
 | Sickness | Green mist spreads from house to house | Worst in a crowded city |
 | Flood | The lake climbs over fields and low houses | Takes houses and crops |
 | Sand | A storm from the left buries fields and lanes | Stops work, ruins crops |
+| Fog, red tide, waterspout, great wave | Only in the age of water, described there | Boats, food, houses and planks |
 | Fire | Houses burn, and sparks jump to the next | Takes houses |
 
 **Hunger never touches the colors of the valley.** You see it in the food, and in what people do about it:

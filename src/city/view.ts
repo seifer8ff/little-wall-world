@@ -98,6 +98,8 @@ export class View {
   private puffs: Puff[] = []
   losses: Lost[] = []
   washed = 0
+  /** Houses that have been seen to go. */
+  private carried = new WeakSet<object>()
   private clouds = 0
   private rolled = 0
   private pall = shroud()
@@ -380,6 +382,7 @@ export class View {
       this.lamps = []
       const dt = Math.min(0.2, (now - this.last) / 1000)
       this.last = now
+      this.sea.crew.exact = clock
       this.sea.draw(v, now, dt, Math.max(1, haste), slow)
       return
     }
@@ -572,12 +575,13 @@ export class View {
   /** The dead fade where they lay. What the water takes drifts off and goes under. */
   lost(v: Valley, dt: number, t: number) {
     const g = this.g
-    for (const o of v.washed) if (o.hour > this.washed) {
+    for (const o of v.washed) if (o.hour > this.washed && !this.carried.has(o) && !(v.sea && this.sea.crew.holds(v, o.plot))) {
       const p = v.plots[o.plot]
+      this.carried.add(o)
+      if (o.blown) { this.sea.show.blown(p.x * 16, p.y * 16, this.houseLook(v, o.plot)); continue }
       this.losses.push({ x: p.x * 16, y: p.y * 16, t: 0, look: this.houseLook(v, o.plot), big: 2, how: 'adrift' })
       for (let k = 0; k < 6; k++) this.splashes.push({ x: p.x * 16 + k * 6, y: p.y * 16 + 26 + (k % 3) * 3, t: -k * 0.05 })
     }
-    this.washed = Math.max(this.washed, ...v.washed.map((o) => o.hour))
     // Houses in its way go under as it comes down on them.
     for (const o of v.flat) if (o.hour > this.flat) {
       const p = v.plots[o.plot]
@@ -634,7 +638,8 @@ export class View {
     const crew = this.hands(v)
     const built = crew.house(houseKey(h.plot, h.since))
     const p = v.plots[h.plot]
-    if (built < 0 || [[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => crew.golden(at(p.x + a, p.y + b))) || v.washed.some((o) => o.plot === h.plot && v.hour - o.hour < 4)) return
+    if (built < 0 || [[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => crew.golden(at(p.x + a, p.y + b))) || (v.washed.some((o) => o.plot === h.plot && v.hour - o.hour < 4) && !(v.sea && this.sea.crew.holds(v, h.plot)))) return
+    const still = !!v.sea && v.washed.some((o) => o.plot === h.plot && v.hour - o.hour < 4)
     const id = at(p.x, p.y)
     const x = p.x * 16 + (hash(v.seed, 'dx', id) % 7) - 3
     const y = p.y * 16 + (hash(v.seed, 'dy', id) % 5) - 2
@@ -644,7 +649,7 @@ export class View {
     const worn = h.worn || this.ruins.get(h.plot) || 0
     const cold = snow(v)
     const white = cold > 0.35 ? '@OWYWGW' : ''
-    const burnt = h.burning !== undefined && v.hour > h.burning - 26
+    const burnt = !still && h.burning !== undefined && v.hour > h.burning - 26
     const look = burnt ? 'T6,2' : fresh < 0.4 ? (h.plot ? 'T6,28' : 'T2,2') : fresh < 0.9 ? 'T2,2' : worn === 2 ? (h.plot % 2 ? 'T7,2' : 'T6,2') : `${plain}${worn ? '@ORRrBbYO' : ''}${white}`
     const ill = sickHome(v, h)
     const g = this.g
@@ -652,7 +657,7 @@ export class View {
     const lamplit = home && !ill && this.dark > 0.2 && this.lit(id)
     if (ill) this.lamp(x + 16, y + 24, 30, 0.6)
     else if (lamplit) this.lamp(x + 16, y + 24, 32, 0.8)
-    if (h.burning !== undefined) this.lamp(x + 16, y + 14, 110, 1)
+    if (h.burning !== undefined && !still) this.lamp(x + 16, y + 14, 110, 1)
     queue.push({ y: y + 31, draw: () => this.sink(v, at(p.x, Math.min(H - 1, p.y + 1)), x, y, 32, 32, () => {
       g.fillStyle = 'rgba(4,3,3,.28)'
       g.fillRect(x + 2, y + 28, 30, 5)

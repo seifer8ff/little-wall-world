@@ -1,5 +1,6 @@
 import { loadArt } from '../view/art'
 import { Bar } from './bar'
+import { calm } from './perils'
 import { begin, catchUp, clock, early, fromText, join, keep, load, readWorld, remembered, save, steady, toText, type World } from './real'
 import { Side } from './side'
 import { DAY, PHASES, TROUBLE, follow, living, newSeaValley, newValley, over, progress, stage, step, villageDay, type Phase, type Valley } from './sim'
@@ -104,7 +105,7 @@ async function start() {
       return
     }
     if (id === 'gone') { for (const p of living(trial!)) trial!.people[trial!.people.indexOf(p)] = null; trial!.people = []; trial!.empty = trial!.hour; trial!.news.push({ hour: trial!.hour, text: 'The houses stand empty', kind: 'sad' }) }
-    else { trial!.cold = trial!.blight = trial!.fever = trial!.storm = trial!.high = null; if (trial!.sea) trial!.sea.gale = null; TROUBLE[id](trial!) }
+    else { trial!.cold = trial!.blight = trial!.fever = trial!.storm = trial!.high = null; calm(trial!); TROUBLE[id](trial!) }
     trial!.nextEvent = Math.max(trial!.nextEvent, trial!.hour + 9 * DAY)
   }
   const speeds = [...document.querySelectorAll<HTMLButtonElement>('[data-speed]')]

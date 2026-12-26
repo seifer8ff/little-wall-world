@@ -2,9 +2,11 @@ import { hash, noise } from '../core/rng'
 import { H, TOP, W, at, type Cell } from '../wonders/land'
 import { ART, Standing } from '../wonders/view'
 import { DRAWN, canvas, css, pic, type Pic } from '../view/art'
-import { fieldKey, graveKey, houseKey } from './crew'
+import { fieldKey, graveKey, houseKey, lookOf } from './crew'
 import { golden, type Golden } from './layout'
-import { Sailors, homeKey, isleKey, type Boat, type Sailor } from './sailors'
+import { Spectacle } from './perils-view'
+import { rough as wild, stain } from './perils'
+import { Sailors, plankKey, homeKey, isleKey, type Boat, type Sailor } from './sailors'
 import { BRISK, bared, blow, galing, planOf } from './sea'
 import { type Isle, type SeaPlan } from './sea-plan'
 import { DAY, LONG, crop, hunger, living, progress, snow, type Valley } from './sim'
@@ -74,13 +76,16 @@ export class SeaView {
   private smoke = 0
   private wind = 0
   private waves: Pic[] = []
+  readonly show: Spectacle
   constructor(private view: View) {
     [this.land, this.lg] = canvas(PW, PH);
     [this.over, this.og] = canvas(PW, PH)
+    this.show = new Spectacle(view, this)
   }
 
   begin(v: Valley) {
     this.shoals = []
+    this.show.begin()
     this.plan = planOf(v)
     this.city = golden(v.seed, v.old!, [])
     this.ghosts = null
@@ -96,7 +101,9 @@ export class SeaView {
     this.smoke = v.sea!.dry > 0.8 ? 1 : 0
     this.crew = new Sailors()
     this.crew.dark = this.view.dark
-    this.crew.onLoss = (w) => this.view.losses.push({ x: w.x * 16, y: w.y * 16 - 3, t: 0, look: `C5,${w.look}`, big: 1, how: w.swims || w.boat ? 'swept' : 'dies' })
+    this.crew.onLoss = (w, how) => this.view.losses.push({ x: w.x * 16, y: w.y * 16 - 3, t: 0, look: `C5,${w.look}`, big: 1, how: how === 'swept' || w.swims || w.boat ? 'swept' : 'dies' })
+    this.crew.onTear = (x, y) => this.show.tear(v, x, y)
+    this.crew.onSwept = (id, x, y) => this.view.losses.push({ x: x * 16, y: y * 16, t: 0, look: `C3,${lookOf(id)}`, big: 1, how: 'swept' })
     this.crew.catchUp(v)
     this.pads = this.lilies(v)
   }
@@ -117,7 +124,7 @@ export class SeaView {
     if (what === 'berries') return crew.regrown || !crew.picked.size
     if (what === 'dying' || what === 'green') return v.farms.some((f) => f.cells.some((_, k) => { const c = crop(v, f, k); return what === 'dying' ? c === 'dead' : typeof c === 'number' && c > 0.1 }))
     if (what === 'torn') return blow(v) > 0.3
-    if (what === 'mended') return v.sea!.torn.some((i) => crew.planks.has(i))
+    if (what === 'mended') return v.sea!.planks.some(([i, hour]) => v.sea!.torn.includes(i) && crew.has(plankKey(i, hour)) && crew.planks.has(i))
     if (what === 'rubble') return this.fall < 0 || this.fall > 3
     if (what === 'woven') return crew.isle(Number(n))[0] > 0.1
     if (what === 'bloom') return this.grown(v, Number(n)) > 2
@@ -126,7 +133,7 @@ export class SeaView {
     if (what === 'spans') return plan.spans.filter((_, k) => crew.span(k) === 1).length >= Number(n)
     if (what === 'bare') return v.sea!.dry > 0.2
     if (what === 'aground') return crew.boats.filter((b) => b.aground).length > 1
-    return true
+    return this.show.ready(v, what)
   }
 
   // ---- The sea, one tile at a time -----------------------------------------
@@ -165,9 +172,10 @@ export class SeaView {
       const has = (a: number, b: number) => planks.has(at(x + a, y + b)) && x + a >= 0 && x + a < W && y + b < H
       const bare = bared(v, i)
       const white = cold > 0.3 && noise('flake', i) * 0.4 + noise('fall', x >> 1, y >> 1) * 0.6 < (cold - 0.3) * 1.5
+      const red = v.sea!.tide ? step(stain(v, i), 5) : 0
       let key: string
       if (planks.has(i)) key = `p${has(1, 0) ? 1 : 0}${has(-1, 0) ? 1 : 0}${has(0, 1) ? 1 : 0}${has(0, -1) ? 1 : 0}${white ? 'w' : ''}`
-      else key = `${bare ? 'm' : white ? 'i' : `s${noise('rip', x, y) < 0.62 ? (wave + x + y) % 2 : ''}${tint}`}${has(0, -1) ? 'u' : ''}`
+      else key = `${bare ? 'm' : white ? 'i' : `s${noise('rip', x, y) < 0.62 ? (wave + x + y) % 2 : ''}${tint}${red ? `r${red}` : ''}`}${has(0, -1) ? 'u' : ''}`
       if (key === this.keys[i]) continue
       this.keys[i] = key
       const [X, Y] = [x * 16, y * 16]
@@ -175,7 +183,7 @@ export class SeaView {
       const d = Math.hypot(x - cx, (y - cy) * 1.2)
       const shallow = Math.max(0, Math.min(1, 1.02 - d / 13)) * 0.72 + (y < 5 ? 0.16 : 0) + this.smooth(x, y) * 0.34 + noise('sea2', x, y) * 0.06 - 0.1
       const s = Math.max(0, Math.min(4, shallow * 5 - 0.4))
-      const c = bare ? blend(MUD, s) : white ? [150, 164, 214] : mix(blend(WATER, s), [54, 112, 156], 0.34 * tint)
+      const c = bare ? blend(MUD, s) : white ? [150, 164, 214] : red ? mix(blend(WATER, s), [148, 34, 48], 0.58 * red) : mix(blend(WATER, s), [54, 112, 156], 0.34 * tint)
       g.fillStyle = rgb(c)
       g.fillRect(X, Y, 16, 16)
       for (let k = 0; k < 6; k++) { const q = hash('sp', x, y, k); g.fillStyle = rgb(c, k < 4 ? 1.14 : 0.86); g.fillRect(X + (q % 8) * 2, Y + ((q >>> 4) % 8) * 2, 2, 2) }
@@ -401,6 +409,7 @@ export class SeaView {
   private fish(v: Valley, t: number) {
     if (v.sea!.dry > 0.6 || snow(v) > 0.7) return
     const g = this.view.g
+    if (wild(v)) return
     const many = Math.round(15 * (1 - hunger(v) * 0.85) * (1 - v.sea!.dry))
     for (const [k, s] of this.shoals.entries()) {
       const left = s.to[0] < s.x
@@ -410,7 +419,7 @@ export class SeaView {
         const r = Math.sqrt(noise('fr', k, n)) * 1.7
         const [x, y] = [s.x + Math.cos(a) * r * 1.25 + Math.sin(t * 0.7 + n) * 0.22, s.y + Math.sin(a) * r * 0.7 + Math.sin(t * 0.9 + n * 2) * 0.14]
         const i = at(Math.max(0, Math.min(W - 1, Math.floor(x))), Math.max(0, Math.min(H - 1, Math.floor(y))))
-        if (!this.crew.float[i] || y < TOP + 0.3 || bared(v, i)) continue
+        if (!this.crew.float[i] || y < TOP + 0.3 || bared(v, i) || stain(v, i) > 0.35) continue
         const [X, Y] = [Math.round(x * 16), Math.round(y * 16)]
         const wag = Math.floor(t * 3 + n) % 2
         const d = left ? -1 : 1
@@ -425,7 +434,7 @@ export class SeaView {
       }
       // Now and then one jumps, and leaves a ring.
       const beat = (t / 7 + noise('leap', k)) % 1
-      if (many > 5 && beat < 0.13) {
+      if (many > 5 && !v.sea!.tide && beat < 0.13) {
         const q = beat / 0.13
         const [x, y] = [s.x + (q - 0.5) * 0.9 * (left ? -1 : 1), s.y]
         if (this.crew.float[at(Math.max(0, Math.min(W - 1, Math.floor(x))), Math.max(TOP, Math.min(H - 1, Math.floor(y))))]) {
@@ -461,6 +470,7 @@ export class SeaView {
     if (progress(v) > 0.5 || v.fell !== null) this.reef(v)
     this.kelp(v, frame)
     this.floats(v)
+    this.show.under(v, t)
     view.flames.ground(v, dt)
     this.overlay(v)
     // Lilies and bridges lie over the water, and islands over the ends of the bridges.
@@ -476,6 +486,7 @@ export class SeaView {
     for (const h of v.houses) if (!crew.stripped(h.plot)) v.plots[h.plot].yard.forEach((o, k) => { if (crew.planks.has(at(o.x, o.y)) && v.hour - h.since > (k + 1) * 14 && crew.house(houseKey(h.plot, h.since)) === 1) put(o.what, o.x * 16, o.y * 16) })
     this.hearth(v, queue, put, frame, starving)
     view.larder(v, queue)
+    this.show.beacons(v, queue, frame)
     v.yard.forEach((dug, n) => {
       if (!crew.has(graveKey(n))) return
       const [x, y] = v.graves[n]
@@ -493,6 +504,7 @@ export class SeaView {
     view.murder(v, t, dt, starving)
     view.sickness(v, now)
     this.storm(v, t, dt)
+    this.show.over(v, t, dt)
     view.snowfall(v, t)
     this.volcano(v, t, dt)
     if (view.dark > 0.02) this.glints()
@@ -505,7 +517,7 @@ export class SeaView {
     for (const [x, y] of plan.kelp) {
       const i = at(x, y)
       if (crew.foot[i] && !bared(v, i)) continue
-      const eaten = crew.picked.has(i)
+      const eaten = crew.picked.has(i) || stain(v, i) > 0.6
       if (bared(v, i)) { g.drawImage(pic('A0,1@Gz'), x * 16, y * 16); continue }
       if (snow(v) > 0.72) continue
       g.fillStyle = 'rgba(22,74,72,.62)'
@@ -711,8 +723,8 @@ export class SeaView {
     const rough = this.wind
     const n = hash('boat', Math.round(b.x), Math.round(b.y)) % 97
     // It rides up and down with the sea.
-    const [X, Y] = [Math.round(b.x * 16), Math.round(b.y * 16 + (b.aground ? 0 : Math.sin(t * 1.3 + n) * (0.6 + rough * 2.4)))]
-    const tilt = b.aground ? (n % 2 ? 0.36 : -0.32) : Math.sin(t * 1.1 + n) * rough * 0.2
+    const [X, Y] = [Math.round(b.x * 16), Math.round(b.y * 16 + (b.aground ? 0 : Math.sin(t * 1.3 + n) * (0.6 + rough * 2.4)) - this.show.boatAloft(b))]
+    const tilt = b.thrown ? Math.round(t * 5) * 0.4 : b.aground ? (n % 2 ? 0.36 : -0.32) : Math.sin(t * 1.1 + n) * rough * 0.2
     if (w && view.dark > 0.2) view.lamp(X + 14, Y + 6, 26, 0.75)
     queue.push({ y: b.y * 16 + 15, draw: () => {
       g.save()
@@ -742,15 +754,24 @@ export class SeaView {
     const g = this.view.g
     const beat = (frame + n) % 2
     const walking = w.path.length > 0
-    const pose = w.down ? 5 : w.ablaze !== undefined ? 3 + (Math.floor(t * 6.6 + n) % 2) : w.working && w.bucket ? 3 : w.working && !walking && w.job?.what !== 'queue' && w.job?.what !== 'stroll' ? 3 + (w.job?.key ? beat : 0) : walking ? 1 + beat : 1
-    const [x, y] = [w.x * 16, (w.y + this.lift(Math.max(0, Math.min(W - 1, w.x)), Math.max(TOP, Math.min(H - 1, w.y)))) * 16 - 3]
+    const pose = w.whirled !== undefined || w.tossed ? 3 + (Math.floor(t * 5 + n) % 2) : w.down ? 5 : w.ablaze !== undefined ? 3 + (Math.floor(t * 6.6 + n) % 2) : w.working && w.bucket ? 3 : w.working && !walking && w.job?.what !== 'queue' && w.job?.what !== 'stroll' ? 3 + (w.job?.key ? beat : 0) : walking ? 1 + beat : 1
+    const [x, y] = [w.x * 16, (w.y + this.lift(Math.max(0, Math.min(W - 1, w.x)), Math.max(TOP, Math.min(H - 1, w.y)))) * 16 - 3 - this.show.aloft(w)]
+    const flies = w.whirled !== undefined || w.tossed !== undefined
     const art = `C${pose},${w.look}${w.ill ? '@SZWZBZOZYZRzrzbzkz' : ''}`
-    queue.push({ y: y + 15 + (w.swims ? 0 : 1), draw: () => {
+    queue.push({ y: flies ? 900 : y + 15 + (w.swims ? 0 : 1), draw: () => {
+      if (flies) {
+        g.save()
+        g.translate(Math.round(x + 8), Math.round(y + 8))
+        g.rotate(Math.round(t * 4 + n) * 0.39)
+        g.drawImage(pic(art), -8, -8)
+        g.restore()
+        return
+      }
       if (w.swims) { g.drawImage(pic(art), 0, 0, 16, 9, Math.round(x), Math.round(y + 6), 16, 9); g.fillStyle = 'rgba(249,245,239,.8)'; g.fillRect(Math.round(x) + 1 + beat, Math.round(y) + 15, 13, 1); return }
       g.drawImage(pic(art), Math.round(x), Math.round(y))
       // Whoever is on the way to a job brings what it takes.
       const what = walking && !w.working ? w.job?.what : undefined
-      const bring = what === 'plank' || what === 'weave' || what === 'span' || what === 'house' || what === 'raise' || what === 'boat' ? 'T8,28' : what === 'soil' || what === 'field' ? '=sack' : what === 'plant' ? '=seedling' : ''
+      const bring = what === 'plank' || what === 'beacon' || what === 'weave' || what === 'span' || what === 'house' || what === 'raise' || what === 'boat' ? 'T8,28' : what === 'soil' || what === 'field' ? '=sack' : what === 'plant' ? '=seedling' : ''
       if (bring) g.drawImage(pic(bring), Math.round(x) + 3, Math.round(y) - 8, 11, 11)
       if (w.load === 'in' || w.load === 'home') for (let k = 0; k < (w.sacks ?? 1); k++) g.drawImage(pic(w.load === 'in' ? '=crate' : '=sack'), Math.round(x) + 2 + [0, -4, 4][k], Math.round(y) - 9, 12, 12)
       if (w.going) g.drawImage(pic('=sack'), Math.round(x) + 4, Math.round(y) - 8, 11, 11)
