@@ -22,6 +22,7 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 - `flames.ts` draws it. Flames, smoke and glow move slowly and never flash.
 - The ground stays black for ten days, about 30 hours on the wall, and grows over. Burnt houses leave a shell until somebody builds there again.
 - On the water, planks burn through and are laid again afterward.
+- **Water stops it.** At sea it only spreads between planks, gardens and houses that touch, and only to what was built before it began. When burning planks give way, the flames go out with a puff of steam.
 
 ## The age of water
 

@@ -65,6 +65,7 @@ export class Crew {
     drop: (w) => this.leave(w),
     banks: () => DRY.filter(([x, y]) => !this.pond(at(x, y)) && WIDE.some(([a, b]) => inside(x + a, y + b) && this.pond(at(x + a, y + b)))),
     pools: () => DRY.filter((c) => this.water.has(at(...c))).concat(LAKE),
+    bears: () => true,
     stands: (i) => { const [x, y] = [i % W, Math.floor(i / W)]; const v = this.now!; return inside(x, y) && !this.pond(i) && !v.standing.some((o) => ring(o, x, y) === 0) && !(v.stones > 0 && ring(v.site, x, y) === 0) },
     out: (id, plot) => { const v = this.now!; if (!living(v).some((p) => p.id === id)) return null; this.enter(v, id, false); const w = this.workers[this.workers.length - 1]; [w.x, w.y] = door(v.plots[plot]); return w },
     loose: () => true,

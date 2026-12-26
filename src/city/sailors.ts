@@ -68,6 +68,7 @@ export class Sailors {
     drop: (w) => this.drop(w),
     banks: () => [...this.planks].map((i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => SIDES.some(([a, b]) => x + a >= 0 && x + a < W && y + b < H && this.float[at(x + a, y + b)])),
     pools: () => { const out: Cell[] = []; for (let i = TOP * W; i < N; i++) if (this.float[i] && !this.foot[i] && !this.boats.some((b) => at(Math.max(0, Math.min(W - 1, Math.round(b.x))), Math.round(b.y)) === i)) out.push([i % W, Math.floor(i / W)]); return out },
+    bears: (i) => this.bears(this.now!, i),
     stands: (i) => this.foot[i] === 1,
     out: (id, plot) => { const v = this.now!; if (!living(v).some((p) => p.id === id)) return null; const w = this.enter(v, id, false); const c: Cell = [v.plots[plot].x, v.plots[plot].y + 2]; if (this.foot[at(...c)]) [w.x, w.y] = c; return w },
     loose: (w) => !w.boat,
@@ -106,6 +107,12 @@ export class Sailors {
   /** True once anybody has set sail, or set out over the sea bed. */
   sailed = false
 
+  /** Is there something here, planks or a garden or a house against the pyramid, and not just water? */
+  bears(v: Valley, i: number): boolean {
+    if (this.planks.has(i)) return true
+    if (v.farms.some((f, n) => f.cells.some((c, k) => at(...c) === i && this.done.has(fieldKey(n, k)) && !this.pulled(i)))) return true
+    return v.houses.some((h) => { const p = v.plots[h.plot]; const [x, y] = [(i % W) - p.x, Math.floor(i / W) - p.y]; return x >= 0 && x < 2 && y >= 0 && y < 2 && this.house(houseKey(h.plot, h.since)) === 1 })
+  }
   has(key: string) { return this.done.has(key) }
   /** Nothing of this age is laid in streets. */
   golden(_i: number) { return false }

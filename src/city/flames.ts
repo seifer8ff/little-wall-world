@@ -61,7 +61,13 @@ export class Flames {
   }
   ground(v: Valley, dt: number) {
     const { g } = this.view
-    const hot = new Set(flames(v))
+    // Nothing burns on water. What was burning when its planks gave way goes out with a hiss.
+    const real = (i: number) => !v.sea || this.view.sea.crew.bears(v, i)
+    const hot = new Set(flames(v).filter(real))
+    if (v.sea) for (const [i, was] of this.high) if (!real(i)) {
+      this.high.delete(i)
+      if (was > 0.2) for (let k = 0; k < 4; k++) this.add({ x: (i % W) * 16 + 3 + k * 3, y: Math.floor(i / W) * 16 + 8, vx: (noise('hiss', i, k) - 0.5) * 10, vy: -12 - noise('up', i, k) * 12, last: 1.6, z: 5, kind: 'steam' })
+    }
     for (const i of hot) if (!this.high.has(i)) this.high.set(i, 0)
     for (const [i, was] of this.high) {
       const now = was + ((hot.has(i) ? 1 : -0.1) - was) * Math.min(1, dt * (hot.has(i) ? 0.9 : 0.7))
@@ -76,7 +82,11 @@ export class Flames {
       const age = Math.min(3, Math.floor((days / BLACK) * 4))
       // On the water only planks and gardens can be black, and new planks are clean.
       if (planks && !planks.has(i) && !v.farms.some((f) => f.cells.some((c) => at(...c) === i))) return
-      g.drawImage(this.marks[age][hash('mark', i) % 4], (i % W) * 16 - 4, Math.floor(i / W) * 16 - 4)
+      // Its ragged edge runs on to the next tile, but never over water.
+      const [x, y] = [i % W, Math.floor(i / W)]
+      const edge = (a: number, b: number) => (!v.sea || (x + a >= 0 && x + a < W && y + b < H && this.view.sea.crew.bears(v, at(x + a, y + b))) ? 4 : 0)
+      const [l, r, u, d] = [edge(-1, 0), edge(1, 0), edge(0, -1), edge(0, 1)]
+      g.drawImage(this.marks[age][hash('mark', i) % 4], 4 - l, 4 - u, 16 + l + r, 16 + u + d, x * 16 - l, y * 16 - u, 16 + l + r, 16 + u + d)
       // It glows for the first hours.
       if (days < 0.8) for (let k = 0; k < 4; k++) { const s = hash('coal', i, k); g.fillStyle = `rgba(${k % 2 ? '226,110,40' : '176,52,36'},${(0.8 - days) * (0.8 + 0.2 * Math.sin(this.view.last / 700 + s))})`; g.fillRect((i % W) * 16 + (s % 7) * 2, Math.floor(i / W) * 16 + ((s >>> 4) % 7) * 2, 2, 2) }
     }
@@ -117,7 +127,7 @@ export class Flames {
           const beat = Math.floor(t * 3.4 + (s % 17) / 5) % 2
           const tall = high * (0.75 + 0.25 * Math.sin(t * 1.9 + s)) * (13 + (s % 9))
           const z = 11 + (s % 6)
-          g.drawImage(pic(`A${beat},${k === 1 ? 20 : 18}`), Math.round(x - 3 + ((s >>> 3) % 9)), Math.round(y + 15 - tall - (k === 0 ? 5 : 0)), z, Math.round(tall))
+          g.drawImage(pic(`A${beat},${k === 1 ? 20 : 18}`), Math.round(v.sea ? x + ((s >>> 3) % (17 - z)) : x - 3 + ((s >>> 3) % 9)), Math.round(y + 15 - tall - (k === 0 ? 5 : 0)), z, Math.round(tall))
         }
       } })
     }
@@ -129,7 +139,7 @@ export class Flames {
       queue.push({ y: y + (back ? 32 : 33), draw: () => {
         const s = hash('roof', plot, a)
         const tall = z * high * (0.88 + 0.16 * Math.sin(t * 1.7 + s))
-        g.drawImage(pic(`A${Math.floor(t * 3.2 + (s % 13) / 4) % 2},${k}`), x + a, Math.round(y + b + z - tall), z, Math.round(tall))
+        g.drawImage(pic(`A${Math.floor(t * 3.2 + (s % 13) / 4) % 2},${k}`), x + (this.view.valley?.sea ? Math.max(0, Math.min(32 - z, a)) : a), Math.round(y + b + z - tall), z, Math.round(tall))
       } })
     }
   }

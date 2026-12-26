@@ -35,6 +35,8 @@ interface Ways<T extends Hand> {
   pools: () => Cell[]
   /** Can somebody stand here? */
   stands: (i: number) => boolean
+  /** Is there anything there to burn yet? */
+  bears: (i: number) => boolean
   /** Brings someone out of the door of a burning house. */
   out: (id: number, plot: number) => T | null
   loose: (w: T) => boolean
@@ -68,7 +70,7 @@ export class Brigade<T extends Hand> {
     if (!v.blaze) { if (this.burning.length) { this.burning = []; this.hot.fill(0); this.caught = false } return }
     if (this.clock - this.looked > 0.5) {
       this.looked = this.clock
-      this.burning = flames(v)
+      this.burning = flames(v).filter((i) => this.ways.bears(i))
       this.hot.fill(0)
       for (const i of this.burning) this.hot[i] = 1
       this.banks = this.ways.banks()

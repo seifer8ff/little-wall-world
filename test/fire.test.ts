@@ -77,4 +77,26 @@ describe('a fire', () => {
     expect(b.scorch).toEqual(v.scorch)
     expect(b.houses).toEqual(v.houses)
   })
+
+  it('never burns on water: not on what isn\'t built yet, and not across a gap', () => {
+    for (const seed of seeds) {
+      const v = grown(newSeaValley(seed))
+      const c = new Sailors()
+      c.catchUp(v)
+      const run = (hours: number, look: () => void) => { let carry = 0; for (let t = 0; t < hours; t += 0.23) { for (carry += 0.23; carry >= 1; carry--) step(v); c.exact = v.hour + carry; c.update(v, 0.05); look() } }
+      run(60, () => {})
+      const ground = [...c.planks, ...v.farms.flatMap((f) => f.cells.map((q) => at(...q))), ...v.houses.flatMap((h) => { const p = v.plots[h.plot]; return [at(p.x, p.y), at(p.x + 1, p.y), at(p.x, p.y + 1), at(p.x + 1, p.y + 1)] })].filter((i) => c.bears(v, i))
+      TROUBLE.fire(v)
+      const b = v.blaze!
+      run(110, () => {
+        if (!v.blaze) return
+        for (const i of flames(v)) expect(c.bears(v, i), `seed ${seed}, tile ${i}, ${v.hour - b.from} hours in`).toBe(true)
+      })
+      // It never crossed open water: from the first house you could walk to every tile that burned.
+      const dry = new Set([...ground, ...b.tiles.slice(0, 4).map((t) => t[0])])
+      const reached = new Set([b.tiles[0][0]])
+      for (const i of reached) for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const j = i + y * W + x; if (dry.has(j) && Math.abs((j % W) - (i % W)) < 2) reached.add(j) }
+      for (const [i] of b.tiles) expect(reached.has(i), `seed ${seed}, tile ${i}`).toBe(true)
+    }
+  }, 120_000)
 })

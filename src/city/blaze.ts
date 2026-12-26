@@ -49,11 +49,13 @@ export function kindle(v: Valley, h: House) {
   })
 }
 
+/** Hours until whatever has been decided on at sea has surely been built. Before that there may be only water there. Nobody builds during a fire, so it's counted from when the fire began. */
+const BUILT = 72
 /** How well each tile burns, from 0 to 1. */
 function fuel(v: Valley): Float64Array {
   const out = new Float64Array(W * H)
   const set = (c: Cell, f: number) => { if (c[0] >= 0 && c[0] < W && c[1] >= TOP && c[1] < H) out[at(...c)] = f }
-  if (v.sea) for (const [i] of v.sea.planks) out[i] = 0.62
+  if (v.sea) for (const [i, hour] of v.sea.planks) out[i] = v.blaze!.from - hour < BUILT ? 0 : 0.7
   else {
     // Dry grass and scrub near the houses, green leaves by the lake, and hardly anything out on the sand.
     for (let i = TOP * W; i < W * H; i++) out[i] = v.hour < SAND ? 0.4 : 0.1
@@ -63,7 +65,7 @@ function fuel(v: Valley): Float64Array {
     }
     for (const h of v.houses) for (const o of v.plots[h.plot].yard) set([o.x, o.y], 0.8)
   }
-  for (const f of v.farms) f.cells.forEach((c, k) => { const s = crop(v, f, k); if (s !== null) set(c, s === 'dead' || s === 'weeds' ? 0.95 : typeof s === 'number' && s > 0.25 ? 0.85 : 0.12) })
+  for (const f of v.farms) f.cells.forEach((c, k) => { if (v.sea && (f.opened === null || v.blaze!.from - f.opened - k * 3 < BUILT)) return; const s = crop(v, f, k); if (s !== null) set(c, s === 'dead' || s === 'weeds' ? 0.95 : typeof s === 'number' && s > 0.25 ? 0.85 : 0.12) })
   if (v.sea) {
     const { store, pot } = planOf(v)
     for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set([store.x + x, store.y + y], 0)
@@ -88,20 +90,23 @@ export function burn(v: Valley) {
   const damp = Math.max(0, Math.min(1, 1 - (age - FOUGHT * 0.45) / (FOUGHT * 0.55))) * (1 - snow(v))
   const had = new Set(b.tiles.map((t) => t[0]))
   const roofs = new Map<number, House>()
-  for (const h of v.houses) if (!h.worn && h.burning === undefined) { const p = v.plots[h.plot]; for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) roofs.set(at(p.x + x, p.y + y), h) }
+  for (const h of v.houses) if (!h.worn && h.burning === undefined && !(v.sea && b.from - h.since < BUILT)) { const p = v.plots[h.plot]; for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) roofs.set(at(p.x + x, p.y + y), h) }
   const limit = v.houses.length <= 3 ? 1 : Math.min(6, Math.max(2, Math.floor((v.houses.length + b.houses - v.houses.filter((h) => h.burning !== undefined).length) * 0.36)))
   // The wind has a side for each fire.
   const wind = noise(b.from, 'wind') < 0.5 ? 1 : -1
   if (damp > 0 && b.tiles.length < MOST) {
     const wood = fuel(v)
     const next: number[] = []
+    // Water stops it. At sea it only goes from one thing to another that touches it.
+    const solid = (a: number, c: number) => a >= 0 && a < W && c >= TOP && c < H && (wood[at(a, c)] > 0 || had.has(at(a, c)) || roofs.has(at(a, c)))
+    const joined = (x: number, y: number, dx: number, dy: number) => { if (dx && dy) return solid(x + dx, y) || solid(x, y + dy); for (let k = 1; k < Math.abs(dx); k++) if (!solid(x + Math.sign(dx) * k, y)) return false; return true }
     for (const [i, from, to] of [...b.tiles]) {
       if (v.hour < from + 2 || v.hour >= to) continue
       const [x, y] = [i % W, Math.floor(i / W)]
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2 * wind, 0], [3 * wind, 0]]) {
         const [a, c] = [x + dx, y + dy]
         const j = at(a, c)
-        if (a < 0 || a >= W || c < TOP || c >= H || had.has(j)) continue
+        if (a < 0 || a >= W || c < TOP || c >= H || had.has(j) || (v.sea && !joined(x, y, dx, dy))) continue
         const roof = roofs.get(j)
         const far = Math.abs(dx) + Math.abs(dy)
         const odds = (roof ? 0.5 : wood[j]) * damp * (dx * wind > 0 ? 0.12 : 0.055) / far
@@ -157,7 +162,9 @@ export function burn(v: Valley) {
 export const singed = (v: Valley, i: number, sown: number) => !!v.scorch?.some((s) => s[0] === i && s[1] >= sown)
 /** Sets one house alight, the one with most neighbors to catch from it. */
 export function spark(v: Valley, luck: number) {
-  const homes = sound(v).filter((h) => h.burning === undefined)
+  const all = sound(v).filter((h) => h.burning === undefined)
+  const old = all.filter((h) => !v.sea || v.hour - h.since >= BUILT)
+  const homes = old.length ? old : all
   const near = (h: House) => homes.filter((o) => o !== h && span(v.plots[o.plot].x - v.plots[h.plot].x, v.plots[o.plot].y - v.plots[h.plot].y) < 5.5).length
   const h = homes.sort((a, b) => near(b) - near(a) || a.plot - b.plot)[Math.floor(luck * Math.min(4, homes.length))]
   if (h) kindle(v, h)
