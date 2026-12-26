@@ -146,8 +146,9 @@ export abstract class LandView<C extends Walkers = Walkers> {
     const { crew } = this
     for (const h of v.houses) if (!crew.stripped(h.plot)) v.plots[h.plot].yard.forEach((o, k) => { if (v.hour - h.since > (k + 1) * 14 && crew.house(houseKey(h.plot, h.since)) === 1 && this.deep[(o.y * 8 + 4) * GW + o.x * 8 + 4] === 9 && !this.cover.has(at(o.x, o.y)) && !crew.pool[at(o.x, o.y)]) put(o.what, o.x * 16, o.y * 16) })
   }
+  /** Pale stone, since the ground is dark in both of these ages. */
   protected graves(v: Valley, put: (name: string, x: number, y: number, z?: number) => void) {
-    v.yard.forEach((dug, n) => { if (this.crew.has(graveKey(n)) && !this.crew.pool[at(...v.graves[n])]) { const [x, y] = v.graves[n]; const days = (v.hour - dug) / DAY; put(days < 9 ? 'T3,2' : days < 20 ? 'T4,2' : noise('stone', n) < 0.6 ? 'T3,3' : 'T4,3', x * 16 + (hash('gx', n) % 5) - 2, y * 16 - 2) } })
+    v.yard.forEach((dug, n) => { if (this.crew.has(graveKey(n)) && !this.crew.pool[at(...v.graves[n])]) { const [x, y] = v.graves[n]; const days = (v.hour - dug) / DAY; put(`${days < 9 ? 'T3,2' : days < 20 ? 'T4,2' : noise('stone', n) < 0.6 ? 'T3,3' : 'T4,3'}@bBBI`, x * 16 + (hash('gx', n) % 5) - 2, y * 16 - 2) } })
   }
   /** The fire they share, or in hard times the empty pot. */
   protected hearth(v: Valley, put: (name: string, x: number, y: number, z?: number) => void, frame: number, starving: number) {

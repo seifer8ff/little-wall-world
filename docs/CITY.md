@@ -82,7 +82,7 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 | Stage | Begins when | What you see |
 |---|---|---|
 | Green valley | The first morning | Grass, trees, a spring, and smoke from the furnace |
-| The poison | A few days in | It creeps out from the furnace, and the grass browns ahead of it. Trees turn into mushrooms, and the fields it reaches are lost until people dig them out a few days later |
+| The poison | A few days in | It creeps out from the furnace, and the grass browns ahead of it. Trees turn into mushrooms, and the fields it reaches are lost. Crops only grow where the ground is green |
 | Village | 8 houses | Houses crowd onto the clean ground around the spring |
 | The bubble | About 40 people | Stone from the pit for a low wall, then glass, fired in the old furnace, and in a kiln once that has fallen. It's set pane by pane from ladders |
 | The furnace falls | Partway through | It's carried off by hand |

@@ -89,8 +89,8 @@ export function poison(v: Valley, x: number, y: number, hour = v.hour, arrives =
   return far
 }
 const foul = (v: Valley, [x, y]: Cell) => poison(v, x + 0.5, y + 0.5) > 0
-/** Can this field be planted? What's in it dies when the poison gets there. A few days later they dig it out, and keep it clean from then on. */
-export const fertile = (v: Valley, n: number) => !v.farms[n].cells.some(([x, y]) => { const { arrives } = planOf(v); const ago = since(v, v.hour, arrives(x + 0.5, y + 0.5)); return ago > 0 && ago < 3 })
+/** Can this field be planted? Only where all of it is green. */
+export const fertile = (v: Valley, n: number) => !v.farms[n].cells.some((c) => foul(v, c))
 /** Is this house where the bubble is? */
 const under = (v: Valley, h: { plot: number }) => h.plot >= planOf(v).outside && rim(planOf(v).bubble, v.plots[h.plot].x + 1, v.plots[h.plot].y + 1) < 1
 /** Is the bubble closed? */

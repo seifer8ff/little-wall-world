@@ -191,7 +191,7 @@ export class Glaziers extends Walkers {
 
   // ---- Keeping things clean ------------------------------------------------
   /** How dirty whatever is on this tile is, from 0 to 1. Whatever nobody made has long been full of it. */
-  grime(i: number) { const id = this.things.get(i); return id === undefined ? 1 : this.dirt.get(id) ?? 0 }
+  grime(i: number) { const id = this.things.get(i); return id === undefined ? 1 : (this.dirt.get(id) ?? 0) * (id === 'y' ? 0.4 : 1) }
   /** Everything that has been made, and is out where it can get dirty. */
   private made(v: Valley): string[] {
     const out: string[] = []

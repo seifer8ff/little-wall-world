@@ -468,7 +468,7 @@ export class PollutedView extends LandView<Glaziers> {
     if (!pooled(v, ...plan.pot)) this.hearth(v, put, frame, starving)
     if (!pooled(v, plan.store.x, plan.store.y)) view.larder(v, queue)
     this.graves(v, put)
-    this.kiln(v, queue, t)
+    this.kiln(v, queue, now)
     this.springs(v, queue, now)
     this.pillars(v, queue, t)
     this.animals(v, queue, dt)
@@ -595,7 +595,8 @@ export class PollutedView extends LandView<Glaziers> {
       queue.push({ y: Y, draw: () => { g.fillStyle = 'rgb(66,48,44)'; g.fillRect(X, Y - 6, 1, 7); g.fillStyle = view.dark > 0.2 ? 'rgb(255,226,140)' : 'rgb(214,150,74)'; g.fillRect(X - 1, Y - 10, 3, 4); g.fillStyle = 'rgb(66,48,44)'; g.fillRect(X - 1, Y - 11, 3, 1) } })
     })
   }
-  private kiln(v: Valley, queue: Queue, t: number) {
+  private kiln(v: Valley, queue: Queue, now: number) {
+    const t = now / 1000
     const g = this.view.g
     const lit = v.phase === 'build' || (v.phase === 'gold' && this.crew.raising() >= 0)
     const smoke = (x: number, y: number) => { for (let k = 0; k < 7; k++) { const q = (t * 0.12 + k / 7) % 1; const z = 3 + Math.round(q * 5) * 2; g.fillStyle = `rgba(150,140,156,${0.45 * (1 - q) * Math.min(1, q * 5)})`; g.fillRect(Math.round((x + q * 12 + Math.sin(q * 5 + k) * 3 - z / 2) / 2) * 2, Math.round((y - q * 34) / 2) * 2, z, Math.round(z * 0.7)) } }
@@ -609,8 +610,16 @@ export class PollutedView extends LandView<Glaziers> {
     if (v.fell !== null) return
     // The old furnace never went out. Poison runs from its door.
     const [x, y] = [v.old!.x * 16 + 72, v.old!.y * 16]
-    const o = this.toxic.hue.ooze
-    queue.push({ y: y + 90, draw: () => { for (let b = 0; b < 5; b++) { g.fillStyle = `rgba(${(v.stones > WALL * 1000 && b < 3 ? [234, 116, 42] : o).join()},${0.35 + b * 0.15})`; g.fillRect(x - 11, y + 66 + b * 6, 22, 6) } } })
+    // The same as the river it feeds, a block at a time, down from the dark of the doorway.
+    const down = Math.round(Math.max(0, Math.min(1, (this.crew.soft - v.founded! - 46) / 12)) * 18)
+    const run = Math.floor(now / 1100)
+    const ink = this.ooze.map((c) => `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})`)
+    if (down) queue.push({ y: y + 90, draw: () => { for (let b = 0; b < down; b++) for (let a = -5; a < 5; a++) {
+      const n = this.plate((a + 64) & 127, (b - (run >> 1)) & 127)
+      g.fillStyle = ink[(a === -5 || a === 4) && b < 15 ? 0 : n > 0.61 ? 1 : n > 0.53 ? 2 : n < 0.4 ? 3 : 4]
+      g.fillRect(x + a * 2, y + 66 + b * 2, 2, 2)
+      if (b < 3) { g.fillStyle = `rgba(14,10,22,${0.6 - b * 0.2})`; g.fillRect(x + a * 2, y + 66 + b * 2, 2, 2) }
+    } } })
     queue.push({ y: 979, draw: () => { for (let k = 0; k < 22; k++) { const q = (t * 0.045 + noise('fq', k)) % 1; const z = Math.round((6 + q * 26) / 2) * 2; g.fillStyle = `rgba(${mix(this.toxic.hue.a[1], this.toxic.hue.a[2], noise('fc', k) * 0.7).map(Math.round).join()},${0.55 * (1 - q) * Math.min(1, q * 8)})`; g.fillRect(Math.round((x + (50 + noise('fl', k) * 60) * q * q + (noise('fx', k) - 0.5) * (18 + q * 40) - z / 2) / 2) * 2, Math.round((y + 4 - q * 110 - z / 2) / 2) * 2, z, Math.round(z * 0.8)) } } })
     this.view.lamp(x, y + 82, 60, 0.7)
   }
