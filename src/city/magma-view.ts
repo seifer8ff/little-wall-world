@@ -29,6 +29,8 @@ const HOMES = ['T5,4@YWOBRbrb', 'T5,5@YWOBRbrb', 'T5,4@YWOBRQr5', 'T5,5@YWOBRQr5
 const HUTS = ['T1,2', 'T1,3', 'T1,2', 'T2,3']
 const ROOFS = ['@OIRBrb', '@OQRBrb', '@OWRBrb', '@O2RBrb']
 const HILL = '@RhraOg'
+/** The first row of ground: it goes on behind the nearest mountains. */
+const FOOT = TOP - 2
 /** Where fire shows through the furnace, in its own pixels: eyes, mouth and door. */
 const HOLES = [[18, 4, 30, 9], [17, 13, 31, 19], [20, 22, 28, 32]]
 const ROCK = [[24, 24, 33], [38, 37, 49]]
@@ -54,6 +56,8 @@ export class MagmaView extends LandView<Diggers> {
   private keys: string[] = []
   private hill = ''
   private hills: Pic
+  /** Blocks of lava that lap up over the foot of the mountains. */
+  private lapping = new Set<number>()
   private hg: CanvasRenderingContext2D
   private marks: string[] = []
   /** For every block near a canal: how far from its bank, which canal, which of its tiles, and how far along. */
@@ -82,6 +86,7 @@ export class MagmaView extends LandView<Diggers> {
     this.plan = planOf(v)
     this.clear(v)
     this.keys = []
+    this.lapping.clear()
     this.marks = []
     this.hill = ''
     this.furnace = new Standing(v.site)
@@ -171,7 +176,7 @@ export class MagmaView extends LandView<Diggers> {
     const days = (v.hour - v.founded!) / DAY
     const word: string[] = new Array(N).fill('')
     const flows = new Map<number, [number, number, number, number, number][]>()
-    const say = (x: number, y: number, r: number, s: string) => { for (let b = Math.max(TOP, y - r); b <= Math.min(H - 1, y + r); b++) for (let a = Math.max(0, x - r); a <= Math.min(W - 1, x + r); a++) word[at(a, b)] += s }
+    const say = (x: number, y: number, r: number, s: string) => { for (let b = Math.max(FOOT, y - r); b <= Math.min(H - 1, y + r); b++) for (let a = Math.max(0, x - r); a <= Math.min(W - 1, x + r); a++) word[at(a, b)] += s }
     // Lava: a line through the middle of every tile it has reached, and part of the way into the next.
     m.flows.forEach((f, n) => f.cells.forEach((i, k) => {
       const came = f.from + k * f.pace
@@ -185,7 +190,7 @@ export class MagmaView extends LandView<Diggers> {
       if (old >= 9) return
       const s: [number, number, number, number, number] = [px, py, px + (x - px) * q, py + (y - py) * q, old]
       const [cx, cy] = [i % W, Math.floor(i / W)]
-      for (let b = Math.max(TOP, cy - 2); b <= Math.min(H - 1, cy + 2); b++) for (let a = Math.max(0, cx - 2); a <= Math.min(W - 1, cx + 2); a++) { const j = at(a, b); const list = flows.get(j); if (list) list.push(s); else flows.set(j, [s]); word[j] += `L${n}.${k}.${q}.${old}` }
+      for (let b = Math.max(FOOT, cy - 2); b <= Math.min(H - 1, cy + 2); b++) for (let a = Math.max(0, cx - 2); a <= Math.min(W - 1, cx + 2); a++) { const j = at(a, b); const list = flows.get(j); if (list) list.push(s); else flows.set(j, [s]); word[j] += `L${n}.${k}.${q}.${old}` }
     }))
     // Canals, tile by tile as they're dug, and filling up.
     const gray = v.phase === 'flood' ? m.gloom : v.phase === 'after' ? 1 : 0
@@ -222,7 +227,7 @@ export class MagmaView extends LandView<Diggers> {
     const drift = v.phase === 'flood' || v.phase === 'after' ? Math.round(gray * 12) / 12 : 0
     let any = false
     const husks = this.husk.length ? Math.floor(days * 2) / 2 : 99
-    for (let i = TOP * W; i < N; i++) {
+    for (let i = FOOT * W; i < N; i++) {
       const [x, y] = [i % W, Math.floor(i / W)]
       const sea = smooth('bed', x, y, 5) * 0.75 + noise('bd', x, y) * 0.25 < bed
       const ash = (level > 0 && ashy(v, i, level) && !(m.ash && crew.has(sweepKey(m.ash.from, i)))) || (drift > 0 && ashy(v, i, drift * 1.15))
@@ -278,6 +283,7 @@ export class MagmaView extends LandView<Diggers> {
         run = [dx, dy]
       }
       this.deep[k] = l < 0 ? l : 9
+      if (ty < TOP) { if (l < 0.34) this.lapping.add(k); else this.lapping.delete(k) }
       this.run[k * 2] = run[0]
       this.run[k * 2 + 1] = run[1]
       this.paint32[k] = pack(c)
@@ -315,8 +321,7 @@ export class MagmaView extends LandView<Diggers> {
     const g = this.hg
     const look = white ? '' : HILL
     for (let y = 0; y < 2; y++) for (let x = 0; x < W; x++) { g.fillStyle = 'rgb(12,11,18)'; g.fillRect(x * 16, y * 16, 16, 16); g.drawImage(pic(`T${5 + (x % 2)},${(white ? 24 : 22) + (y % 2)}${look}`), x * 16, y * 16) }
-    g.fillStyle = 'rgb(20,19,28)'
-    g.fillRect(0, 32, PW, 32)
+    g.clearRect(0, FOOT * 16, PW, PH)
     for (let x = 0; x < W; x += 2) { if ([8, 18, 26, 28].includes(x)) continue; for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(white ? `T${5 + a},${18 + b}` : `T${7 + a},${22 + b}${look}`), (x + a) * 16, 32 + b * 16) }
     for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(hot ? `A${a},${7 + b}` : `T${7 + a},${22 + b}${look}`), 26 * 16 + a * 32, b * 32 + 2, 32, 32)
   }
@@ -345,6 +350,7 @@ export class MagmaView extends LandView<Diggers> {
     g.drawImage(this.low, 0, 0, PW, PH)
     g.drawImage(this.bits, 0, 0)
     g.drawImage(this.hills, 0, 0)
+    for (const k of this.lapping) { const c = this.paint32[k]; g.fillStyle = `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})`; g.fillRect((k % GW) * 2, Math.floor(k / GW) * 2, 2, 2) }
     this.pools(v, t, dt)
     view.flames.ground(v, dt)
     const frame = Math.floor(now / 260) % 2
