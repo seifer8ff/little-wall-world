@@ -14,6 +14,15 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 | Golden age | The last stone | Stone comes in from the quarries, and people relay the city by hand from the wonder outward, into avenues, pools and gardens |
 | The end | 33 days later | Rain, then a flood. A few live, on the pyramid and on rafts |
 
+## Fire
+
+`blaze.ts` decides everything about a fire: which tiles catch and when, which houses, and whose clothes. It spreads downwind through yards, ripe crops and planks, burns for two or three valley days, and takes a third of the houses at most. A few people may die of it once there are nine or more.
+
+- `brigade.ts` moves the people, the same way in both ages. Those on fire run for water, or roll on the ground. Everyone else carries buckets, or shovels sand where water is far away.
+- `flames.ts` draws it. Flames, smoke and glow move slowly and never flash.
+- The ground stays black for ten days, about 30 hours on the wall, and grows over. Burnt houses leave a shell until somebody builds there again.
+- On the water, planks burn through and are laid again afterward.
+
 ## The age of water
 
 It begins with the people the flood left on the pyramid, with the same faces, and ends when the last of them walk away to find green land. The next valley opens with two people walking in.
@@ -30,6 +39,7 @@ It begins with the people the flood left on the pyramid, with the same faces, an
 
 - **Boats are real.** Each stays where it was left, and whoever needs one walks to it. If there's none, people swim, but only a little way. A boat shut in by new planks is dragged over them.
 - **Storms** take the place of sand and high water. A pier breaks, sometimes a house is carried off, and they mend the pier afterward.
+- **Fish** swim in four shoals, and the boats go to where they are. In a hungry year there are fewer.
 - **The dead** are laid on an island of their own, a plank at a time. In the golden age it's planted with white trees.
 - **Houses are shared.** In the golden age about fifteen houses hold everyone, a big family in each.
 - **The garden city** is the same above the middle line as below it, and more than half of it stays open water.

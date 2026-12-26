@@ -4,6 +4,7 @@ import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera, Glide } from './camera'
 import { SeaView } from './sea-view'
+import { Flames } from './flames'
 import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, shrub, storeAt, STORE, storeTiles, type Worker } from './crew'
 import { door, golden, rafts, type Golden } from './layout'
 import { DAY, LASTS, LONG, SAND, buried, crop, depth, famished, hauling, hunger, living, night, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
@@ -158,6 +159,7 @@ export class View {
       r.forEach((c, k) => { this.owner[at(...c)] = ['road', n, r.length - 1 - k] })
       this.owner[at(...r[0])] = ['quarry', n, 0]
     })
+    this.flames.begin(v)
   }
   private paved = false
   /** The golden city is planned once the graves are known, so it can go around them. */
@@ -168,6 +170,7 @@ export class View {
 
   /** The age of water has its own people and its own way of drawing them. */
   readonly sea = new SeaView(this)
+  readonly flames = new Flames(this)
   /** Whoever is at work in this valley. */
   hands(v: Valley) { return v.sea ? this.sea.crew : this.crew.now }
 
@@ -181,6 +184,7 @@ export class View {
     if (what === 'path') return crew.has(pathKey(Number(n), 0))
     if (what === 'quarry') return v.roads.some((r, k) => crew.has(roadKey(k, r.length - 1)))
     if (what === 'climb') return crew.climbed
+    if (what === 'alight') return crew.brigade.caught
     if (what === 'store') return crew.stock === 0
     if (what === 'picked') return crew.picked.size > 5
     if (what === 'berries') return crew.regrown || !crew.picked.size
@@ -370,7 +374,7 @@ export class View {
   /** `haste` is how much faster than usual the clock runs, and `slow` how much longer work takes. */
   draw(v: Valley, now: number, haste = 1, slow = 1, clock: number | null = null) {
     if (v.sea) {
-      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; this.sea.begin(v) }
+      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; this.sea.begin(v); this.flames.begin(v) }
       this.hour = clock === null ? 12 : clock % DAY
       this.dark += (night(this.hour) - this.dark) * Math.min(1, Math.max(0, now - this.last) / 700)
       this.lamps = []
@@ -395,6 +399,7 @@ export class View {
     this.ground(v, now)
     this.haul(v, dt)
     g.drawImage(this.land, 0, 0)
+    this.flames.ground(v, dt)
     const built = progress(v)
     const frame = Math.floor(now / 260) % 2
     const t = now / 1000
@@ -418,6 +423,7 @@ export class View {
     } })
     const starving = hunger(v)
     for (const h of v.houses) this.house(v, h, queue, frame, t, starving)
+    this.flames.feed(v, queue, t)
     this.crew.now.workers.forEach((w, n) => {
       if (w.hidden) return
       const beat = (frame + n) % 2
@@ -425,7 +431,7 @@ export class View {
       if (w.path.length && !w.working && (w.job?.what === 'lay' || w.job?.what === 'raise')) queue.push({ y: w.y * 16 + 13.5, draw: () => g.drawImage(pic('T0,30'), Math.round(w.x * 16) + 3, Math.round(w.y * 16) - 10, 10, 10) })
       const spot = at(Math.max(0, Math.min(W - 1, Math.round(w.x))), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
       const swim = !w.aloft && (inLake(spot % W, Math.floor(spot / W)) || depth(v, spot) > 0.12)
-      const pose = w.down && !swim ? 5 : w.working && (w.job?.dust || w.job?.what === 'raise') ? 3 + beat : w.path.length ? 1 + beat : w.working && w.job?.what !== 'queue' ? 3 : 1
+      const pose = w.down && !swim ? 5 : w.ablaze !== undefined ? 3 + (Math.floor(now / 150 + n) % 2) : w.working && w.bucket ? 3 : w.working && (w.job?.dust || w.job?.what === 'raise') ? 3 + beat : w.path.length ? 1 + beat : w.working && w.job?.what !== 'queue' ? 3 : 1
       const tint = w.ill ? GREEN : ''
       const [x, y] = [w.x * 16, w.y * 16 - 3]
       const art = `C${pose},${w.look}${tint}`
@@ -437,6 +443,7 @@ export class View {
       } })
       else if (w.aloft) queue.push({ y: 930 + w.y, draw: () => g.drawImage(pic(art), Math.round(x), Math.round(y)) })
       else put(art, x, y)
+      this.flames.person(w, x, y, queue, t)
       if (w.load) queue.push({ y: y + 15.5, draw: () => { for (let k = 0; k < (w.sacks ?? 1); k++) g.drawImage(pic('=sack'), Math.round(x) + 2 + [0, -4, 4][k], Math.round(y) - 9 - (k ? 0 : (w.sacks ?? 1) > 1 ? 6 : 0), 13, 13) } })
       if (w.ill) queue.push({ y: 990, draw: () => {
         for (let k = 0; k < 4; k++) {
@@ -454,6 +461,7 @@ export class View {
     this.lost(v, dt, t)
     this.dusting(dt)
     this.rubble(v, dt)
+    this.flames.air(v, t, dt)
     this.air(v, now, dt, starving)
     this.nightfall(v, now)
   }
@@ -622,7 +630,7 @@ export class View {
   }
 
   /** A house at double size, set a little off the grid, with its own shape and roof. */
-  house(v: Valley, h: House, queue: { y: number; draw: () => void }[], frame: number, t: number, starving: number) {
+  house(v: Valley, h: House, queue: { y: number; draw: () => void }[], _frame: number, t: number, starving: number) {
     const crew = this.hands(v)
     const built = crew.house(houseKey(h.plot, h.since))
     const p = v.plots[h.plot]
@@ -636,7 +644,7 @@ export class View {
     const worn = h.worn || this.ruins.get(h.plot) || 0
     const cold = snow(v)
     const white = cold > 0.35 ? '@OWYWGW' : ''
-    const burnt = h.burning !== undefined && v.hour > h.burning - 7
+    const burnt = h.burning !== undefined && v.hour > h.burning - 26
     const look = burnt ? 'T6,2' : fresh < 0.4 ? (h.plot ? 'T6,28' : 'T2,2') : fresh < 0.9 ? 'T2,2' : worn === 2 ? (h.plot % 2 ? 'T7,2' : 'T6,2') : `${plain}${worn ? '@ORRrBbYO' : ''}${white}`
     const ill = sickHome(v, h)
     const g = this.g
@@ -644,7 +652,7 @@ export class View {
     const lamplit = home && !ill && this.dark > 0.2 && this.lit(id)
     if (ill) this.lamp(x + 16, y + 24, 30, 0.6)
     else if (lamplit) this.lamp(x + 16, y + 24, 32, 0.8)
-    if (h.burning !== undefined) this.lamp(x + 16, y + 14, 84, 1)
+    if (h.burning !== undefined) this.lamp(x + 16, y + 14, 110, 1)
     queue.push({ y: y + 31, draw: () => this.sink(v, at(p.x, Math.min(H - 1, p.y + 1)), x, y, 32, 32, () => {
       g.fillStyle = 'rgba(4,3,3,.28)'
       g.fillRect(x + 2, y + 28, 30, 5)
@@ -670,18 +678,18 @@ export class View {
           if (deep > 0) g.fillRect(x + k * 2, Math.round(y + 34 - deep), 2, Math.ceil(deep))
         }
       }
-      if (h.burning !== undefined) { g.drawImage(pic(`A${frame},18`), x + 1, y - 4); g.drawImage(pic(`A${1 - frame},18`), x + 14, y + 4) }
     }) })
     if (worn || fresh < 0.9) return
     // Smoke tells you how the house is doing: gray is supper, green is fever, none is hunger.
     const fire = h.burning !== undefined
-    if (!ill && !fire && (v.phase === 'gold' || starving > 0.45 || (h.plot + Math.floor(t / 40)) % 3)) return
+    if (fire) return
+    if (!ill && (v.phase === 'gold' || starving > 0.45 || (h.plot + Math.floor(t / 40)) % 3)) return
     queue.push({ y: 980, draw: () => {
-      const many = ill || fire ? 7 : 4
+      const many = ill ? 7 : 4
       for (let k = 0; k < many; k++) {
         const q = (t * (ill ? 0.2 : 0.14) + k / many + noise('smoke', id)) % 1
-        const z = 2 + Math.floor(q * (ill || fire ? 8 : 4)) * 1
-        g.fillStyle = `rgba(${ill ? '158,206,62' : fire ? '74,68,72' : '190,188,196'},${(ill ? 0.8 : fire ? 0.7 : 0.4) * (1 - q) * Math.min(1, q * 6)})`
+        const z = 2 + Math.floor(q * (ill ? 8 : 4)) * 1
+        g.fillStyle = `rgba(${ill ? '158,206,62' : '190,188,196'},${(ill ? 0.8 : 0.4) * (1 - q) * Math.min(1, q * 6)})`
         g.fillRect(Math.round(x + 21 + Math.sin(q * 5 + k) * 3 + q * 14 - z / 2), Math.round(y + 4 - q * 32 - z / 2), z, z)
       }
     } })

@@ -3,6 +3,7 @@ import { hash, noise } from '../core/rng'
 import { building, letters } from '../wonders/view'
 import { COLOR, canvas, css, pic, type Pic } from '../view/art'
 import { LOOKS } from './crew'
+import { LAST } from './blaze'
 import { blow } from './sea'
 import { HEIGHT, Seats, WIDTH, type Seat } from './seats'
 import { DAY, drifts, hunger, isSick, living, progress, snow, stormy, threat, villageDay, years, type Person, type Valley, type Years } from './sim'
@@ -16,13 +17,14 @@ const DAYS = 778
 /** Days in a year. */
 const YEAR = 8
 /** What is happening to somebody, worst first. */
-export type State = 'sick' | 'hungry' | 'cold' | 'sooty' | 'glad' | ''
+export type State = 'sick' | 'hungry' | 'cold' | 'sooty' | 'burning' | 'glad' | ''
 
 export function stateOf(v: Valley, p: Person): State {
   if (isSick(v, p)) return 'sick'
   const starving = hunger(v)
   if (starving > 0.35 && noise('thin', p.id) < (starving - 0.2) * 1.15) return 'hungry'
   if (noise('chill', p.id) < (snow(v) - 0.2) * 1.4) return 'cold'
+  if (v.blaze?.alight.some((a) => a.id === p.id && v.hour >= a.hour && v.hour < a.hour + LAST)) return 'burning'
   if (p.soot && v.hour < p.soot) return 'sooty'
   return v.phase === 'gold' && noise('glad', p.id) < v.rings / 6 ? 'glad' : ''
 }
@@ -40,6 +42,9 @@ export class Side {
   private fg: CanvasRenderingContext2D
   private ill: [number, number][] = []
   private burnt: [number, number][] = []
+  /** Those whose clothes are burning. */
+  private ablaze: [number, number, number][] = []
+  private heat = 0
   private chilled: { seat: Seat; who: Person; state: State; age: Years }[] = []
   private moves = 0
   /** Fades out and in again when everyone has to move. */
@@ -139,6 +144,7 @@ export class Side {
     this.crowd = key
     this.ill = []
     this.burnt = []
+    this.ablaze = []
     this.chilled = cast.filter((c) => c.state === 'cold')
     const g = this.fg
     const { size } = this.seats.plan
@@ -153,6 +159,7 @@ export class Side {
       const [x, y] = this.seats.spot(c.seat)
       face(g, c.who, c.age, c.state, x, y, size, c.shut)
       if (c.state === 'sick') this.ill.push([x + size / 2, y + 4])
+      if (c.state === 'burning') this.ablaze.push([x, y, size])
       if (c.state === 'sooty') this.burnt.push([x + size / 2, y + 2])
     }
   }
@@ -188,6 +195,9 @@ export class Side {
         g.fillRect(((x - 6 + k * 5 + Math.sin(q * 6 + n) * 4) >> 1) * 2, ((y + 6 - q * 34) >> 1) * 2, z, z)
       }
     })
+    this.ablaze.forEach(([x, y, size], n) => {
+      for (const [a, b, z] of [[-0.12, -0.3, 0.72], [0.4, -0.42, 0.8], [0.12, 0.3, 0.8]]) g.drawImage(pic(`A${(Math.floor(t * 3.8) + n + Math.round(z * 10)) % 2},18`), x + a * size, y + b * size, z * size, z * size)
+    })
     this.burnt.forEach(([x, y], n) => {
       for (let k = 0; k < 3; k++) {
         const q = (t * 0.2 + k / 3 + n * 0.29) % 1
@@ -209,6 +219,17 @@ export class Side {
       hunger: v.empty === null ? hunger(v) : 0,
     }
     for (const k of ['cold', 'storm', 'flood', 'sand', 'hunger'] as const) this.deep[k] += (want[k] - this.deep[k]) * Math.min(1, dt * 0.8)
+    // Sparks and a red glow from below, while something burns.
+    this.heat += ((danger?.kind === 'fire' ? danger.level : 0) - this.heat) * Math.min(1, dt * 0.8)
+    if (this.heat > 0.02) {
+      const low = TOP + HEIGHT
+      for (let k = 0; k < 7; k++) { g.fillStyle = `rgba(200,70,26,${0.1 * this.heat * (1 - k / 9)})`; g.fillRect(0, low - (k + 1) * 26, 158, (k + 1) * 26) }
+      for (let k = 0; k < 34 * this.heat; k++) {
+        const q = (t * (0.09 + (k % 5) * 0.014) + k * 0.137) % 1
+        g.fillStyle = `rgba(${k % 3 ? '232,130,50' : '248,214,110'},${(1 - q) * 0.95})`
+        g.fillRect((((k * 53) % 150 + 4 + Math.sin(q * 9 + k) * 7) >> 1) * 2, ((low - q * 330) >> 1) * 2, k % 4 ? 2 : 4, k % 4 ? 2 : 4)
+      }
+    }
     const rows = this.seats.seats.filter((s) => s.who).map((s) => this.seats.spot(s)[1])
     if (!rows.length) return
     const top = Math.min(...rows)
@@ -279,7 +300,7 @@ export class Side {
 const HAIR = ['r', 'O', 'b', 'r', 'k']
 const CLOTH = ['G', 'R', 'b', 'O']
 const TINT: Record<State, string> = {
-  sick: '@SZWZOZYZRzrzBzbzGZkz', hungry: '@SgWgOhYhRarkBhbaGhNgng', cold: '@SBOBYB', sooty: '@SnNnWgOrYn', glad: '', '': '',
+  sick: '@SZWZOZYZRzrzBzbzGZkz', hungry: '@SgWgOhYhRarkBhbaGhNgng', cold: '@SBOBYB', sooty: '@SnNnWgOrYn', burning: '@SOWSYOBOIR', glad: '', '': '',
 }
 const BIG = 32
 /** Draws one person, however old they are and whatever is happening to them. */

@@ -2,6 +2,7 @@ import { hash, noise, span } from '../core/rng'
 import { H, TOP, W, at, heights, type Cell, type Field, type Plot } from '../wonders/land'
 import { BRISK, blow, castaways, deck, gale, galing, leave, newSea, parting, regarden, storm, trials, wreck, type Sea } from './sea'
 import { struck } from './sea-plan'
+import { burn, singed, spark, type Blaze } from './blaze'
 import { heaps, layGround, newQuarter, rubbleOf, shore, type Ground } from './layout'
 
 /**
@@ -139,6 +140,10 @@ export interface Valley extends Ground {
   high: Spell | null
   /** How far the lake spreads in high water. */
   reach: number
+  /** The fire that's burning, if there is one, the ground it has blackened and when, and what's left of the houses. */
+  blaze?: Blaze | null
+  scorch?: [number, number][]
+  shells?: { plot: number; hour: number }[]
   /** Only in the age of water. */
   sea?: Sea
   news: News[]
@@ -245,13 +250,13 @@ export function threat(v: Valley): { kind: Danger; level: number } | null {
     storm: blow(v) ? 0.25 + blow(v) * 0.65 : 0,
     flood: v.sea ? 0 : v.phase === 'flood' ? Math.min(1, 0.1 + v.water * 1.2) : v.phase === 'after' ? 0.9 : strength(v, v.high) * 0.6,
     sand: stormy(v) ? Math.min(1, 0.3 + drifts(v) * 0.7) : drifts(v) * 0.7,
-    fire: burning ? Math.min(1, 0.5 + burning * 0.17) : 0,
+    fire: burning || v.blaze ? Math.min(1, 0.55 + burning * 0.12) : 0,
   }
   const kind = (Object.keys(levels) as Danger[]).reduce((a, b) => (levels[b] > levels[a] ? b : a))
   return levels[kind] > 0.08 ? { kind, level: levels[kind] } : null
 }
 const apart = (v: Valley, a: House, b: House) => span(v.plots[a.plot].x - v.plots[b.plot].x, v.plots[a.plot].y - v.plots[b.plot].y)
-const troubled = (v: Valley) => [v.cold, v.blight, v.fever, v.storm, v.high].some((s) => s && v.hour < s.to + 20) || (!!v.sea?.gale && v.hour < v.sea.gale.to + 20) || v.houses.some((h) => h.burning !== undefined)
+const troubled = (v: Valley) => !!v.blaze || [v.cold, v.blight, v.fever, v.storm, v.high].some((s) => s && v.hour < s.to + 20) || (!!v.sea?.gale && v.hour < v.sea.gale.to + 20) || v.houses.some((h) => h.burning !== undefined)
 
 // ---- Fields ---------------------------------------------------------------
 /** From one harvest of a field to the next, how long gathering takes, and how long it rests. */
@@ -268,6 +273,7 @@ export function crop(v: Valley, f: Farm, k: number): number | null | 'dead' | 'b
   if (f.opened === null || v.hour - f.opened < k * 3) return null
   if (f.weeds) return 'weeds'
   const [x, y] = f.cells[k]
+  if (singed(v, at(x, y), f.sown)) return 'bare'
   const luck = noise(v.seed, 'crop', x, y)
   if (v.blight && v.hour < v.blight.to) {
     // It starts in one corner of each field and creeps across. Brown stalks first, then nothing.
@@ -303,7 +309,7 @@ function join(v: Valley, born = v.hour): Person {
   v.peak = Math.max(v.peak, living(v).length)
   return p
 }
-function die(v: Valley, p: Person) {
+export function die(v: Valley, p: Person) {
   v.people[v.people.indexOf(p)] = null
   v.buried++
   // The first dead each get a grave. Later, one stands for a few.
@@ -389,6 +395,7 @@ function homes(v: Valley) {
   const n = living(v).length
   v.houses = v.houses.filter((h) => {
     if (h.burning === undefined || v.hour < h.burning) return true
+    if (!v.washed.some((o) => o.plot === h.plot && v.hour - o.hour < 3)) v.shells = [...(v.shells ?? []), { plot: h.plot, hour: v.hour }]
     // Those who lived there move in with the neighbors.
     const rest = v.houses.filter((o) => o !== h && o.burning === undefined && !o.worn)
     living(v).filter((p) => p.home === h.plot).forEach((p, k) => { if (rest.length) p.home = rest[k % rest.length].plot })
@@ -400,7 +407,7 @@ function homes(v: Valley) {
     ruin.worn = 0
     if (living(v).every((p) => p.home !== ruin.plot)) living(v).filter((_, k) => k % 4 === 0).slice(0, 4).forEach((p) => { p.home = ruin.plot })
   }
-  if (!ruin && v.hour % 4 === 2 && working(v) && !famished(v) && v.houses.length < v.plots.length && !snow(v) && !stormy(v) && !galing(v) && (v.houses.length === 0 || n > v.houses.length * 3.3 + 0.8)) {
+  if (!ruin && v.hour % 4 === 2 && working(v) && !famished(v) && !v.blaze && v.houses.length < v.plots.length && !snow(v) && !stormy(v) && !galing(v) && (v.houses.length === 0 || n > v.houses.length * 3.3 + 0.8)) {
     // The new quarter fills first. Nobody builds on rubble.
     const covered = new Set(v.rubble.slice(cleared(v)).map((c) => at(...c)))
     const open = (k: number) => { const p = v.plots[k]; return k !== v.green && !v.houses.some((h) => h.plot === k) && !wet(v, at(p.x, p.y + 1)) && ![[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => covered.has(at(p.x + a, p.y + b))) && !(v.sea && v.fell !== null && struck(v.old!, p.x + 0.5, p.y + 1)) }
@@ -483,8 +490,7 @@ export const TROUBLE: Record<string, (v: Valley) => void> = {
     say(v, 'The lake is rising', 'water')
   },
   fire(v) {
-    const h = sound(v)[hash(v.seed, v.hour, 'spark') % Math.max(1, sound(v).length)]
-    if (h) h.burning = v.hour + 16
+    spark(v, roll(v, 'spark'))
     say(v, 'A house is on fire!', 'bad')
   },
   gale(v) { gale(v) },
@@ -592,13 +598,6 @@ function suffer(v: Valley) {
     if (v.hour >= to - (to - peak) * 0.3) once(v, `ebb${from}`, 'The water goes down', 'good')
     if (v.hour >= to) v.high = null
   }
-  for (const h of v.houses) {
-    if (h.burning !== undefined && h.burning > v.hour) for (const p of people) if (p.home === h.plot) p.soot = v.hour + 40
-    if (h.burning === undefined || v.hour !== h.burning - 8) continue
-    const a = v.plots[h.plot]
-    const next = v.houses.find((o) => o.burning === undefined && span(v.plots[o.plot].x - a.x, v.plots[o.plot].y - a.y) < 5 && roll(v, 'jump', o.plot) < 0.45)
-    if (next && v.houses.length > 3) { next.burning = v.hour + 16; once(v, `sparks${v.seen.length}`, 'The fire is spreading', 'bad') }
-  }
 }
 
 /** Nobody lives here now. The weather gets in, until someone else finds the place. */
@@ -694,7 +693,7 @@ function enter(v: Valley, phase: Phase) {
   v.phase = phase
   v.since = v.hour
   if (phase === 'build') say(v, v.sea ? 'They cut white stone' : 'They cut stone in the hills', 'gold', 'quarry')
-  if (phase === 'gold') { v.cold = v.blight = v.fever = v.high = null; v.houses.forEach((h) => { h.sick = h.burning = undefined }); v.food = 6.5; say(v, v.sea ? 'The great ring is finished!' : 'The pyramid is finished!', 'gold'); if (v.sea) { v.sea.gale = null; regarden(v) } }
+  if (phase === 'gold') { v.cold = v.blight = v.fever = v.high = null; v.houses.forEach((h) => { h.sick = h.burning = undefined }); v.blaze = null; v.scorch = []; v.shells = []; v.food = 6.5; say(v, v.sea ? 'The great ring is finished!' : 'The pyramid is finished!', 'gold'); if (v.sea) { v.sea.gale = null; regarden(v) } }
   if (v.sea) {
     if (phase === 'flood') say(v, 'The sea is going out', 'water', 'bare')
     return
@@ -715,6 +714,7 @@ export function step(v: Valley) {
   if (v.hour === SAND && !v.sea) say(v, 'The jungle turns to dust', 'sad', 'sand')
   if (v.phase === 'grow' || v.phase === 'build') {
     ruin(v)
+    burn(v)
     if (v.empty !== null) { wait(v); return }
     families(v)
     eat(v)
