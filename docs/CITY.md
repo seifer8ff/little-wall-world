@@ -1,6 +1,6 @@
 # Little Wall World: the plan
 
-One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. There are three ages so far, all in the same valley: the pyramid, the age of water, and the age of magma. Run `npm run dev` and open the page, or `/?seed=7` for a sped-up copy of valley 7, and `/?seed=7&age=water` or `&age=magma` to start at a later age.
+One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. There are four ages so far: the pyramid, the age of water, the age of magma and the polluted age. Run `npm run dev` and open the page, or `/?seed=7` for a sped-up copy of valley 7, and `/?seed=7&age=water`, `&age=magma` or `&age=polluted` to start at a later age.
 
 ## The pyramid age
 
@@ -53,7 +53,7 @@ It begins with the people the flood left on the pyramid, with the same faces, an
 
 ## The age of magma
 
-It begins on the dry sea bed with the seven who stayed, and ends when the last of them leave to find the sun. Until the age of ice is built, the next valley opens with two people walking in.
+It begins on the dry sea bed with the seven who stayed, and ends when the last of them leave to find the sun. Long after, the polluted age begins around what they built.
 
 | Stage | Begins when | What you see |
 |---|---|---|
@@ -74,6 +74,34 @@ It begins on the dry sea bed with the seven who stayed, and ends when the last o
 - **Mushrooms** are the wild food, so in a famine they're stripped, and grow back later.
 
 `magma-plan.ts` decides where things go, `magma.ts` holds the rules that differ, `diggers.ts` the people, and `magma-view.ts` the drawing. A canal only fills once all of it has been dug and its bridges stand.
+
+## The polluted age
+
+It begins long after, in a green valley where the old Furnace still smokes. A few people move in, and then poison leaks out of it.
+
+| Stage | Begins when | What you see |
+|---|---|---|
+| Green valley | The first morning | Grass, trees, a spring, and smoke from the furnace |
+| The poison | A few days in | It creeps out from the furnace with one clear edge. Trees turn into mushrooms, and the fields it reaches are lost |
+| Village | 8 houses | Houses crowd onto the clean ground around the spring |
+| The bubble | About 40 people | Stone from the pit for a low wall, then glass, fired in the old furnace, and in a kiln once that has fallen. It's set pane by pane from ladders |
+| The furnace falls | Partway through | It's carried off by hand |
+| Golden age | The last pane | Outside, they open a geyser, wall it in and glaze it. When it's finished they take down the glass between, and it joins the first bubble. They dig a stream to it, and add houses and a field. Then the next one |
+| The end | 33 days later | One giant geyser breaks the top of the bubble, rains down its sides, and washes the valley clean |
+
+- **The lake decides what comes next.** The water it leaves in the middle leaks away, by a different amount each time, and leaves mud and then rich ground, which people plant. The next valley is a green one. About one time in three it never drains. It rises until people take to rafts, and the age of water begins, with the broken bubble as its ruin.
+- **No two are alike.** `polluted-plan.ts` places everything from the seed: the bubble, its shape and the pattern of its panes, the pit, and where each geyser is and which way its bubble joins on. There are two to four of them.
+- **Eight pairs of colors** take turns, one valley after another. The ground, trees and houses are the tileset's own, recolored. People keep their colors, and the sick turn green.
+- **Acid rain** is common. People run indoors. Now and then it eats a hole in a roof, and somebody patches it.
+- **Smog** rolls in as a thick bank, and nobody works in it.
+- **Thunderstorms** set fires. The light swells and fades, and never flashes.
+- **A wave of poison** climbs over the land from one edge. It flows around the bubble once that stands.
+- **Magma** breaks through and runs for the edge of the map.
+- **A pane may break.** Poison gets in around it until somebody has set a new one.
+- **Smoke** rises from one to three vents, which come and go.
+- **Clean geysers** open outside too. The bigger one is, the more ground it turns green. When it stops, the green dies back.
+
+`bubble.ts` is the shape of the bubble, `polluted.ts` holds the rules that differ, `glaziers.ts` the people, and `polluted-view.ts` the drawing, with `bubble-view.ts` for the glass, `toxic.ts` for the colors and weather, and `jets.ts` for the geysers. The bubble, the geysers, the poison, the kiln, the giant mushrooms and the two-headed deer are drawn here, since the tileset has none.
 
 ## Time
 
@@ -110,7 +138,7 @@ There's no server. The same starting point always plays out the same way, so eve
 - **`npm run restart`** publishes a new world instead.
 - **Open pages** look for a new world every two minutes, and reload if there's a new version of the page.
 - **What's shared** is everything in `sim.ts`: people, houses, weather, deaths and news. Where exactly each person is walking is up to each screen.
-- **Only arithmetic that every browser does alike** is allowed in `sim.ts`, `sea.ts`, `layout.ts`, `sea-plan.ts` and `land.ts`, so no `Math.hypot`, `Math.sin` or `**`. A test checks. Nothing that draws may change the valley.
+- **Only arithmetic that every browser does alike** is allowed in `sim.ts`, `sea.ts`, `layout.ts`, `land.ts`, and each age's plan and rules, so no `Math.hypot`, `Math.sin` or `**`. A test checks. Nothing that draws may change the valley.
 
 ## The wonder of the age before
 
@@ -144,6 +172,7 @@ Only one comes at a time, and each builds up before it hurts.
 | Sickness | Green mist spreads from house to house | Worst in a crowded city |
 | Flood | The lake climbs over fields and low houses | Takes houses and crops |
 | Sand | A storm from the left buries fields and lanes | Stops work, ruins crops |
+| Acid rain, smog, thunder, the poison wave, magma, a broken pane | Only in the polluted age, described there | Roofs, houses, work and health |
 | Fog, red tide, waterspout, great wave | Only in the age of water, described there | Boats, food, houses and planks |
 | Fire | Houses burn, and sparks jump to the next | Takes houses |
 
@@ -189,6 +218,7 @@ It starts close on the first two people, steps back to watch the sand blow in, a
 - `src/city/sim.ts` runs the valley an hour at a time and knows nothing about drawing. The same seed always tells the same story.
 - `src/city/layout.ts` decides where things go: houses, footpaths, graves, and the golden city.
 - `src/city/crew.ts` holds the people you see working. Nothing is shown as built until one of them has done it.
+- `src/city/walkers.ts` is what the people of the ages of magma and poison share, and `src/city/land-view.ts` how their land is drawn. `diggers.ts` and `glaziers.ts`, `magma-view.ts` and `polluted-view.ts` add only what's different.
 - `src/city/bar.ts` is the message bar.
 - `src/city/camera.ts` decides what the picture shows.
 - `src/city/view.ts` draws the valley, `src/city/side.ts` the panel, `src/city/seats.ts` decides who sits where in it, `src/city/real.ts` keeps time and saves, and `src/city/main.ts` runs the page and its menu.
@@ -197,4 +227,4 @@ It borrows its ground plan, its stone-by-stone wonders and lettering from the fi
 
 ## Not here yet
 
-The ages of ice and trees, the ring becoming the next age's ruin, and the tall layout.
+The ages of ice and trees (after the polluted age the next green valley starts over at the pyramid), the ring becoming the next age's ruin, and the tall layout.

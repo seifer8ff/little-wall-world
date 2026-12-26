@@ -1,32 +1,16 @@
 import { hash, noise } from '../core/rng'
-import { H, SIZE, TOP, W, at, ring, type Cell } from '../wonders/land'
-import { ART, Standing, building } from '../wonders/view'
+import { H, TOP, W, at, type Cell } from '../wonders/land'
+import { Standing, building } from '../wonders/view'
 import { COLOR, DRAWN, canvas, css, pic, type Pic } from '../view/art'
-import { clearKey, fieldKey, graveKey, houseKey, pathKey, roadKey } from './crew'
-import { Diggers, bridgeKey, digKey, dikeKey, fillKey, raiseKey, sweepKey, type Digger } from './diggers'
+import { clearKey, fieldKey, houseKey, pathKey, roadKey } from './crew'
+import { Diggers, bridgeKey, digKey, dikeKey, fillKey, raiseKey, sweepKey } from './diggers'
 import { ashen, ashy, capAt, dusted, planOf } from './magma'
+import { GH, GW, LandView, N, PH, PW, mix, pack, seg, smooth, type Queue } from './land-view'
+import type { Walker } from './walkers'
 import { MOUTH, type Cap, type MagmaPlan } from './magma-plan'
 import { laySea } from './sea-plan'
 import { DAY, crop, hunger, living, progress, snow, type House, type Valley } from './sim'
 import type { View } from './view'
-
-const PW = W * 16
-const PH = H * 16
-/** The ground is painted in blocks of two pixels. */
-const GW = PW / 2
-const GH = PH / 2
-const N = W * H
-type RGB = number[]
-const mix = (a: RGB, b: RGB, t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
-const pack = (c: RGB, m = 1) => (255 << 24) | (Math.min(255, Math.round(c[2] * m)) << 16) | (Math.min(255, Math.round(c[1] * m)) << 8) | Math.min(255, Math.round(c[0] * m))
-const smooth = (k: string, x: number, y: number, z: number) => {
-  const [a, b] = [Math.floor(x / z), Math.floor(y / z)]
-  let [u, v] = [x / z - a, y / z - b]
-  u = u * u * (3 - 2 * u)
-  v = v * v * (3 - 2 * v)
-  return (noise(k, a, b) * (1 - u) + noise(k, a + 1, b) * u) * (1 - v) + (noise(k, a, b + 1) * (1 - u) + noise(k, a + 1, b + 1) * u) * v
-}
-const seg = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => { const [u, v] = [bx - ax, by - ay]; const t = Math.max(0, Math.min(1, ((x - ax) * u + (y - ay) * v) / (u * u + v * v || 1))); return Math.hypot(x - ax - u * t, y - ay - v * t) }
 
 // The springs' blue-green, and the mushrooms' purples, from pale to deep.
 Object.assign(COLOR, { q: [122, 208, 196], Q: [58, 128, 138], 5: [34, 78, 92], 1: [238, 226, 252], 2: [196, 170, 236], 3: [146, 114, 202], 4: [96, 72, 150], 6: [60, 46, 100] })
@@ -57,44 +41,26 @@ const SNOW = [[196, 203, 230], [214, 219, 240]]
 const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 
 interface Lantern { x: number; y: number; t: number; tint: number; n: number; z: number }
-type Queue = { y: number; draw: () => void }[]
 
 /** Draws the age of magma: rock and lava, the village, the furnace, and the golden city with its canals and mushrooms. */
-export class MagmaView {
+const MOLTEN = [[250, 196, 92], [150, 48, 28], [206, 78, 30], [250, 178, 72], [234, 116, 42]].map((c) => pack(c))
+export class MagmaView extends LandView<Diggers> {
   crew = new Diggers()
+  /** Gray with soot. */
+  protected soil(g: CanvasRenderingContext2D, w: number, h: number) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(54,52,72,.5)'; g.fillRect(0, 0, w, h) }
+  protected molten() { return MOLTEN }
+  protected fire(v: Valley) { return ashen(v) > 0.7 ? null : this.plan.pot }
   private plan!: MagmaPlan
-  /** The ground, in blocks, and which of them are lava just now: how deep in it each block is, or 9 for none. */
-  private low: Pic
-  private g2: CanvasRenderingContext2D
-  private image: ImageData
-  private paint32: Uint32Array
-  private deep = new Float32Array(GW * GH).fill(9)
-  /** Which way the lava runs in each block. */
-  private run = new Int8Array(GW * GH * 2)
-  private plates: Float32Array | null = null
   private keys: string[] = []
-  private warm: number[] = []
   private hill = ''
   private hills: Pic
   private hg: CanvasRenderingContext2D
-  /** Pebbles, crops and rubble, on their own layer. */
-  private bits: Pic
-  private bg: CanvasRenderingContext2D
   private marks: string[] = []
-  private looked = -9
-  private flowed = -9
   /** For every block near a canal: how far from its bank, which canal, which of its tiles, and how far along. */
   private bank = new Map<number, [number, number, number, number, number, number][]>()
   private husk: { x: number; y: number; rx: number; ry: number; tree: Cell[] }[] = []
-  private ringed: Standing | null = null
-  private ruin: { key: string; pic: Pic } | null = null
   private furnace!: Standing
   private fires: Pic | null = null
-  private down = 0
-  private fall = -1
-  private landing: { i: number; t: number; hid: boolean }[] | null = null
-  private cover = new Set<number>()
-  settled = false
   private lit = 0
   private smoke = 0
   private gloom = 0
@@ -106,34 +72,21 @@ export class MagmaView {
   private grown: number[] = []
   /** Seconds since each burning stone came down. */
   private fell = new Map<number, number>()
-  private shake = -1
   private cracked = -1
-  constructor(private view: View) {
-    [this.low, this.g2] = canvas(GW, GH);
-    [this.hills, this.hg] = canvas(PW, TOP * 16);
-    [this.bits, this.bg] = canvas(PW, PH)
-    this.image = this.g2.createImageData(GW, GH)
-    this.paint32 = new Uint32Array(this.image.data.buffer)
+  constructor(view: View) {
+    super(view);
+    [this.hills, this.hg] = canvas(PW, TOP * 16)
   }
 
   begin(v: Valley) {
     this.plan = planOf(v)
+    this.clear(v)
     this.keys = []
     this.marks = []
-    this.warm = []
     this.hill = ''
-    this.deep.fill(9)
-    this.looked = this.flowed = -9
-    this.bg.clearRect(0, 0, PW, PH)
-    this.ringed = v.fell === null ? new Standing(v.old!) : null
-    this.ruin = null
     this.furnace = new Standing(v.site)
     this.fires = null
-    this.down = v.fallen
-    this.fall = -1
-    this.landing = null
-    this.settled = v.fell !== null
-    this.cover = new Set(this.settled ? v.rubble.map((c) => at(...c)) : [])
+    this.bare = new Set([...this.plan.springs.flatMap(([x, y]) => Array.from({ length: 6 }, (_, k) => at(x + (k % 3), y + Math.floor(k / 3)))), at(...this.plan.pot), ...HOUSE.map(([a, b]) => at(this.plan.store.x + a, this.plan.store.y + b)), ...v.graves.map((c) => at(...c))])
     this.lit = v.phase === 'grow' || v.phase === 'build' ? 0 : 1
     this.smoke = this.lit
     this.gloom = v.magma!.gloom
@@ -144,17 +97,13 @@ export class MagmaView {
     v.magma!.rocks?.lands.forEach((o) => { if (v.hour > o.hour) this.fell.set(o.hour, 99) })
     this.lanterns = []
     this.cracked = v.magma!.crack?.hour ?? -1
-    this.shake = -1
     const b = v.magma!.before
     this.husk = []
     if (b && v.hour - v.founded! < 26 * DAY && v.phase === 'grow') this.husk = laySea(v.seed, b).isles.map((o) => ({ x: o.x, y: o.y, rx: o.rx, ry: o.ry, tree: [[o.x - o.rx * 0.5, o.y + 0.3], [o.x + o.rx * 0.5, o.y + 0.35]] as Cell[] }))
     this.banks()
     this.spots = [...this.plan.caps.map((c, k) => ({ c, k, show: false })), ...this.plan.shows.map((c, k) => ({ c, k: k + 1000, show: true }))]
-    this.view.ruined = 'ring'
     this.crew = new Diggers()
-    this.crew.dark = this.view.dark
-    this.crew.onLoss = (w) => this.view.losses.push({ x: w.x * 16, y: w.y * 16 - 3, t: 0, look: `C5,${w.look}`, big: 1, how: 'dies' })
-    this.crew.onDig = (x, y) => this.view.billows.push({ x: x * 16 + 8, y: y * 16 + 13, t: 1, n: hash('dig', x, y) % 2 })
+    this.watch(this.crew)
     this.crew.onLantern = (x, y, tint) => { if (this.lanterns.length < 34) this.lanterns.push({ x: x * 16 + 8, y: y * 16 - 4, t: 0, tint, n: this.crew.released, z: 11 + (this.crew.released % 3) * 2 }) }
     this.crew.catchUp(v)
   }
@@ -165,16 +114,8 @@ export class MagmaView {
     const { crew, plan } = this
     const m = v.magma!
     const burst = [...m.flows].reverse().find((f) => f.kind === 'burst')
-    if (what === 'house') { const h = v.houses.find((o) => o.plot === Number(n)); return !!h && crew.house(houseKey(h.plot, h.since)) >= 0 }
-    if (what === 'field') return crew.has(fieldKey(Number(n), 0))
-    if (what === 'path') return crew.has(pathKey(Number(n), 0))
-    if (what === 'quarry') return crew.workers.some((w) => (w.job?.what === 'cut' && w.working) || w.load === 'stone')
-    if (what === 'store') return crew.stock === 0
-    if (what === 'picked') return crew.picked.size > 3
-    if (what === 'berries') return crew.regrown || !crew.picked.size
-    if (what === 'dying' || what === 'green') return v.farms.some((f) => f.cells.some((_, k) => { const c = crop(v, f, k); return what === 'dying' ? c === 'dead' : typeof c === 'number' && c > 0.1 }))
-    if (what === 'alight') return crew.brigade.caught
-    if (what === 'shelter') return crew.workers.some((w) => !w.hidden)
+    const known = this.seen(v, what, n)
+    if (known !== null) return known
     if (what === 'lava') return this.warm.length > 0
     if (what === 'river' || what === 'burst') { const f = what === 'burst' ? burst : [...m.flows].reverse().find((o) => o.kind === 'river'); return !!f && crew.soft > f.from + f.pace * 0.6 }
     if (what === 'taken') return !!burst && crew.soft > burst.from + (burst.cells.length - 4) * burst.pace
@@ -183,15 +124,12 @@ export class MagmaView {
     if (what === 'sweep') return dusted(v) < 0.9 && (!m.ash || Array.from({ length: N }, (_, i) => i).some((i) => crew.has(sweepKey(m.ash!.from, i))))
     if (what === 'rock') return this.fell.size > 0
     if (what === 'spring') return (this.burst.get(Number(n)) ?? -1) > 0.3
-    if (what === 'rubble') return this.settled
-    if (what === 'clear') return v.rubble.some((c) => crew.has(clearKey(at(...c))))
     if (what === 'still') return !this.warm.length || crew.full.some(Boolean)
     if (what === 'dug') return crew.has(digKey(Number(n), 0))
     if (what === 'filled') return crew.full[Number(n)] > 0.5
     if (what === 'homes') return plan.homes.filter((_, k) => crew.has(raiseKey(k))).length >= Math.min(Number(n), plan.homes.length)
     if (what === 'lanterns') return this.lanterns.length > 2
     if (what === 'shows') return this.spots.filter((s) => s.show && this.grown[s.k] > 0.5).length > 12
-    if (what === 'leave') return crew.left
     return true
   }
 
@@ -345,33 +283,8 @@ export class MagmaView {
       this.paint32[k] = pack(c)
     }
   }
-  /** Plates of crust drifting along on the lava. They move a block at a time, four times a second at most. */
-  private flow(now: number) {
-    if (!this.warm.length || now - this.flowed < 260) return
-    this.flowed = now
-    this.plates ??= Float32Array.from({ length: 128 * 128 }, (_, k) => {
-      const [x, y] = [(k & 127) / 8, (k >> 7) / 8]
-      const wrap = (id: string, z: number, s: number) => { const n = 16 / z; const [a, b] = [x / z, y / z]; const [i, j] = [Math.floor(a), Math.floor(b)]; let [u, w] = [a - i, b - j]; u = u * u * (3 - 2 * u); w = w * w * (3 - 2 * w); const f = (p: number, q: number) => noise(id, p % n, q % n); return ((f(i, j) * (1 - u) + f(i + 1, j) * u) * (1 - w) + (f(i, j + 1) * (1 - u) + f(i + 1, j + 1) * u) * w) * s }
-      return wrap('plate', 1, 0.65) + wrap('pl2', 0.5, 0.35)
-    })
-    const t = Math.floor(now / 1100)
-    const RIM = pack([250, 196, 92])
-    const [P1, P2, P3, P4] = [pack([150, 48, 28]), pack([206, 78, 30]), pack([250, 178, 72]), pack([234, 116, 42])]
-    let [x0, y0, x1, y1] = [GW, GH, 0, 0]
-    for (const k of this.warm) {
-      const l = this.deep[k]
-      const [a, b] = [k % GW, (k / GW) | 0]
-      const n = this.plates[((b - ((this.run[k * 2 + 1] * t) >> 1)) & 127) * 128 + ((a - ((this.run[k * 2] * t) >> 1)) & 127)]
-      this.paint32[k] = l > -0.13 ? RIM : n > 0.61 ? P1 : n > 0.53 ? P2 : l < -0.26 && n < 0.4 ? P3 : P4
-      if (a < x0) x0 = a
-      if (a > x1) x1 = a
-      if (b < y0) y0 = b
-      if (b > y1) y1 = b
-    }
-    this.g2.putImageData(this.image, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
-  }
-
   /** Pebbles, fields and rubble. */
+  private bare = new Set<number>()
   private mark(v: Valley, i: number, ash: boolean, white: boolean) {
     const { crew } = this
     const [x, y] = [i % W, Math.floor(i / W)]
@@ -392,8 +305,6 @@ export class MagmaView {
     else if (key[0] === 'f') { g.fillStyle = white ? 'rgb(196,203,230)' : ash ? 'rgb(92,88,96)' : 'rgb(50,42,52)'; g.fillRect(X, Y, 16, 16); for (const p of key.slice(1).split(' ')) if (p) g.drawImage(pic(p), X, Y) }
     else if (key) { g.globalAlpha = key.endsWith('-') ? 0.3 : 0.8; g.drawImage(pic(key.slice(1).replace('-', '')), X, Y); g.globalAlpha = 1 }
   }
-  private fieldAt = new Map<number, [number, number]>()
-  private bare = new Set<number>()
 
   private range(v: Valley) {
     const white = snow(v) > 0.45
@@ -412,14 +323,13 @@ export class MagmaView {
 
   // ---- One frame -------------------------------------------------------------
   draw(v: Valley, now: number, dt: number, haste: number, slow: number) {
-    const { view, crew, plan } = this
+    const { view, crew } = this
     const g = view.g
     crew.haste = haste
     crew.slow = slow
     crew.dark = view.dark
     crew.aloft = this.lanterns.length
     if (v.empty !== null) for (const h of v.houses) if (h.worn) view.ruins.set(h.plot, h.worn)
-    if (!this.fieldAt.size || this.sown !== v) { this.sown = v; this.fieldAt.clear(); v.farms.forEach((f, n) => f.cells.forEach((c, k) => this.fieldAt.set(at(...c), [n, k]))); this.bare = new Set([...plan.springs.flatMap(([x, y]) => Array.from({ length: 6 }, (_, k) => at(x + (k % 3), y + Math.floor(k / 3)))), at(...plan.pot), ...HOUSE.map(([a, b]) => at(plan.store.x + a, plan.store.y + b)), ...v.graves.map((c) => at(...c))]) }
     const t = now / 1000
     crew.update(v, dt)
     this.sprout(v)
@@ -448,10 +358,10 @@ export class MagmaView {
     for (const h of v.houses) if (!crew.stripped(h.plot)) { view.house(v, h, queue, frame, t, starving); this.roofed(v, h, queue, t) }
     this.homes(v, queue)
     view.flames.feed(v, queue, t)
-    for (const h of v.houses) if (!crew.stripped(h.plot)) v.plots[h.plot].yard.forEach((o, k) => { if (v.hour - h.since > (k + 1) * 14 && crew.house(houseKey(h.plot, h.since)) === 1 && this.deep[(o.y * 8 + 4) * GW + o.x * 8 + 4] === 9 && !this.cover.has(at(o.x, o.y))) put(o.what, o.x * 16, o.y * 16) })
+    this.yards(v, put)
     this.hearth(v, put, frame, starving)
     view.larder(v, queue)
-    v.yard.forEach((dug, n) => { if (crew.has(graveKey(n))) { const [x, y] = v.graves[n]; const days = (v.hour - dug) / DAY; put(days < 9 ? 'T3,2' : days < 20 ? 'T4,2' : noise('stone', n) < 0.6 ? 'T3,3' : 'T4,3', x * 16 + (hash('gx', n) % 5) - 2, y * 16 - 2) } })
+    this.graves(v, put)
     for (const f of v.magma!.flows) for (const i of f.dikes ?? []) if (crew.has(dikeKey(f.from, i))) { const [x, y] = [(i % W) * 16, Math.floor(i / W) * 16]; queue.push({ y: y + 13, draw: () => { g.fillStyle = 'rgba(6,3,6,.4)'; g.fillRect(x + 1, y + 12, 15, 4); g.drawImage(pic('T0,30@BgbhIW'), x, y) } }) }
     this.mushrooms(queue, g)
     this.stones(v, queue, t, dt)
@@ -475,7 +385,6 @@ export class MagmaView {
     this.glows(v)
     this.festival(dt, t)
   }
-  private sown: Valley | null = null
 
   /** Whatever changes by degrees, eased so that nothing snaps. */
   private ease(v: Valley, dt: number) {
@@ -525,53 +434,6 @@ export class MagmaView {
       for (let n = 0; n < 70; n++) { const q = (t * 0.9 + noise('gy', n)) % 1; const a = (noise('ga', n) - 0.5) * 2; const [px, py] = [x * 16 + 24 + a * (3 + q * 22), y * 16 + 14 - high * 92 * (q * 1.9 - q * q * 1.9) * (0.7 + noise('gh', n) * 0.6)]; g.fillStyle = n % 3 ? 'rgba(214,232,240,.85)' : 'rgba(122,190,204,.85)'; const z = 2 + (n % 3) * 2; g.fillRect(Math.round(px / 2) * 2, Math.round(py / 2) * 2, z, z) }
     })
     void v
-  }
-
-  // ---- The old ring ------------------------------------------------------------
-  private crumble(v: Valley, queue: Queue, now: number, dt: number) {
-    if (this.settled) return
-    const { view } = this
-    const old = v.old!
-    const [w, h] = SIZE[old.kind]
-    if (v.fell !== null && this.fall < 0) { this.fall = 0; this.shake = 0 }
-    const from = this.down
-    this.down += Math.min(v.fallen - this.down, dt * (v.fell !== null ? 0.24 : 0.02))
-    const lost = this.ringed!.update(1, this.down, 0)
-    const z = ART.ring.scale * 2
-    const [X, Y] = [old.x * 16, old.y * 16]
-    for (const o of lost.slice(0, 40)) view.falling.push({ kind: 'ring', s: o, x: X + o.x * z, y: Y + o.y * z, vx: (noise(o.x, o.y, now) - 0.5) * 46 + (v.fell !== null ? v.way * (14 + noise(o.x, now) * 50) : 0), vy: -12 - noise(o.y, now) * 26, floor: Y + h * 16 - 4 + noise(now, o.x) * 10 })
-    if (v.fell !== null) {
-      this.fall += dt
-      for (let n = 0; n < Math.min(5, dt * 70 + noise('puffs', now)); n++) view.billows.push({ x: (old.x + noise('bx', n, now) * w + v.way * noise('bw', n, now) * 3) * 16, y: (old.y + h - noise('by', n, now) * h * 0.8) * 16, t: 0, n })
-      this.landing ??= v.rubble.map(([x, y]) => ({ i: at(x, y), t: 0.45 + ring(old, x, y) * 0.26 + noise('lands', x, y) * 0.6, hid: false }))
-      this.landing = this.landing.filter((o) => {
-        o.t -= dt
-        const [x, y] = [(o.i % W) * 16 + 8, Math.floor(o.i / W) * 16 + 8]
-        if (!o.hid && o.t < 0.4) { o.hid = true; for (let n = 0; n < 3; n++) view.billows.push({ x: x + (noise('ox', o.i, n) - 0.5) * 14, y: y + 3 + (noise('oy', o.i, n) - 0.5) * 12, t: 0, n: hash('tone', o.i, n) % 12, thick: true }) }
-        if (o.t > 0) return true
-        this.cover.add(o.i)
-        this.looked = -9
-        return false
-      })
-      if (this.down > 0.985 && !this.landing.length) { this.settled = true; this.ringed = null; this.cover = new Set(v.rubble.map((c) => at(...c))); return }
-    } else if (this.down > from + 1e-5 && noise('bit', now) < 0.25) view.billows.push({ x: (old.x + noise('bx', now) * w) * 16, y: (old.y + h - 0.6) * 16, t: 0, n: 1 })
-    // Gray with soot. Drawn from a copy, made again only when a piece has gone.
-    const key = `${Math.floor(this.down * 400)}`
-    if (this.ruin?.key !== key) {
-      const [p, g] = this.ruin ? [this.ruin.pic, this.ruin.pic.getContext('2d')!] : canvas(w * 16, h * 16)
-      g.setTransform(1, 0, 0, 1, 0, 0)
-      g.globalCompositeOperation = 'source-over'
-      g.clearRect(0, 0, p.width, p.height)
-      g.translate(-X, -Y)
-      this.ringed!.draw(g)
-      g.setTransform(1, 0, 0, 1, 0, 0)
-      g.globalCompositeOperation = 'source-atop'
-      g.fillStyle = 'rgba(54,52,72,.5)'
-      g.fillRect(0, 0, p.width, p.height)
-      this.ruin = { key, pic: p }
-    }
-    const p = this.ruin.pic
-    queue.push({ y: Y + h * 16 - 10, draw: () => view.g.drawImage(p, X, Y) })
   }
 
   // ---- The furnace -----------------------------------------------------------------
@@ -698,37 +560,12 @@ export class MagmaView {
     }))
   }
 
-  /** The fire they share, or in hard times the empty pot. */
-  private hearth(v: Valley, put: (name: string, x: number, y: number, z?: number) => void, frame: number, starving: number) {
-    const [x, y] = this.plan.pot
-    if ((v.phase !== 'grow' && v.phase !== 'build') || !living(v).length || this.cover.has(at(x, y)) || ashen(v) > 0.7) return
-    if (starving > 0.6) { put('T4,28@BgbakabarrRr', x * 16 - 4, y * 16 - 10, 24); return }
-    put(`A${frame},19`, x * 16, y * 16)
-    this.view.lamp(x * 16 + 8, y * 16 + 6, 62, 1)
-  }
-
-  private person(v: Valley, w: Digger, n: number, queue: Queue, frame: number, t: number) {
-    if (w.hidden) return
-    const g = this.view.g
-    const beat = (frame + n) % 2
-    const walking = w.path.length > 0
-    const what = w.job?.what
-    const pose = w.down ? 5 : w.ablaze !== undefined ? 3 + (Math.floor(t * 6.6 + n) % 2) : w.working && w.bucket ? 3 : w.working && !walking && what !== 'queue' && what !== 'stroll' && what !== 'lantern' ? 3 + (w.job?.key || what === 'cut' ? beat : 0) : walking ? 1 + beat : 1
-    const [x, y] = [w.x * 16, w.y * 16 - 3]
-    queue.push({ y: y + 16, draw: () => {
-      g.drawImage(pic(`C${pose},${w.look}${w.ill ? '@SZWZBZOZYZRzrzbzkz' : ''}`), Math.round(x), Math.round(y))
-      const bring = walking && !w.working ? (what === 'dike' || what === 'fill' || what === 'bridge' ? 'T0,30' : what === 'house' || what === 'raise' || what === 'patch' ? 'T8,28' : what === 'field' ? '=sack' : '') : ''
-      if (bring || w.load === 'stone') g.drawImage(pic(bring || 'T0,30@BgbhIW'), Math.round(x) + 3, Math.round(y) - 7, 10, 10)
-      if (w.load === 'in' || w.load === 'home') for (let k = 0; k < (w.sacks ?? 1); k++) g.drawImage(pic(w.load === 'in' ? '=crate' : '=sack'), Math.round(x) + 2 + [0, -4, 4][k], Math.round(y) - 9, 12, 12)
-      if (w.going) g.drawImage(pic('=sack'), Math.round(x) + 4, Math.round(y) - 8, 11, 11)
-      if (w.load === 'lantern') g.drawImage(pic(`=lantern${TINT[w.tint ?? 0]}`), Math.round(x) + 2, Math.round(y) - 10, 12, 12)
-    } })
-    if (w.load === 'lantern') this.held.push([x + 8, y - 4, w.tint ?? 0])
-    this.view.flames.person(w, x, y, queue, t)
-    if (w.ill) queue.push({ y: 990, draw: () => { for (let k = 0; k < 4; k++) { const q = (t * 0.45 + k / 4 + n * 0.21) % 1; g.fillStyle = `rgb(${200 - q * 60},${240 - q * 70},100)`; g.fillRect(Math.round(x + 8 + Math.sin(q * 7 + k) * 5), Math.round(y + 4 - q * 24), k % 2 ? 2 : 3, k % 2 ? 2 : 3) } } })
-    void v
-  }
   private held: [number, number, number][] = []
+  protected carries(w: Walker, x: number, y: number) {
+    if (w.load !== 'lantern') return
+    this.view.g.drawImage(pic(`=lantern${TINT[w.tint ?? 0]}`), Math.round(x) + 2, Math.round(y) - 10, 12, 12)
+    this.held.push([x + 8, y - 4, w.tint ?? 0])
+  }
 
   // ---- What the mountain throws ----------------------------------------------------------
   private rock(o: { i: number; plot?: number }): [number, number] { return [(o.i % W) * 16 + (o.plot === undefined ? 8 : 16), Math.floor(o.i / W) * 16 + (o.plot === undefined ? 10 : 12)] }

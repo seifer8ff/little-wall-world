@@ -1,0 +1,292 @@
+import { noise } from '../core/rng'
+import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
+import { edge, rim } from './bubble'
+import { clearKey, fieldKey, graveKey, houseKey, patchKey, pathKey, roadKey } from './crew'
+import { lava } from './magma'
+import { choking, planOf, poison, pooled, raining, sealed, surge, tide } from './polluted'
+import type { PollutedPlan } from './polluted-plan'
+import { cleared, famished, hauling, living, progress, type Valley } from './sim'
+import { HOUSE, N, SIDES, Walkers, type Task, type Walker, type What } from './walkers'
+
+export const roofKey = (plot: number, hour: number) => `o${plot}:${hour}`
+export const mendKey = (hour: number) => `m${hour}`
+export const openKey = (room: number) => `e${room}`
+export const brickKey = (room: number, k: number) => `q${room}:${k}`
+export const paneKey = (room: number, k: number) => `n${room}:${k}`
+export const joinKey = (room: number) => `j${room}`
+export const runKey = (room: number, k: number) => `u${room}:${k}`
+export const plankKey = (room: number, k: number) => `b${room}:${k}`
+export const homeKey = (room: number, k: number) => `g${room}:${k}`
+export const bedKey = (room: number, k: number) => `v${room}:${k}`
+export const raftKey = (k: number) => `z${k}`
+export const lampKey = (k: number) => `l${k}`
+export const KILN = 'kiln'
+/** In how many goes the glass of a small bubble is put in. */
+export const PANES = 10
+/** How much of the first bubble's stones are wall. The rest is glass. */
+export const WALL = 0.2
+
+/**
+ * The people of the polluted age. Sand is dug at the pit, melted at the
+ * furnace, or at a kiln once the furnace is gone, and every pane is carried to
+ * the bubble and set by somebody on a ladder. Once there's a wall, the only way through is the door.
+ */
+export class Glaziers extends Walkers {
+  private plan!: PollutedPlan
+  /** Which part of the bubble each tile is in: 0 outside, 1 the first, and then the rooms. */
+  private zone = new Uint8Array(N)
+  /** The tiles just inside each part's wall, and for a room, where its wall stands. */
+  private feet: Cell[][] = []
+  bricks: Cell[][] = []
+  /** Which tiles of each stream have planks over them. */
+  planks: number[][] = []
+  rafts: Cell[] = []
+  /** Where lanterns are put up once it's all one bubble. */
+  posts: Cell[] = []
+  private arrives = new Float64Array(N)
+  /** Tiles that are poisoned now. */
+  foul = new Uint8Array(N)
+  private walled = false
+  private broken = false
+  private shut: boolean[] = []
+  private one: boolean[] = []
+  private known: Valley | null = null
+  private seenAt = -99
+  /** Where on the picture the next pane goes, in the first bubble or in a room, if whoever draws them knows. */
+  spot: (room: number) => [number, number] | null = () => null
+
+  protected begin(v: Valley) {
+    this.plan = planOf(v)
+    if (this.known === v) return
+    this.known = v
+    const { bubble, rooms, paths } = { ...this.plan, paths: v.paths }
+    const { lobes } = bubble
+    const main = lobes.slice(0, lobes.length - rooms.length)
+    for (let i = 0; i < N; i++) {
+      const [x, y] = [(i % W) + 0.5, Math.floor(i / W) + 0.5]
+      this.zone[i] = rim(bubble, x, y, main) < 1 ? 1 : 1 + (rooms.findIndex((_, k) => edge(bubble, lobes[main.length + k], x, y) < 1) + 1 || -1)
+      this.arrives[i] = this.plan.arrives(x, y)
+    }
+    const near = (z: number, to: (z: number) => boolean) => Array.from({ length: N }, (_, i) => i).filter((i) => this.zone[i] === z && SIDES.some(([a, b]) => { const [x, y] = [(i % W) + a, Math.floor(i / W) + b]; return x >= 0 && x < W && y >= TOP && y < H && to(this.zone[at(x, y)]) })).map((i): Cell => [i % W, Math.floor(i / W)])
+    this.feet = [near(1, (z) => z === 0), ...rooms.map((_, k) => near(2 + k, (z) => z === 0))]
+    // A wall goes up from the first bubble around and back to it.
+    this.bricks = rooms.map((_, k) => { const l = lobes[main.length + k]; const [ax, ay] = [main[0].x - l.x, main[0].y - l.y]; return near(2 + k, (z) => z !== 2 + k && z !== 1).sort((a, b) => turn(a) - turn(b)); function turn([x, y]: Cell) { const [u, w] = [x + 0.5 - l.x, y + 0.5 - l.y]; const c = Math.atan2(u * ay - w * ax, u * ax + w * ay); return -Math.abs(c) } })
+    // Planks where a path crosses, and here and there besides, so a stream is never in anyone's way.
+    const trodden = new Set(paths.flat().map((c) => at(...c)))
+    this.planks = rooms.map((r) => r.run.map((c, k) => (trodden.has(at(...c)) || k % 4 === 2 ? k : -1)).filter((k) => k >= 0))
+    this.posts = [...paths.slice(this.plan.outside).map((p) => p[p.length >> 1]), ...rooms.flatMap((r) => r.homes.map(([x, y]): Cell => [x, Math.min(H - 1, y + 2)]))].filter((c, k, all) => c && this.zone[at(...c)] && all.findIndex((o) => o && o[0] === c[0] && o[1] === c[1]) === k)
+    // Three rafts, on whatever dry ground is nearest once there's a lake in the middle.
+    const taken = new Set([...v.plots.flatMap((p) => [...HOUSE, [0, 2]].map(([a, b]) => at(p.x + a, Math.min(H - 1, p.y + b)))), ...rooms.flatMap((r) => r.homes.flatMap(([x, y]) => [...HOUSE, [0, 2]].map(([a, b]) => at(x + a, Math.min(H - 1, y + b)))))])
+    const beds: { cells: Cell[]; far: number }[] = []
+    for (let y = TOP + 1; y < H - 1; y++) for (let x = 0; x < W - 2; x++) {
+      const cells = [0, 1, 2, 3, 4, 5].map((k): Cell => [x + (k % 3), y + Math.floor(k / 3)])
+      if (cells.every((c) => this.plan.lake(c[0] + 0.5, c[1] + 0.5) > 0.6 && !taken.has(at(...c)))) beds.push({ cells, far: Math.hypot(x + 1 - main[0].x, (y - main[0].y) * 1.4) })
+    }
+    this.rafts = []
+    for (const o of beds.sort((a, b) => a.far - b.far)) if (this.rafts.length < 18 && o.cells.every(([x, y]) => this.rafts.every(([a, b]) => Math.abs(a - x) > 2 || Math.abs(b - y) > 2))) this.rafts.push(...o.cells)
+  }
+  protected hearth() { return this.plan }
+  protected left(v: Valley) { return v.polluted!.left }
+  protected urgent(what?: What) { return what === 'mend' || what === 'raft' }
+  protected idle() { return false }
+  protected most(v: Valley): number { return v.phase === 'gold' || v.phase === 'flood' ? 34 : v.phase === 'after' ? 28 : 22 }
+  protected extra(): Cell[] { return this.plan.rooms.flatMap((r, k) => r.homes.flatMap(([x, y], n): Cell[] => (this.done.has(homeKey(k, n)) ? [[x, Math.min(H - 1, y + 2)]] : []))) }
+  /** Before there's a cabin, beside the spring. */
+  protected shelter(): Cell[] { return SIDES.map(([a, b]): Cell => [this.plan.pot[0] + a, this.plan.pot[1] + b]).filter(([x, y]) => x >= 0 && x < W && y < H && this.foot[at(x, y)]) }
+  /** Nobody goes back to the houses outside once they've moved in under the glass. */
+  protected built(v: Valley) { const all = super.built(v); const kept = all.filter((h) => !h.worn); return kept.length && v.phase !== 'grow' && v.phase !== 'build' ? kept : all }
+
+  // ---- Which part of the bubble is finished ---------------------------------------
+  closed(k: number) { return this.bricks[k].every((_, n) => this.done.has(brickKey(k, n))) }
+  glazed(k: number) { let n = 0; while (n < PANES && this.done.has(paneKey(k, n))) n++; return n / PANES }
+  joined(k: number) { return this.done.has(joinKey(k)) }
+  opened(k: number) { return this.done.has(openKey(k)) }
+  dug(k: number) { return this.plan.rooms[k].run.every((_, n) => this.done.has(runKey(k, n))) }
+  /** Is this spot under finished glass? */
+  indoors(v: Valley, w: { x: number; y: number }) { const z = this.zone[at(Math.max(0, Math.min(W - 1, Math.round(w.x))), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))]; return !this.broken && ((z === 1 && sealed(v)) || (z > 1 && !!this.one[z - 2])) }
+
+  protected bars(i: number, j: number) {
+    const [a, b] = [this.zone[i], this.zone[j]]
+    if (a === b || this.broken) return false
+    const stands = (z: number) => (z === 0 ? false : z === 1 ? this.walled : this.shut[z - 2])
+    if (a && b) return !stands(a) || !stands(b) ? stands(a) || stands(b) : false
+    if (!stands(a || b)) return false
+    const [p, q] = this.plan.gate.map((c) => at(...c))
+    return !((i === p && j === q) || (i === q && j === p))
+  }
+
+  private blocked(w: Walker) {
+    const tile = (x: number, y: number) => (x < 0 || x > W - 1 || y > H - 1 ? -1 : at(Math.round(x), Math.max(TOP, Math.round(y))))
+    let from = tile(w.x, w.y)
+    return w.path.some(([x, y]) => { const [i, j] = [from, tile(x, y)]; from = j; return i >= 0 && j >= 0 && i !== j && this.bars(i, j) })
+  }
+
+  // ---- The map as it is now ------------------------------------------------
+  protected survey(v: Valley) {
+    const { plan, foot, hot, pool } = this
+    const p = v.polluted!
+    foot.fill(0)
+    hot.fill(0)
+    pool.fill(0)
+    this.walled = progress(v) >= WALL
+    this.broken = p.jet > 0 || v.phase === 'after'
+    this.shut = plan.rooms.map((_, k) => this.closed(k))
+    this.one = plan.rooms.map((_, k) => this.joined(k))
+    // Whoever was on their way when a wall went up has to go around.
+    for (const w of this.workers) if (this.blocked(w)) this.drop(w)
+    this.seenAt = this.soft
+    const high = surge(v, this.soft)
+    for (let i = TOP * W; i < N; i++) {
+      const [x, y] = [i % W, Math.floor(i / W)]
+      this.foul[i] = poison(v, x + 0.5, y + 0.5, this.soft, this.arrives[i]) > 0 ? 1 : 0
+      if (v.standing.some((o) => ring(o, x, y) === 0) || (high > 0 && tide(v, x + 0.5, y + 0.5) < high + 0.06)) continue
+      foot[i] = 1
+      if (pooled(v, x, y)) { foot[i] = 0; pool[i] = 1 }
+    }
+    const wet = (c: Cell) => { foot[at(...c)] = 0; pool[at(...c)] = 1 }
+    plan.pond.forEach(wet)
+    plan.rooms.forEach((r, k) => {
+      if (this.opened(k)) wet(r.spring)
+      if (this.dug(k)) r.run.forEach((c, n) => { if (!this.done.has(plankKey(k, n))) wet(c) })
+    })
+    this.rafts.forEach((c, k) => { if (this.done.has(raftKey(k))) { foot[at(...c)] = 1; pool[at(...c)] = 0 } })
+    if (this.done.has(KILN)) foot[at(...plan.kiln)] = 0
+    const wall = ([x, y]: Cell) => { for (const [a, b] of HOUSE) foot[at(x + a, y + b)] = 0 }
+    for (const h of v.houses) if (this.house(houseKey(h.plot, h.since)) === 1) wall([v.plots[h.plot].x, v.plots[h.plot].y])
+    plan.rooms.forEach((r, k) => r.homes.forEach((c, n) => { if (this.done.has(homeKey(k, n))) wall(c) }))
+    if (p.flows.length) {
+      const [now, soon] = [lava(v, this.soft).hot, lava(v, this.soft + 2.5).hot]
+      for (let i = TOP * W; i < N; i++) { if (now[i] >= 0) hot[i] = 1; if (now[i] >= 0 || soon[i] >= 0) foot[i] = 0 }
+    }
+  }
+  /** The poison creeps, waves come and go, and the lake sinks. */
+  protected shifted(v: Valley) {
+    const p = v.polluted!
+    return this.walled !== progress(v) >= WALL || Math.abs(this.soft - this.seenAt) > (p.wave || p.flows.length ? 0.5 : v.phase === 'after' || v.phase === 'flood' ? 2 : 4)
+  }
+
+  // ---- What there is to do -------------------------------------------------
+  protected wanted(v: Valley, past = false): Task[] {
+    const out: Task[] = []
+    const { plan } = this
+    const p = v.polluted!
+    const add = (what: What, key: string, [x, y]: Cell, takes: number, on = false, room = -1) => {
+      if (this.done.has(key)) return false
+      out.push({ key, x, y, takes, what, on, perch: what === 'pane' ? this.spot(room) ?? undefined : undefined })
+      return true
+    }
+    const some = (list: [What, string, Cell, number][], most: number) => { let n = 0; for (const [what, key, c, takes] of list) if (past || n < most) { if (add(what, key, c, takes)) n++ } else break }
+    const golden = v.phase !== 'grow' && v.phase !== 'build'
+    if (p.drains === null && v.phase === 'after') { some(this.rafts.map((c, k) => ['raft', raftKey(k), c, 0.6]), 8); if (!past) return out }
+    const graves = () => v.yard.forEach((_, k) => add('grave', graveKey(k), v.graves[k], 1))
+    if (p.hole && (past ? v.hour > p.hole.hour + 26 : this.soft > p.hole.hour + 3)) add('mend', mendKey(p.hole.hour), this.foot2([p.hole.x, p.hole.y], 0), 3)
+    if (v.phase === 'flood' && !past) return out
+    if (famished(v) && !past) { graves(); return out }
+    if ((v.blaze || choking(v) > 0.4) && !past) return out
+    if (v.fell !== null && (golden || v.hour > v.fell + 8)) add('kiln', KILN, plan.kiln, 2)
+    if (v.fell !== null) some(v.rubble.slice(0, golden ? v.rubble.length : cleared(v)).map((c) => ['clear', clearKey(at(...c)), c, 0.5]), 7)
+    if (v.phase !== 'grow') v.roads.forEach((r, n) => some(r.map((c, k) => ['road', roadKey(n, k), c, 0.4]), 4))
+    for (const h of v.houses) {
+      const q = v.plots[h.plot]
+      const door: Cell = [q.x, Math.min(H - 1, q.y + 2)]
+      add('house', houseKey(h.plot, h.since), door, 3, true)
+      if (golden && h.worn && !past) continue
+      if (!h.worn && v.again) add('patch', patchKey(h.plot, v.again), door, 2, true)
+      if (this.done.has(houseKey(h.plot, h.since)) || past) {
+        some(v.paths[h.plot].map((c, k) => ['path', pathKey(h.plot, k), c, 0.3]), 3)
+        for (const o of p.roofs) if (o.plot === h.plot && o.hour > h.since) add('patch', roofKey(o.plot, o.hour), door, 1.5, true)
+      }
+    }
+    v.farms.forEach((f, n) => { if (f.opened !== null && (!f.weeds || past)) some(f.cells.slice(0, Math.floor((v.hour - f.opened) / 3) + 1).map((c, k) => ['field', fieldKey(n, k), c, 0.8]), 2) })
+    graves()
+    if (v.phase === 'gold' || past) this.expand(v, past, add, some)
+    return out
+  }
+  /** One geyser at a time: it's opened, walled in, glazed, and then joined to what's already there. */
+  private expand(v: Valley, past: boolean, add: (what: What, key: string, c: Cell, takes: number, on?: boolean, room?: number) => boolean, some: (list: [What, string, Cell, number][], most: number) => void) {
+    const late = v.phase === 'flood' || v.phase === 'after'
+    v.polluted!.wakes.forEach((from, k) => {
+      if (!late && (v.rings < from || (k > 0 && this.glazed(k - 1) < 1 && !past))) return
+      const r = this.plan.rooms[k]
+      add('open', openKey(k), r.spring, 1.5)
+      if (!past && !this.opened(k)) return
+      if (!past && v.rings < from + 0.15) return
+      some(this.bricks[k].map((c, n) => ['brick', brickKey(k, n), c, 0.3]), 12)
+      if (!past && !this.closed(k)) return
+      for (let n = 0, open = 0; n < PANES && (past || open < 6); n++) if (add('pane', paneKey(k, n), this.foot2(this.spot(k) ?? [this.bricks[k][n % this.bricks[k].length][0], 0], k + 1), 0.9, false, k)) open++
+      if (!past && this.glazed(k) < 1) return
+      add('join', joinKey(k), this.seam(k), 1.2)
+      if (!past && !this.joined(k)) return
+      some(this.planks[k].map((n) => ['bridge', plankKey(k, n), r.run[n], 0.5]), 4)
+      some(r.run.map((c, n) => ['dig', runKey(k, n), c, 0.4]), 6)
+      r.homes.forEach(([x, y], n) => add('raise', homeKey(k, n), [x, Math.min(H - 1, y + 2)], 3, true))
+      if (k === this.plan.rooms.length - 1) some(this.posts.map((c, n) => ['lantern', lampKey(n), c, 0.5]), 3)
+      some(r.bed.map((c, n) => ['field', bedKey(k, n), c, 0.8]), 2)
+    })
+  }
+  /** Where to stand below something high up, given in tiles. */
+  private foot2([x]: [number, number], part: number): Cell { const all = this.feet[part]?.length ? this.feet[part] : [this.plan.gate[0]]; return all.reduce((a, b) => (Math.abs(b[0] + 0.5 - x) * 3 - b[1] < Math.abs(a[0] + 0.5 - x) * 3 - a[1] ? b : a)) }
+  /** Where a room touches the first bubble. */
+  private seam(k: number): Cell { const [run] = [this.plan.rooms[k].run]; return run.find((c) => this.zone[at(...c)] === 2 + k) ?? this.plan.rooms[k].spring }
+
+  // ---- Everyday life -------------------------------------------------------
+  protected shelters(v: Valley, w: Walker) { return raining(v) && !this.indoors(v, w) && this.soft > v.polluted!.rain!.from + 0.5 && !this.urgent(w.job?.what) }
+  asleep(v: Valley, id: number) { return !(v.phase === 'after' && v.polluted!.drains === null) && super.asleep(v, id) }
+  /** Bushes with clean berries on them. */
+  up(v: Valley): number[] { void v; return this.plan.growth.map((_, k) => k).filter((k) => { const g = this.plan.growth[k]; const i = at(Math.floor(g.x), Math.min(H - 1, Math.floor(g.y))); return g.bush && !this.foul[i] && this.foot[i] === 1 && !this.picked.has(k) }) }
+  protected plant(k: number): Cell { const g = this.plan.growth[k]; return [Math.floor(g.x), Math.min(H - 1, Math.floor(g.y))] }
+
+  protected choose(v: Valley, w: Walker, luck: number) {
+    const p = v.polluted!
+    if (v.phase === 'after' && p.drains === null) {
+      // Onto the rafts, before the water gets there.
+      const dry = this.rafts.filter((_, k) => this.done.has(raftKey(k)))
+      if (this.work(w)) return
+      if (dry.length && this.task(w, 'queue', this.pick(dry, w, 'raft'), 8 + luck * 20, true)) return
+      w.busy = 2
+      return
+    }
+    if (this.night(v, w, luck)) return
+    if (w.load === 'stone' || w.load === 'glass' || w.load === 'sand') { this.deliver(v, w); return }
+    if (this.work(w)) return
+    if (this.scrape(v, w, luck)) return
+    const busy = hauling(v) || (v.phase === 'gold' && this.raising() >= 0 && !p.wave && !raining(v))
+    const cutters = this.workers.filter((o) => o !== w && (o.job?.what === 'cut' || (o.load && /stone|sand|glass/.test(o.load)))).length
+    if (busy && !w.ill && cutters < Math.min(9, Math.ceil(living(v).length / 10)) && (v.fell === null || this.done.has(KILN)) && this.task(w, 'cut', this.plan.pit, 2.5)) return
+    // Where a clean geyser has turned the ground green, there's something to gather while it lasts.
+    const fresh = p.gush.filter((g) => this.soft > g.from + 8 && this.soft < g.from + 60)
+    if (fresh.length && luck < 0.45 && !w.ill && !p.wave && !raining(v)) {
+      const g = fresh[Math.floor(luck * 97) % fresh.length]
+      const spot: Cell = [Math.round(g.x + (noise('ga', this.clock, w.who) - 0.5) * g.size), Math.round(g.y + 1 + (noise('gb', this.clock, w.who) - 0.5) * g.size * 0.7)]
+      if (spot[0] >= 0 && spot[0] < W && spot[1] > TOP && spot[1] < H && !this.foul[at(...spot)] && this.task(w, 'tend', spot, 3 + luck * 6)) return
+    }
+    // With a room to finish, nobody dawdles.
+    const rest = this.raising() >= 0 ? 0.3 : 1
+    const plots = v.farms.flatMap((f, n) => (f.opened !== null && !f.weeds ? f.cells.filter((_, k) => this.done.has(fieldKey(n, k))) : [])).concat(this.plan.rooms.flatMap((r, k) => r.bed.filter((_, n) => this.done.has(bedKey(k, n)))))
+    if (plots.length && luck < 0.7 && !w.ill && this.task(w, 'tend', this.pick(plots, w, 'hoe'), this.slow > 1 ? (14 + luck * 40) * rest : 2 * rest)) return
+    if (luck < 0.85 && this.task(w, 'warm', this.pick(this.plan.pond, w, 'bank'), (4 + luck * 9) * rest)) return
+    if (this.task(w, 'stroll', this.pick(this.doors(v), w, 'door'), (1.5 + luck * 4) * rest, true)) return
+    w.busy = 2
+  }
+  /** The room that's going up now, or -1. */
+  raising() { return this.plan.rooms.findIndex((_, k) => this.opened(k) && !this.joined(k)) }
+  /** Is it glass they need now, or still stone? */
+  private glassy(v: Valley) { const k = this.raising(); return v.phase === 'gold' ? k >= 0 && this.closed(k) : progress(v) >= WALL }
+  /** Sand to the fire, stone to the wall, and glass up a ladder to where it goes. */
+  private deliver(v: Valley, w: Walker) {
+    const o = v.old!
+    if (w.load === 'sand') { const fire: Cell = v.fell === null ? [o.x + 4, Math.min(H - 1, o.y + 6)] : this.plan.kiln; if (this.task(w, 'melt', fire, 2.5)) return }
+    else {
+      const room = v.phase === 'gold' ? this.raising() : -1
+      const perch = w.load === 'glass' ? this.spot(room) : null
+      const to = perch ? this.foot2([perch[0] / 16, 0], room + 1) : this.near(this.feet[room + 1], w)
+      if (this.task(w, 'stack', to, perch ? 4 : 1.2)) { if (perch) w.job!.perch = perch; return }
+    }
+    w.load = undefined
+  }
+  protected finished(v: Valley, w: Walker, j: Task) {
+    if (j.what === 'stack') w.load = undefined
+    else if (j.what === 'cut') w.load = this.glassy(v) ? 'sand' : 'stone'
+    else if (j.what === 'melt') w.load = 'glass'
+  }
+}

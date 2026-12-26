@@ -20,6 +20,8 @@ export interface Sea extends Perils {
   strip: { plot: number; step: number }[]
   /** How far the sea has run out, from 0 to 1. */
   dry: number
+  /** Corners of the houses under it, if it came after the polluted age. Otherwise there's a golden city down there. */
+  drowned?: Cell[]
 }
 /** Steps in turning the town into gardens. */
 export const STEPS = 9
@@ -28,7 +30,7 @@ export const BRISK = 1.55
 
 export const planOf = (v: Valley): SeaPlan => laySea(v.seed, v.old!)
 
-/** The age of water begins with whoever is left on the pyramid. */
+/** The age of water begins with whoever is left on the pyramid, or on the rafts beside a broken bubble. */
 export function newSea(from: Valley): Valley {
   const old = { ...from.site }
   const plan = laySea(from.seed, old)
@@ -44,6 +46,7 @@ export function newSea(from: Valley): Valley {
   v.peak = 5
   v.founded = hour
   v.sea = { planks: plan.start.map((c): [number, number] => [at(...c), hour]), left: [], gale: null, torn: [], begun: plan.isles.map(() => null), turns: [], strip: [], dry: 0 }
+  if (from.polluted) v.sea.drowned = from.houses.map((h): Cell => [from.plots[h.plot].x, from.plots[h.plot].y])
   v.nextEvent = hour + Math.round((6 + noise(v.seed, 'early') * 1.4) * DAY)
   return v
 }

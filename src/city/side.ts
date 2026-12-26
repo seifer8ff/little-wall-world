@@ -5,6 +5,8 @@ import { COLOR, canvas, css, pic, type Pic } from '../view/art'
 import { LOOKS } from './crew'
 import { LAST } from './blaze'
 import { blow } from './sea'
+import type { WonderKind } from '../wonders/land'
+import { choking } from './polluted'
 import { HEIGHT, Seats, WIDTH, type Seat } from './seats'
 import { ashen } from './magma'
 import { mist } from './perils'
@@ -27,7 +29,7 @@ export function stateOf(v: Valley, p: Person): State {
   if (starving > 0.35 && noise('thin', p.id) < (starving - 0.2) * 1.15) return 'hungry'
   if (noise('chill', p.id) < (snow(v) - 0.2) * 1.4) return 'cold'
   if (v.blaze?.alight.some((a) => a.id === p.id && v.hour >= a.hour && v.hour < a.hour + LAST)) return 'burning'
-  if ((p.soot && v.hour < p.soot) || noise('soot', p.id) < ashen(v) - 0.2 || (v.magma && v.phase === 'flood' && noise('soot', p.id) < v.magma.gloom)) return 'sooty'
+  if ((p.soot && v.hour < p.soot) || noise('soot', p.id) < Math.max(ashen(v), choking(v)) - 0.2 || (v.magma && v.phase === 'flood' && noise('soot', p.id) < v.magma.gloom)) return 'sooty'
   return v.phase === 'gold' && noise('glad', p.id) < v.rings / 6 ? 'glad' : ''
 }
 
@@ -60,9 +62,10 @@ export class Side {
     [this.faces, this.fg] = canvas(WIDTH, HEIGHT)
   }
 
-  draw(v: Valley, now: number, dark = 0, sleeps: (id: number) => boolean = () => false) {
+  /** `wonder` is a picture of it as it stands, for one that isn't built stone by stone. */
+  draw(v: Valley, now: number, dark = 0, sleeps: (id: number) => boolean = () => false, wonder: Pic | null = null) {
     this.sleeps = sleeps
-    this.progress(v)
+    this.progress(v, wonder)
     if (now - this.was < 50) return
     const dt = Math.min(0.3, (now - this.was) / 1000)
     this.was = now
@@ -92,14 +95,23 @@ export class Side {
     g.restore()
   }
 
-  private progress(v: Valley) {
+  private progress(v: Valley, own: Pic | null) {
     const p = progress(v)
     const key = `${v.seed},${Math.floor(p * 200)}`
-    if (key === this.wonder) return
+    if (key === this.wonder && own === this.own) return
     this.wonder = key
+    this.own = own
     const g = this.g
     g.clearRect(0, 0, 158, TOP - 8)
-    const b = building(v.site.kind)
+    if (own) g.drawImage(own, 79 - own.width, 10, own.width * 2, own.height * 2)
+    else this.stones(g, v.site.kind, p)
+    if (p) letters(g, `${Math.floor(p * 100)}%`, 79, 152, 4, css('S'))
+    g.fillStyle = css('b')
+    g.fillRect(14, 188, 130, 4)
+  }
+  private own: Pic | null = null
+  private stones(g: CanvasRenderingContext2D, kind: WonderKind, p: number) {
+    const b = building(kind)
     // Whole, whatever its width.
     const z = Math.min(4, Math.floor(150 / b.art.width))
     const top = 14 + (4 - z) * 16
@@ -108,9 +120,6 @@ export class Side {
     g.drawImage(b.art, left, top, b.art.width * z, b.art.height * z)
     g.globalAlpha = 1
     for (const s of b.stones.slice(0, Math.floor(b.stones.length * p + 1e-6))) g.drawImage(b.art, s.x * 2, s.y * 2, 2, 2, left + s.x * 2 * z, top + s.y * 2 * z, 2 * z, 2 * z)
-    if (p) letters(g, `${Math.floor(p * 100)}%`, 79, 152, 4, css('S'))
-    g.fillStyle = css('b')
-    g.fillRect(14, 188, 130, 4)
   }
 
   private people(v: Valley, dt: number) {
@@ -217,12 +226,12 @@ export class Side {
     const danger = threat(v)
     const want = {
       cold: v.empty === null ? snow(v) : 0,
-      flood: danger?.kind === 'flood' ? danger.level : 0,
+      flood: danger?.kind === 'flood' && !v.polluted ? danger.level : 0,
       storm: v.empty !== null ? 0 : v.sea?.wave ? (v.hour < v.sea.wave.hit - 5 ? 0 : 1) : v.sea?.spout ? 0.6 : blow(v),
       fog: v.empty === null ? mist(v) : 0,
       sand: v.empty === null ? (stormy(v) ? 0.25 + drifts(v) * 0.75 : drifts(v) * 0.8) : 0,
       hunger: v.empty === null ? hunger(v) : 0,
-      ash: v.empty === null ? Math.max(ashen(v), v.phase === 'flood' ? v.magma?.gloom ?? 0 : 0) : 0,
+      ash: v.empty === null ? Math.max(ashen(v), choking(v), v.phase === 'flood' ? v.magma?.gloom ?? 0 : 0) : 0,
     }
     for (const k of ['cold', 'storm', 'flood', 'sand', 'hunger', 'fog', 'ash'] as const) this.deep[k] += (want[k] - this.deep[k]) * Math.min(1, dt * 0.8)
     // Sparks and a red glow from below, while something burns.

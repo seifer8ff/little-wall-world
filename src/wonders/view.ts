@@ -15,10 +15,24 @@ export const ART: Record<WonderKind, { x: number; y: number; w: number; h: numbe
   furnace: { x: 3, y: 8, w: 3, h: 2, scale: 3 },
   angel: { x: 0, y: 4, w: 2, h: 2, scale: 3 },
   tree: { x: 6, y: 6, w: 3, h: 2, scale: 3 },
+  // Not in the pack. It's put together below.
+  bubble: { x: 0, y: 0, w: 2, h: 2, scale: 4 },
 }
 type RGB = [number, number, number]
 const rgb = (c: RGB, m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * m))).join()})`
 
+/** A dome of glass on a ring of stone, in the pack's own colors: ribs, panes, and a door. */
+function dome(): string[][] {
+  return Array.from({ length: 32 }, (_, y) => Array.from({ length: 32 }, (_, x) => {
+    const [u, v] = [(x - 15.5) / 15.5, (26 - y) / 21]
+    if (y > 25) return Math.abs(x - 15.5) > 15 - (y - 26) * 0.4 || y > 30 ? '.' : Math.abs(x - 15.5) < 2.5 ? 'r' : (x + (y > 28 ? 3 : 0)) % 6 === 0 ? 'b' : y === 26 ? 'W' : 'i'
+    const far = Math.hypot(u, v)
+    if (far > 1) return '.'
+    const [row, turn] = [Math.asin(v) * 3.4, (u / Math.sqrt(1 - v * v || 1e-9)) * 3.2]
+    const rib = Math.min(Math.abs(row - Math.round(row)) * 2, Math.abs(turn + row / 2 - Math.round(turn + row / 2)) * 2, Math.abs(turn - row / 2 - Math.round(turn - row / 2)) * 2)
+    return far > 0.93 ? 'W' : rib < 0.26 ? 'i' : 'b'
+  }))
+}
 /** A wonder as loose stones, two tileset pixels wide, so it can rise and fall piece by piece. */
 interface Stone { x: number; y: number }
 class Building {
@@ -27,8 +41,8 @@ class Building {
   readonly rows: number
   constructor(readonly kind: WonderKind) {
     const a = ART[kind]
-    const g: string[][] = Array.from({ length: a.h * 16 }, () => [])
-    for (let ty = 0; ty < a.h; ty++) for (let tx = 0; tx < a.w; tx++) readTile('T', a.x + tx, a.y + ty).forEach((r, y) => g[ty * 16 + y].push(...r))
+    const g: string[][] = kind === 'bubble' ? dome() : Array.from({ length: a.h * 16 }, () => [])
+    if (kind !== 'bubble') for (let ty = 0; ty < a.h; ty++) for (let tx = 0; tx < a.w; tx++) readTile('T', a.x + tx, a.y + ty).forEach((r, y) => g[ty * 16 + y].push(...r))
     // Clear only the black around the outside, so doorways stay dark.
     const open: Cell[] = []
     g.forEach((r, y) => r.forEach((_, x) => { if (!x || !y || x === r.length - 1 || y === g.length - 1) open.push([x, y]) }))

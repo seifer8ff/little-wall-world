@@ -3,6 +3,7 @@ import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { door, given, inside, rafts, rubbleOf, type Golden } from './layout'
 import { planOf } from './sea'
 import { planOf as magmaPlan } from './magma'
+import { planOf as pollutedPlan } from './polluted'
 import { Brigade, type Hand } from './brigade'
 import { DAY, LONG, buried, cleared, crop, depth, famished, hunger, isSick, living, snow, stormy, wet, years, type Valley } from './sim'
 
@@ -722,6 +723,7 @@ const pots = new Map<number, Cell>()
 export function potAt(v: Valley): Cell {
   if (v.sea) return planOf(v).pot
   if (v.magma) return magmaPlan(v).pot
+  if (v.polluted) return pollutedPlan(v).pot
   let found = pots.get(v.seed)
   if (found) return found
   const [x, y] = door(v.plots[0])
@@ -764,6 +766,7 @@ const places = new Map<number, Store | null>()
 export function storeAt(v: Valley): Store | null {
   if (v.sea) return planOf(v).store
   if (v.magma) return magmaPlan(v).store
+  if (v.polluted) return pollutedPlan(v).store
   let found = places.get(v.seed)
   if (found !== undefined) return found
   // Somebody's garden can make way for it.

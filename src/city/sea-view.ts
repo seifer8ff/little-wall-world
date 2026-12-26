@@ -88,6 +88,8 @@ export class SeaView {
     this.show.begin()
     this.plan = planOf(v)
     this.city = golden(v.seed, v.old!, [])
+    const { drowned } = v.sea!
+    if (drowned) this.city = { ...this.city, tiles: [], things: drowned.map(([x, y], n) => ({ x, y, what: 'house', look: n % 3 })) as Golden['things'] }
     this.ghosts = null
     this.keys = []
     this.band = this.laid = ''
@@ -582,12 +584,12 @@ export class SeaView {
     // It breaks up from the top while the rest slides under.
     const lost = this.pyramid.update(1, Math.min(0.9, this.down), 1 + step(Math.min(1, this.down * 3), 5))
     const sunk = this.fall < 0 ? 0 : Math.max(0, this.fall - 0.4) ** 1.7 * 9
-    const z = ART.pyramid.scale * 2
+    const z = ART[old.kind].scale * 2
     const [X, Y] = [old.x * 16, old.y * 16]
     for (const o of lost.slice(0, 40)) {
       const y = Y + o.y * z + sunk
       if (y > Y + LINE) continue
-      view.falling.push({ kind: 'pyramid', s: o, x: X + o.x * z, y, vx: (noise(o.x, o.y, now) - 0.5) * (this.fall < 0 ? 40 : 150), vy: -20 - noise(o.y, now) * (this.fall < 0 ? 20 : 90), floor: Y + LINE - 4 + noise(now, o.x) * 14 })
+      view.falling.push({ kind: old.kind, s: o, x: X + o.x * z, y, vx: (noise(o.x, o.y, now) - 0.5) * (this.fall < 0 ? 40 : 150), vy: -20 - noise(o.y, now) * (this.fall < 0 ? 20 : 90), floor: Y + LINE - 4 + noise(now, o.x) * 14 })
     }
     if (sunk > LINE + 10) { this.pyramid = null; return }
     queue.push({ y: Y + LINE, draw: () => {

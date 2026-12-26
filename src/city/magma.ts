@@ -84,7 +84,7 @@ const cooled = (f: Flow, k: number) => (f.stop === null ? Infinity : Math.max(re
 export function lava(v: Valley, hour = v.hour): { hot: Float32Array; cold: Float32Array } {
   const hot = new Float32Array(W * H).fill(-1)
   const cold = new Float32Array(W * H).fill(-1)
-  for (const f of v.magma?.flows ?? []) f.cells.forEach((i, k) => {
+  for (const f of v.magma?.flows ?? v.polluted?.flows ?? []) f.cells.forEach((i, k) => {
     // It stops where it hadn't got to when the mountain gave out.
     if (f.stop !== null && reached(f, k) > f.stop + 4) return
     const since = hour - reached(f, k)
@@ -99,9 +99,9 @@ export function lava(v: Valley, hour = v.hour): { hot: Float32Array; cold: Float
 const burnt = (v: Valley) => { const { hot, cold } = lava(v, v.hour + 8); return (i: number) => hot[i] >= 0 || (cold[i] >= 0 && cold[i] < 5 * DAY) }
 export const bursting = (v: Valley) => v.magma?.flows.find((f) => f.kind === 'burst' && (f.stop === null || v.hour < f.stop)) ?? null
 
-function pour(v: Valley, kind: Flow['kind'], cells: Cell[], pace: number): Flow {
-  const f: Flow = { kind, cells: cells.map((c) => at(...c)), from: v.hour, pace, stop: null }
-  v.magma!.flows.push(f)
+export function pour(flows: Flow[], hour: number, kind: Flow['kind'], cells: Cell[], pace: number): Flow {
+  const f: Flow = { kind, cells: cells.map((c) => at(...c)), from: hour, pace, stop: null }
+  flows.push(f)
   return f
 }
 /** What the mountain does by itself: one river, now and then another, and never the same way for long. */
@@ -109,22 +109,24 @@ function rivers(v: Valley) {
   const m = v.magma!
   const plan = planOf(v)
   const age = v.hour - v.founded!
-  if (age === 15) { pour(v, 'river', plan.rivers[0], 2); once(v, 'lava', 'Lava comes down the mountain', 'bad', 'lava') }
-  if (plan.far && age === 9 * DAY) pour(v, 'far', plan.far, 2.5)
+  if (age === 15) { pour(m.flows, v.hour, 'river', plan.rivers[0], 2); once(v, 'lava', 'Lava comes down the mountain', 'bad', 'lava') }
+  if (plan.far && age === 9 * DAY) pour(m.flows, v.hour, 'far', plan.far, 2.5)
   if (v.hour >= m.shift && !bursting(v) && v.empty === null) {
     m.shift = v.hour + Math.round((13 + roll(v, 'shift') * 6) * DAY)
     if (plan.rivers.length > 1) {
       for (const f of m.flows) if (f.kind === 'river' && f.stop === null) f.stop = v.hour
       m.way = (m.way + 1) % plan.rivers.length
-      pour(v, 'river', plan.rivers[m.way], 2)
+      pour(m.flows, v.hour, 'river', plan.rivers[m.way], 2)
       say(v, 'The lava finds a new path', 'bad', 'river')
     }
     const other = m.flows.find((f) => f.kind === 'far' && f.stop === null)
     if (other) other.stop = v.hour
-    else if (plan.far) pour(v, 'far', plan.far, 2.5)
+    else if (plan.far) pour(m.flows, v.hour, 'far', plan.far, 2.5)
   }
-  m.flows = m.flows.filter((f) => f.stop === null || v.hour < cooled(f, f.cells.length - 1) + CRUST)
+  m.flows = m.flows.filter((f) => !spent(v, f))
 }
+/** Has all of it gone cold, and worn away? */
+export const spent = (v: Valley, f: Flow) => f.stop !== null && v.hour >= cooled(f, f.cells.length - 1) + CRUST
 
 /** Lava breaks out of its bed and comes toward the houses. They pile stones in its way, and more often than not it takes a house all the same. */
 export function breakout(v: Valley): boolean {
@@ -154,7 +156,7 @@ export function breakout(v: Valley): boolean {
     if (path.length < 3 || path.length > 15) continue
     const takes = living(v).length >= 9 && v.houses.length > 4 && roll(v, 'takes') < 0.55
     const cells = takes ? [...path, ...HOUSE.map(([a, b]): Cell => [p.x + a, p.y + b]).sort((a, b) => span(a[0] - goal[0], a[1] - goal[1]) - span(b[0] - goal[0], b[1] - goal[1]))] : path.slice(0, Math.max(2, path.length - 2))
-    const f = pour(v, 'burst', cells, 4)
+    const f = pour(v.magma!.flows, v.hour, 'burst', cells, 4)
     // The stones go up around the place where it would come next.
     const tip = cells[takes ? path.length - 1 : cells.length - 1]
     const ahead = takes ? path[path.length - 1] : path[cells.length]
@@ -302,11 +304,11 @@ export function stir(v: Valley) {
 // ---- The ring -----------------------------------------------------------------------
 export function shards(v: Valley): Cell[] {
   const old = v.old!
-  const plan = planOf(v)
+  const springs = v.magma ? planOf(v).springs : []
   const [w, h] = SIZE[old.kind]
   const out: Cell[] = []
   for (let y = old.y - 1; y <= old.y + h; y++) for (let x = old.x - 3; x < old.x + w + 3; x++) {
-    if (x < 0 || x >= W || y < TOP || y >= H || ring(v.site, x, y) === 0 || plan.springs.some(([a, b]) => x >= a && x < a + 3 && y >= b && y < b + 2)) continue
+    if (x < 0 || x >= W || y < TOP || y >= H || (v.magma && ring(v.site, x, y) === 0) || springs.some(([a, b]) => x >= a && x < a + 3 && y >= b && y < b + 2)) continue
     const r = ring(old, x, y)
     const side = v.way > 0 ? x >= old.x + w : x < old.x
     if (r === 0 || (r === 1 && noise('edge', x, y) < 0.7) || (side && y >= old.y && y < old.y + h && r <= 3 - (noise('spill', x, y) < 0.5 ? 1 : 0))) out.push([x, y])
@@ -340,7 +342,7 @@ export function redraw(v: Valley) {
 export function glow(v: Valley, part: number) {
   const m = v.magma!
   v.rings = part
-  m.flows = m.flows.filter((f) => f.stop === null || v.hour < cooled(f, f.cells.length - 1) + CRUST)
+  m.flows = m.flows.filter((f) => !spent(v, f))
   if (part > 0.12) once(v, 'still', 'The river of lava goes still', 'gold', 'still')
   if (part > 0.4) once(v, 'dig', 'They dig canals for the lava', 'gold', 'dug:0')
   if (part > 1.35) once(v, 'breathes', 'The furnace breathes', 'gold', 'filled:0')
@@ -357,14 +359,17 @@ export function dim(v: Valley, f: number) {
 }
 /** They pack up and go, a few at a time. */
 export function wander(v: Valley, days: number) {
-  const m = v.magma!
-  const people = living(v)
-  m.left = m.left.filter((o) => v.hour - o.hour < DAY)
   if (days > 0.5) once(v, 'leave', 'They leave to find the sun', 'sad', 'leave')
+  setOut(v, v.magma!, days, 0)
+}
+/** People walk off by daylight, a few more every hour, until only this many are left after about four days. */
+export function setOut(v: Valley, from: { left: { id: number; hour: number }[] }, days: number, few: number) {
+  const people = living(v)
+  from.left = from.left.filter((o) => v.hour - o.hour < DAY)
   if (!people.length || ((v.hour % DAY < 5 || v.hour % DAY > 20) && days < 3.7)) return
-  const stay = days > 3.7 ? 0 : Math.ceil(v.peak * (1 - Math.max(0, (days - 0.4) / 3)))
+  const stay = days > 3.7 ? few : Math.max(few, Math.ceil(v.peak * (1 - Math.max(0, (days - 0.4) / 3))))
   if (people.length <= stay) return
-  for (const p of [...people].sort((a, b) => noise(v.seed, 'goes', a.id) - noise(v.seed, 'goes', b.id)).slice(0, people.length - stay)) { v.people[v.people.indexOf(p)] = null; m.left.push({ id: p.id, hour: v.hour }) }
+  for (const p of [...people].sort((a, b) => noise(v.seed, 'goes', a.id) - noise(v.seed, 'goes', b.id)).slice(0, people.length - stay)) { v.people[v.people.indexOf(p)] = null; from.left.push({ id: p.id, hour: v.hour }) }
   while (v.people.length && v.people[v.people.length - 1] === null) v.people.pop()
 }
 /** Is it time for this mushroom, and how grown is it, from 0 to 1? */

@@ -1,20 +1,19 @@
 import { loadArt } from '../view/art'
 import { Bar } from './bar'
 import { calm } from './perils'
+import { hush } from './polluted'
 import { begin, catchUp, clock, early, fromText, join, keep, load, readWorld, remembered, save, steady, toText, type World } from './real'
 import { Side } from './side'
-import { DAY, PHASES, TROUBLE, follow, living, newMagmaValley, newSeaValley, newValley, over, progress, stage, step, villageDay, type Phase, type Valley } from './sim'
+import { DAY, PHASES, TROUBLE, ageOf, follow, living, newMagmaValley, newPollutedValley, newSeaValley, newValley, over, progress, stage, step, villageDay, type Age, type Phase, type Valley } from './sim'
 import { View } from './view'
 
 // The valley on the wall, on the real clock. Holding the message bar opens a menu, with a sped-up copy to play with.
 const $ = (id: string) => document.getElementById(id)!
 const asked = Number(new URLSearchParams(location.search).get('seed'))
 /** Each age can be begun by itself, in the copy. */
-const BEGIN = { land: newValley, water: newSeaValley, magma: newMagmaValley }
-type AgeName = keyof typeof BEGIN
+const BEGIN: Record<Age, (seed: number) => Valley> = { land: newValley, water: newSeaValley, magma: newMagmaValley, polluted: newPollutedValley }
 const param = new URLSearchParams(location.search).get('age') ?? ''
-const first: AgeName = param in BEGIN ? (param as AgeName) : 'land'
-const ageOf = (v: Valley | null): AgeName => (v?.magma ? 'magma' : v?.sea ? 'water' : 'land')
+const first: Age = param in BEGIN ? (param as Age) : 'land'
 
 declare const __BUILD__: string
 /** The world everyone sees, or null where there isn't one and this browser keeps a valley of its own. */
@@ -52,10 +51,12 @@ let falling = 0
 Object.defineProperty(window, 'valley', { get: () => trial ?? real.valley })
 
 const PARTS: Record<Phase, string> = { grow: '', build: 'Building', gold: 'Golden age', flood: 'The flood', after: 'The next age' }
+/** What the end is called, where it isn't a flood. */
+const ENDS: Record<Age, Partial<Record<Phase, string>>> = { land: {}, water: { flood: 'The sea runs out', after: 'They leave' }, magma: { flood: 'Ash', after: 'The first snow' }, polluted: { flood: 'The last geyser', after: 'The lake' } }
 const STAGES = { camp: 'First cabin', hamlet: 'Hamlet', village: 'Village', city: 'City', golden: 'Golden age' }
 /** Years of eight days, as on the side panel. */
 const when = (v: Valley) => { const d = villageDay(v); return !d ? '' : d <= 8 ? `Day ${d} · ` : `Year ${Math.floor((d - 1) / 8) + 1}, day ${((d - 1) % 8) + 1} · ` }
-const describe = (v: Valley) => `${when(v)}${v.empty !== null ? 'Nobody left' : ((v.sea && { flood: 'The sea runs out', after: 'They leave' }[v.phase as string]) || (v.magma && { flood: 'Ash', after: 'The first snow' }[v.phase as string])) || PARTS[v.phase] || STAGES[stage(v)]}`
+const describe = (v: Valley) => `${when(v)}${v.empty !== null ? 'Nobody left' : ENDS[ageOf(v)][v.phase] || PARTS[v.phase] || STAGES[stage(v)]}`
 
 async function start() {
   await Promise.all([loadArt(), arrive()])
@@ -93,9 +94,7 @@ async function start() {
     gold: () => skipTo((v) => v.phase === 'gold'),
     end: () => skipTo((v) => v.phase === 'flood'),
     next: () => restart(trial!.seed + 1),
-    land: () => restart(trial!.seed, 'land'),
-    water: () => restart(trial!.seed, 'water'),
-    magma: () => restart(trial!.seed, 'magma'),
+    ...Object.fromEntries((Object.keys(BEGIN) as Age[]).map((age) => [age, () => restart(trial!.seed, age)])),
   }
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-jump]')) b.onclick = () => jumps[b.dataset.jump!]()
   // Trouble on demand, in whatever valley is on the screen.
@@ -111,7 +110,7 @@ async function start() {
       return
     }
     if (id === 'gone') { for (const p of living(trial!)) trial!.people[trial!.people.indexOf(p)] = null; trial!.people = []; trial!.empty = trial!.hour; trial!.news.push({ hour: trial!.hour, text: 'The houses stand empty', kind: 'sad' }) }
-    else { trial!.cold = trial!.blight = trial!.fever = trial!.storm = trial!.high = null; calm(trial!); if (trial!.magma) trial!.magma.ash = null; TROUBLE[id](trial!) }
+    else { trial!.cold = trial!.blight = trial!.fever = trial!.storm = trial!.high = null; calm(trial!); if (trial!.magma) trial!.magma.ash = null; if (trial!.polluted) hush(trial!.polluted); TROUBLE[id](trial!) }
     trial!.nextEvent = Math.max(trial!.nextEvent, trial!.hour + 9 * DAY)
   }
   const speeds = [...document.querySelectorAll<HTMLButtonElement>('[data-speed]')]
@@ -200,7 +199,7 @@ async function start() {
     const hours = !trial ? clock(real, Date.now()) : speed < 1 ? trial.hour + carry : null
     view.draw(v, now, trial ? speed / 5 : 1, trial ? (speed < 1 ? 20 : 1) : 400, hours)
     view.aim(v)
-    side.draw(v, now, view.dark, (id) => view.hands(v).asleep(v, id))
+    side.draw(v, now, view.dark, (id) => view.hands(v).asleep(v, id), v.polluted ? view.polluted.portrait(v) : null)
     bar.update(v, now, (waits) => view.ready(v, waits))
     if (trial) { $('day').textContent = describe(v); suit() }
     const took = performance.now() - began

@@ -2,6 +2,7 @@ import { noise, span } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { lay, planOf } from './sea'
 import { lava, planOf as magmaPlan } from './magma'
+import { planOf as pollutedPlan } from './polluted'
 import { struck } from './sea-plan'
 import { DAY, LONG, SAND, crop, die, living, once, roll, say, harsh, sound, wet, type House, type Valley } from './sim'
 
@@ -57,8 +58,8 @@ function fuel(v: Valley): Float64Array {
   const out = new Float64Array(W * H)
   const set = (c: Cell, f: number) => { if (c[0] >= 0 && c[0] < W && c[1] >= TOP && c[1] < H) out[at(...c)] = f }
   if (v.sea) for (const [i, hour] of v.sea.planks) out[i] = v.blaze!.from - hour < BUILT ? 0 : 0.7
-  else if (v.magma) {
-    // Bare rock doesn't burn. Moss and mushrooms near the houses do, a little.
+  else if (v.magma || v.polluted) {
+    // Bare rock doesn't burn, and neither does poisoned ground. Whatever grows near the houses does, a little.
     for (const h of v.houses) { const p = v.plots[h.plot]; for (let y = -1; y < 3; y++) for (let x = -1; x < 3; x++) set([p.x + x, p.y + y], 0.3) }
     for (const h of v.houses) for (const o of v.plots[h.plot].yard) set([o.x, o.y], 0.8)
   } else {
@@ -75,13 +76,14 @@ function fuel(v: Valley): Float64Array {
     const { store, pot } = planOf(v)
     for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set([store.x + x, store.y + y], 0)
     set(pot, 0)
-  } else if (v.magma) {
-    const { store, pot, springs } = magmaPlan(v)
+  } else if (v.magma || v.polluted) {
+    const { store, pot } = v.magma ? magmaPlan(v) : pollutedPlan(v)
+    const wet = v.magma ? magmaPlan(v).springs.flatMap(([x, y]) => Array.from({ length: 6 }, (_, k): Cell => [x + (k % 3), y + Math.floor(k / 3)])) : pollutedPlan(v).pond
     for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set([store.x + x, store.y + y], 0)
     set(pot, 0)
-    for (const [x, y] of springs) for (let k = 0; k < 6; k++) set([x + (k % 3), y + Math.floor(k / 3)], 0)
+    for (const c of wet) set(c, 0)
     const { hot } = lava(v)
-    for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || hot[i] >= 0 || ring(v.site, x, y) === 0 || v.standing.some((o) => ring(o, x, y) === 0)) out[i] = 0 }
+    for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || hot[i] >= 0 || (v.magma && ring(v.site, x, y) === 0) || v.standing.some((o) => ring(o, x, y) === 0)) out[i] = 0 }
   } else {
     for (const h of v.houses) for (const c of v.paths[h.plot]) set(c, 0.16)
     for (const c of [...v.roads.flat(), ...v.lanes]) set(c, 0.05)

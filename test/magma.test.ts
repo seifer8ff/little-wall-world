@@ -50,7 +50,8 @@ describe('the age of magma', () => {
       later += Math.max(0, died - 1)
       lasts.push(v.hour / DAY)
       const next = follow(v)
-      expect(next.seed).toBe(seed + 1)
+      expect(next.seed).toBe(seed)
+      expect(next.polluted).toBeTruthy()
       expect(next.magma ?? next.sea).toBeUndefined()
     }
     expect(first).toBeLessThan(16)
