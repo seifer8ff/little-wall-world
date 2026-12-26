@@ -99,12 +99,14 @@ export class Side {
     const g = this.g
     g.clearRect(0, 0, 158, TOP - 8)
     const b = building(v.site.kind)
-    const z = 4
+    // Whole, whatever its width.
+    const z = Math.min(4, Math.floor(150 / b.art.width))
+    const top = 14 + (4 - z) * 16
     const left = 79 - (b.art.width * z) / 2
     g.globalAlpha = p ? 0.3 : 0.2
-    g.drawImage(b.art, left, 14, b.art.width * z, b.art.height * z)
+    g.drawImage(b.art, left, top, b.art.width * z, b.art.height * z)
     g.globalAlpha = 1
-    for (const s of b.stones.slice(0, Math.floor(b.stones.length * p + 1e-6))) g.drawImage(b.art, s.x * 2, s.y * 2, 2, 2, left + s.x * 2 * z, 14 + s.y * 2 * z, 2 * z, 2 * z)
+    for (const s of b.stones.slice(0, Math.floor(b.stones.length * p + 1e-6))) g.drawImage(b.art, s.x * 2, s.y * 2, 2, 2, left + s.x * 2 * z, top + s.y * 2 * z, 2 * z, 2 * z)
     if (p) letters(g, `${Math.floor(p * 100)}%`, 79, 152, 4, css('S'))
     g.fillStyle = css('b')
     g.fillRect(14, 188, 130, 4)
