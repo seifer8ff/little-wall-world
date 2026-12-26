@@ -15,13 +15,13 @@ export interface Walker extends Hand {
   job: Task | null
   /** Walking off the map for good. */
   going?: boolean
-  load?: 'in' | 'home' | 'stone' | 'sand' | 'glass' | 'lantern'
+  load?: 'pail' | 'in' | 'home' | 'stone' | 'sand' | 'glass' | 'lantern'
   sacks?: number
   /** Which color of lantern. */
   tint?: number
 }
 export type What = 'house' | 'patch' | 'path' | 'road' | 'field' | 'grave' | 'dike' | 'fill' | 'sweep' | 'clear' | 'strip' | 'dig' | 'bridge' | 'raise'
-  | 'tend' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit' | 'stroll' | 'warm' | 'cut' | 'melt' | 'stack' | 'lantern' | 'open' | 'brick' | 'pane' | 'join' | 'kiln' | 'mend' | 'raft' | 'scrub'
+  | 'tend' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit' | 'stroll' | 'warm' | 'cut' | 'melt' | 'stack' | 'lantern' | 'open' | 'brick' | 'pane' | 'join' | 'kiln' | 'mend' | 'raft' | 'scrub' | 'plant' | 'draw' | 'water' | 'rest' | 'lost'
 export interface Task { key: string; x: number; y: number; takes: number; what: What; /** Must they stand on it, or is beside it near enough? */ on: boolean; slot?: number; cap?: number; /** Up a ladder, in pixels on the map. */ perch?: [number, number] }
 
 export const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -29,7 +29,7 @@ const TALL = [[0, 1], [0, -1], [1, 0], [-1, 0]]
 export const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 export const N = W * H
 /** How much sooner some work is taken on, in tiles it's worth walking for it. */
-const FIRST: Partial<Record<What, number>> = { house: 5, raise: 5, open: 5, strip: 3, bridge: 3, kiln: 5, scrub: -5 }
+const FIRST: Partial<Record<What, number>> = { house: 5, raise: 5, open: 5, strip: 3, bridge: 3, kiln: 5 }
 const clampX = (x: number) => Math.max(0, Math.min(W - 1, x))
 
 export abstract class Walkers {
@@ -113,6 +113,12 @@ export abstract class Walkers {
   protected finished(_v: Valley, _w: Walker, _j: Task) {}
   /** Is there a wall between these two tiles? */
   protected bars(_i: number, _j: number) { return false }
+  /** How much further a step onto this tile counts as, for whoever is choosing a way. */
+  protected toll(_i: number) { return 1 }
+  /** Is this person too weak to keep up? */
+  protected weak(_w: Walker) { return false }
+  /** How much sooner this work is taken on, in tiles it's worth walking for it. */
+  protected eager(what: What) { return FIRST[what] ?? 0 }
   /** Is this work that can't wait? */
   protected urgent(_what: What | undefined) { return false }
   /** Does this person want to be under a roof just now? */
@@ -182,11 +188,16 @@ export abstract class Walkers {
     const start = at(clampX(Math.round(w.x)), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
     BACK.fill(-2)
     BACK[start] = -1
-    OPEN[0] = start
-    let end = 1
+    COST.fill(9e4)
+    COST[start] = 0
+    const rows: number[][] = [[start]]
     let found = -1
-    for (let n = 0; n < end; n++) {
-      const i = OPEN[n]
+    // The cheapest way comes first: tiles are looked at in order of how far they are, tolls included.
+    for (let far = 0, n = 0; far < rows.length; n++) {
+      const row = rows[far]
+      if (!row || n >= row.length) { far++; n = -1; continue }
+      const i = row[n]
+      if (COST[i] < far) continue
       if (near(i) && (this.foot[i] || i === start)) { found = i; break }
       const x = i % W
       const y = Math.floor(i / W)
@@ -194,9 +205,11 @@ export abstract class Walkers {
         const [a, b] = [x + dx, y + dy]
         if (a < 0 || a >= W || b < TOP || b >= H) continue
         const j = at(a, b)
-        if (BACK[j] !== -2 || this.bars(i, j) || !(this.foot[j] || (!this.foot[i] && !this.hot[j])) || (!through && heat[j] && j !== goal && !heat[start])) continue
+        const cost = far + this.toll(j)
+        if (COST[j] <= cost || this.bars(i, j) || !(this.foot[j] || (!this.foot[i] && !this.hot[j])) || (!through && heat[j] && j !== goal && !heat[start])) continue
         BACK[j] = i
-        OPEN[end++] = j
+        COST[j] = cost;
+        (rows[cost] ??= []).push(j)
       }
     }
     if (found < 0) return !through && !!this.now?.blaze && this.go(w, [gx, gy], on, true)
@@ -303,7 +316,7 @@ export abstract class Walkers {
   /** Takes on whatever is nearest and has waited longest. */
   protected work(w: Walker): boolean {
     const mine = w.ill ? [] : this.jobs.filter((j) => !this.taken.has(j.key) && !this.done.has(j.key))
-    const cost = (j: Task) => Math.hypot(j.x - w.x, j.y - w.y) - (this.waiting.get(j.key) ?? 0) * 1.2 - (this.urgent(j.what) ? 60 : FIRST[j.what] ?? 0)
+    const cost = (j: Task) => Math.hypot(j.x - w.x, j.y - w.y) - (this.waiting.get(j.key) ?? 0) * 1.2 - (this.urgent(j.what) ? 60 : this.eager(j.what))
     mine.sort((a, b) => cost(a) - cost(b))
     for (const job of mine.slice(0, 4)) {
       if (!this.go(w, [job.x, job.y], job.on)) continue
@@ -322,9 +335,11 @@ export abstract class Walkers {
     this.begun.delete(j.key)
     this.rested.delete(j.key)
     this.changed = true
-    if (['dig', 'strip', 'clear', 'fill', 'dike', 'grave', 'field', 'open', 'join'].includes(j.what)) this.onDig(j.x, j.y)
+    if (['dig', 'strip', 'clear', 'fill', 'dike', 'grave', 'field', 'open', 'join', 'plant'].includes(j.what)) this.onDig(j.x, j.y)
   }
   protected changed = true
+  /** How long work may wait before it counts as done, next to everyone else's. */
+  protected patience = 1
 
   update(v: Valley, dt: number, _golden: unknown = null) {
     if (!this.ready || v.hour - this.hour > 60 || v.hour < this.hour) this.catchUp(v)
@@ -349,7 +364,7 @@ export abstract class Walkers {
       if (harsh(v) < 0.5 && this.dark < 0.5) for (const j of this.jobs) {
         const w = (this.waiting.get(j.key) ?? 0) + passed
         this.waiting.set(j.key, w)
-        if (w > PATIENCE * 7 * this.slow && !this.taken.has(j.key)) { this.finish(j); this.hurried++ }
+        if (w > PATIENCE * 7 * this.slow * this.patience && !this.taken.has(j.key)) { this.finish(j); this.hurried++ }
       }
       this.match(v)
     }
@@ -445,7 +460,7 @@ export abstract class Walkers {
     for (let i = (TOP + 1) * W; i < N; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (near[i] && (x === 0 || x === W - 1 || y === H - 1)) out.push([x, y]) }
     return out
   }
-  private enter(v: Valley, id: number, afar: boolean): Walker {
+  protected enter(v: Valley, id: number, afar: boolean): Walker {
     const p = living(v).find((o) => o.id === id)
     const w: Walker = { who: id, look: p && years(v, p) === 'old' && lookOf(id) !== 10 ? 7 : lookOf(id), x: 0, y: 0, path: [], job: null, busy: 0, working: false, hidden: false, ill: !!p && isSick(v, p), down: false }
     const edge = afar ? this.edges() : []
@@ -514,7 +529,7 @@ export abstract class Walkers {
     }
     if (w.path.length) {
       if (w.busy > 0 && (w.x < 0 || w.x > W - 1 || w.y > H - 1)) { w.busy -= dt; return }
-      if (this.move(w, dt, pace * (w.ill || hunger(v) > 0.8 ? 0.55 : this.urgent(w.job?.what) ? 1.4 : 1)) && w.job) this.start(w)
+      if (this.move(w, dt, pace * (w.ill || hunger(v) > 0.8 || this.weak(w) ? 0.55 : this.urgent(w.job?.what) ? 1.4 : 1)) && w.job) this.start(w)
       return
     }
     if (w.job && !w.working) this.start(w)
@@ -524,7 +539,7 @@ export abstract class Walkers {
       if (hunger(v) > 0.4) w.busy = Math.max(w.busy, 2)
     }
     w.busy -= dt
-    w.down = w.busy > 0 && (w.job?.what === 'sit' || (w.ill && w.who % 2 === 0 && !w.job?.key))
+    w.down = w.busy > 0 && (w.job?.what === 'sit' || w.job?.what === 'lost' || (w.ill && w.who % 2 === 0 && !w.job?.key))
     if (w.busy > 0) return
     const j = w.job
     if (j) {
@@ -547,10 +562,11 @@ export abstract class Walkers {
     const j = w.job!
     w.working = true
     // Nobody takes their time when it matters.
-    w.busy = j.takes * (this.urgent(j.what) ? Math.min(20, this.slow) : j.key ? this.slow : j.what === 'cut' || j.what === 'melt' ? Math.min(6, this.slow) : 1)
+    w.busy = j.takes * (this.urgent(j.what) ? Math.min(20, this.slow) : j.key ? this.slow : /cut|melt|draw|water/.test(j.what) ? Math.min(6, this.slow) : 1)
     if (j.what === 'house' || j.what === 'raise') { const part = this.rested.get(j.key) ?? 0; this.rested.delete(j.key); this.begun.set(j.key, this.clock - part * 3 * this.slow); w.busy *= 1 - part }
   }
 }
 const BACK = new Int16Array(N)
 const OPEN = new Int16Array(N)
+const COST = new Int32Array(N)
 const gone = new Set<Walker>()

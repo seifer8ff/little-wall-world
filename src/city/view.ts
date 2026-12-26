@@ -5,6 +5,7 @@ import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera, Glide } from './camera'
 import { SeaView } from './sea-view'
 import { MagmaView } from './magma-view'
+import { roofKey } from './glaziers'
 import { PollutedView } from './polluted-view'
 import { Flames } from './flames'
 import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, shrub, storeAt, STORE, storeTiles, type Worker } from './crew'
@@ -673,7 +674,7 @@ export class View {
     const y = p.y * 16 + (hash(v.seed, 'dy', id) % 5) - 2
     const plain = this.houseLook(v, h.plot)
     const fresh = Math.min((v.hour - h.since) / DAY, built)
-    if (this.ruins.has(h.plot) && !h.worn && crew.has(patchKey(h.plot, v.again))) this.ruins.delete(h.plot)
+    if (this.ruins.has(h.plot) && !h.worn && crew.has(h.mended ? roofKey(h.plot, h.mended) : patchKey(h.plot, v.again))) this.ruins.delete(h.plot)
     const worn = h.worn || this.ruins.get(h.plot) || 0
     const cold = snow(v)
     const white = cold > 0.35 ? '@OWYWGW' : ''

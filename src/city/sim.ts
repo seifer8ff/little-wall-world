@@ -4,6 +4,7 @@ import { BRISK, blow, castaways, deck, gale, galing, leave, newSea, parting, reg
 import { struck } from './sea-plan'
 import { ashen, ashfall, breakout, buildable, bursting, dim, geyser, glow, newMagma, quake, redraw, shards, stir, stragglers, volley, wander, watery, type Magma } from './magma'
 import { PERIL, adrift, calm, mist, perils, rough, spoilt } from './perils'
+import { livable } from './patches'
 import { SETTLES, burst, choking, erupt, fertile, flourish, foulPlay, FOUL, gush, moveIn, newBed, newPolluted, settle, weather, type Polluted } from './polluted'
 import { burn, singed, spark, type Blaze } from './blaze'
 import { heaps, layGround, newQuarter, rubbleOf, shore, type Ground } from './layout'
@@ -107,6 +108,8 @@ export interface House {
   immune?: number
   /** Left empty: 1 is weathered, 2 has lost its roof. */
   worn: 0 | 1 | 2
+  /** When they came back to it after it had been left. */
+  mended?: number
 }
 export interface Farm extends Field {
   opened: number | null
@@ -413,7 +416,7 @@ function families(v: Valley) {
   // Hungry people have few, and starving people none at all.
   const fed = Math.max(0, 1 - hunger(v) / 0.35)
   const ease = (t ? Math.max(0.15, 1 - t.level * 0.9) : 1) * fed
-  const room = v.phase === 'gold' ? 156 : v.houses.length * 5 + 6
+  const room = v.phase === 'gold' ? 156 : v.polluted ? v.houses.length * 7 + 12 : v.houses.length * 5 + 6
   if (n < room && v.phase !== 'flood') {
     const rate = (n < 9 ? 0.026 / 1.5 : (0.0124 * n) / LONG) * ease * (v.phase === 'gold' ? 1.3 : 1)
     if (roll(v, 'birth') < rate % 1) {
@@ -465,16 +468,17 @@ function homes(v: Valley) {
     return false
   })
   // Empty houses are patched up before new ones are built.
-  const ruin = v.houses.find((h) => h.worn)
+  const ruin = v.houses.find((h) => h.worn && (!v.polluted || livable(v, h.plot)))
   if (ruin && v.hour % 5 === 0) {
     ruin.worn = 0
+    if (v.polluted) ruin.mended = v.hour
     if (living(v).every((p) => p.home !== ruin.plot)) living(v).filter((_, k) => k % 4 === 0).slice(0, 4).forEach((p) => { p.home = ruin.plot })
   }
-  if (!ruin && v.hour % 4 === 2 && working(v) && !famished(v) && !v.blaze && v.houses.length < v.plots.length && !harsh(v) && !stormy(v) && !galing(v) && !rough(v) && (v.houses.length === 0 || n > v.houses.length * 3.3 + 0.8)) {
+  if (!ruin && v.hour % 4 === 2 && working(v) && !famished(v) && !v.blaze && v.houses.length < v.plots.length && !harsh(v) && !stormy(v) && !galing(v) && !rough(v) && (v.houses.length === 0 || n > sound(v).length * 3.3 + 0.8)) {
     // The new quarter fills first. Nobody builds on rubble.
     const covered = new Set(v.rubble.slice(cleared(v)).map((c) => at(...c)))
     const dry = v.magma ? buildable(v) : null
-    const open = (k: number) => { const p = v.plots[k]; return (!dry || [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => dry(p.x + a, p.y + b))) && k !== v.green && !v.houses.some((h) => h.plot === k) && !wet(v, at(p.x, p.y + 1)) && ![[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => covered.has(at(p.x + a, p.y + b))) && !(v.sea && v.fell !== null && struck(v.old!, p.x + 0.5, p.y + 1)) }
+    const open = (k: number) => { const p = v.plots[k]; return (!v.polluted || livable(v, k)) && (!dry || [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => dry(p.x + a, p.y + b))) && k !== v.green && !v.houses.some((h) => h.plot === k) && !wet(v, at(p.x, p.y + 1)) && ![[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => covered.has(at(p.x + a, p.y + b))) && !(v.sea && v.fell !== null && struck(v.old!, p.x + 0.5, p.y + 1)) }
     const order = v.plots.map((_, k) => k)
     const plot = [...(v.quarter === null ? [] : order.slice(v.quarter)), ...order].find(open) ?? -1
     if (plot >= 0) {
@@ -492,7 +496,7 @@ const crowded = (v: Valley, p: Person) => living(v).filter((o) => o.home === p.h
 
 function haul(v: Valley) {
   const n = living(v).length
-  if (v.phase === 'grow' && n >= 40 && v.houses.length >= 9 && !troubled(v)) { enter(v, 'build'); return }
+  if (v.phase === 'grow' && n >= 40 && v.houses.length >= (v.polluted ? 4 : 9) && !troubled(v)) { enter(v, 'build'); return }
   // Roads to the quarries come first, and then the first stone has to be carried in.
   if (v.phase !== 'build' || v.hour - v.since < 34 || stormy(v) || galing(v) || rough(v) || harsh(v) > 0.4 || famished(v) || !working(v)) return
   const t = threat(v)

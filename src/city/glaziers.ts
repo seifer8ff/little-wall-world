@@ -3,6 +3,7 @@ import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { edge, rim } from './bubble'
 import { clearKey, fieldKey, graveKey, houseKey, patchKey, pathKey, roadKey } from './crew'
 import { lava } from './magma'
+import { FALLS, ROOTS, kept, seedbed } from './patches'
 import { choking, planOf, poison, pooled, raining, sealed, smoggy, surge, tide } from './polluted'
 import type { PollutedPlan } from './polluted-plan'
 import { cleared, famished, hauling, living, progress, type Valley } from './sim'
@@ -20,6 +21,7 @@ export const homeKey = (room: number, k: number) => `g${room}:${k}`
 export const bedKey = (room: number, k: number) => `v${room}:${k}`
 export const raftKey = (k: number) => `z${k}`
 export const lampKey = (k: number) => `l${k}`
+export const plantKey = (site: number, hour: number, k: number) => `w${site}:${hour}.${k}`
 export const KILN = 'kiln'
 /** Hours until something new out in the poison is covered in it. */
 const GRIMY = 150
@@ -27,6 +29,10 @@ const GRIMY = 150
 const TRODDEN = 2.4
 /** How many tiles of a path are swept at a time. */
 const SWEEP = 4
+
+/** How poisoned someone is, from 0 to 1, when they stop what they're doing, and when they'd rather rest first than go out again. */
+const SICK = 0.55
+const SHAKY = 0.4
 
 /** In how many goes the glass of a small bubble is put in. */
 export const PANES = 10
@@ -60,6 +66,11 @@ export class Glaziers extends Walkers {
   private washes = new Map<string, number>()
   private spots = new Map<string, Cell>()
   private aired = 0
+  /** How much poison is in each of them, from 0 to 1. */
+  private poison = new Map<number, number>()
+  /** Clean ground to rest on, and which of it is on each patch. */
+  private lawn: Cell[] = []
+  private grass: Cell[][] = []
   private walled = false
   private broken = false
   private shut: boolean[] = []
@@ -111,14 +122,19 @@ export class Glaziers extends Walkers {
   }
   protected hearth() { return this.plan }
   protected left(v: Valley) { return v.polluted!.left }
-  protected urgent(what?: What) { return what === 'mend' || what === 'raft' }
+  protected urgent(what?: What) { return what === 'mend' || what === 'raft' || what === 'plant' }
+  /** When days go by in seconds they hurry, or they'd never get everything done between one trip and the next. */
+  update(v: Valley, dt: number) { super.update(v, this.slow === 1 ? dt * 1.5 : dt) }
+  protected eager(what: What) { return what === 'patch' ? 12 : what === 'scrub' ? -5 : super.eager(what) }
   protected idle() { return false }
-  protected most(v: Valley): number { return v.phase === 'gold' || v.phase === 'flood' ? 34 : v.phase === 'after' ? 28 : 22 }
+  protected most(v: Valley): number { return v.phase === 'gold' || v.phase === 'flood' ? 36 : v.phase === 'after' ? 28 : 30 }
+  /** Nobody idles on a doorstep that's out in it, if there's a better one. */
+  protected doors(v: Valley): Cell[] { const all = super.doors(v); const good = all.filter((c) => !this.foul[at(...c)]); return good.length ? good : all }
   protected extra(): Cell[] { return this.plan.rooms.flatMap((r, k) => r.homes.flatMap(([x, y], n): Cell[] => (this.done.has(homeKey(k, n)) ? [[x, Math.min(H - 1, y + 2)]] : []))) }
   /** Before there's a cabin, beside the spring. */
   protected shelter(): Cell[] { return SIDES.map(([a, b]): Cell => [this.plan.pot[0] + a, this.plan.pot[1] + b]).filter(([x, y]) => x >= 0 && x < W && y < H && this.foot[at(x, y)]) }
   /** Nobody goes back to the houses outside once they've moved in under the glass. */
-  protected built(v: Valley) { const all = super.built(v); const kept = all.filter((h) => !h.worn); return kept.length && v.phase !== 'grow' && v.phase !== 'build' ? kept : all }
+  protected built(v: Valley) { const all = super.built(v); const kept = all.filter((h) => !h.worn); return kept.length ? kept : all }
 
   // ---- Which part of the bubble is finished ---------------------------------------
   closed(k: number) { return this.bricks[k].every((_, n) => this.done.has(brickKey(k, n))) }
@@ -167,6 +183,8 @@ export class Glaziers extends Walkers {
       foot[i] = 1
       if (pooled(v, x, y)) { foot[i] = 0; pool[i] = 1 }
     }
+    this.grass = plan.sites.map(() => [])
+    this.lawn = []
     const wet = (c: Cell) => { foot[at(...c)] = 0; pool[at(...c)] = 1 }
     plan.pond.forEach(wet)
     plan.rooms.forEach((r, k) => {
@@ -182,11 +200,85 @@ export class Glaziers extends Walkers {
       const [now, soon] = [lava(v, this.soft).hot, lava(v, this.soft + 2.5).hot]
       for (let i = TOP * W; i < N; i++) { if (now[i] >= 0) hot[i] = 1; if (now[i] >= 0 || soon[i] >= 0) foot[i] = 0 }
     }
+    for (let i = TOP * W; i < N; i++) if (foot[i] && !this.foul[i]) {
+      const c: Cell = [i % W, Math.floor(i / W)]
+      this.lawn.push(c)
+      if (this.zone[i] !== 1) plan.sites.forEach((o, k) => { if (Math.hypot(c[0] + 0.5 - o.x, (c[1] + 0.5 - o.y) * 1.35) < o.size + 0.3) this.grass[k].push(c) })
+    }
   }
   /** The poison creeps, waves come and go, and the lake sinks. */
   protected shifted(v: Valley) {
     const p = v.polluted!
     return this.walled !== progress(v) >= WALL || Math.abs(this.soft - this.seenAt) > (p.wave || p.flows.length ? 0.5 : v.phase === 'after' || v.phase === 'flood' ? 2 : 4)
+  }
+
+  // ---- What the poison does to them ----------------------------------------
+  /** They're slower than anyone else, with so much time spent getting better. */
+  protected patience = 2.5
+  /** Around it rather than through it, unless that's a very long way. */
+  protected toll(i: number) { return this.foul[i] ? 3 : 1 }
+  protected weak(w: Walker) { return (this.poison.get(w.who) ?? 0) > 0.75 }
+  /** How sick it has made somebody, from 0 to 1. */
+  poisoned(id: number) { return this.poison.get(id) ?? 0 }
+  private under(w: Walker) { const i = at(Math.max(0, Math.min(W - 1, Math.round(w.x))), Math.max(TOP, Math.min(H - 1, Math.round(w.y)))); return this.foul[i] === 1 }
+  /** It builds up while they're out in it, and goes again on the grass or indoors. */
+  private breathe(v: Valley, dt: number) {
+    const stray = v.polluted!.stray
+    const easy = Math.min(this.slow, 15)
+    const out = new Set<number>()
+    for (const w of this.workers) {
+      out.add(w.who)
+      const was = this.poison.get(w.who) ?? 0
+      if (stray?.id === w.who) { this.astray(v, w, was); continue }
+      const foul = !w.hidden && this.under(w)
+      const resting = w.job?.what === 'rest' && w.working
+      const now = foul ? Math.min(0.96, was + dt / ((w.path.length ? 16 : 12 * Math.min(this.slow, 60)) * (v.phase === 'gold' ? 2.5 : 1))) : Math.max(0, was - dt / ((resting || w.hidden ? 5 : 20) * easy))
+      this.poison.set(w.who, now)
+      if (resting && now < 0.03) w.busy = 0
+      // Too sick to go on: whatever they were doing has to wait.
+      if (foul && now > (resting ? 0.1 : SICK) && !w.going && (resting || w.job?.what !== 'rest') && w.ablaze === undefined && !w.bucket) { this.drop(w); this.recover(w) }
+    }
+    for (const [id, was] of this.poison) if (!out.has(id)) { if (was > 0.01) this.poison.set(id, was - dt / (14 * easy)); else this.poison.delete(id) }
+  }
+  /** To the nearest grass with room on it, to sit until it has passed. */
+  private recover(w: Walker) {
+    const taken = new Set(this.workers.filter((o) => o !== w && o.job).map((o) => at(o.job!.x, o.job!.y)))
+    const near = this.lawn.filter((c) => !taken.has(at(...c))).map((c): [Cell, number] => [c, Math.hypot(c[0] - w.x, c[1] - w.y) + noise('sit', w.who, c[0], c[1]) * 2.5]).sort((a, b) => a[1] - b[1]).slice(0, 4)
+    return near.some(([c]) => this.task(w, 'rest', c, 60 * Math.min(this.slow, 15), true))
+  }
+  /** Someone has gone too far. They get worse with every step, and then they fall. */
+  private astray(v: Valley, w: Walker, was: number) {
+    const { from } = v.polluted!.stray!
+    this.poison.set(w.who, Math.max(was, Math.min(1, (this.soft - from) / FALLS)))
+    w.hidden = w.leaving = false
+    if (w.job?.what === 'lost') { if (this.soft > from + FALLS - 1 && w.path.length) { w.path = []; w.job.x = Math.round(w.x); w.job.y = Math.round(w.y) } return }
+    this.drop(w)
+    w.load = undefined
+    const far = this.edgeOut(w)
+    if (far) this.task(w, 'lost', far, 9e5, true)
+  }
+  /** Bad ground a good way from any grass, but near enough to get to. */
+  private edgeOut(w: Walker): Cell | null {
+    let best: [Cell, number] | null = null
+    for (let i = (TOP + 1) * W; i < N - W; i++) if (this.foul[i] && this.foot[i]) {
+      const c: Cell = [i % W, Math.floor(i / W)]
+      const score = Math.min(5, this.lawn.reduce((m, o) => Math.min(m, Math.abs(o[0] - c[0]) + Math.abs(o[1] - c[1])), 9)) - Math.abs(Math.hypot(c[0] - w.x, c[1] - w.y) - 7) * 0.5 + noise('far', w.who, i)
+      if (!best || score > best[1]) best = [c, score]
+    }
+    return best && best[0]
+  }
+  /** One pail after another, from the spring to whichever patch needs it most. */
+  private carry(v: Valley, w: Walker): boolean {
+    const { patches } = v.polluted!
+    if (!patches || w.ill || (v.phase !== 'grow' && v.phase !== 'build')) return false
+    const need = patches.map((p, k) => (kept(p) && this.grass[k].length ? 1 + (1 - p.life) * 4 : 0))
+    const on = (k: number) => this.workers.filter((o) => o !== w && (o.job?.what === 'draw' || o.job?.what === 'water' || o.load === 'pail') && o.job?.cap === k).length
+    const most = need.map((n, k) => [n - on(k), k]).sort((a, b) => b[0] - a[0])[0]
+    if (!most) return false
+    const [short, k] = most
+    if (w.load === 'pail') { if (need[k] > 0 && this.task(w, 'water', this.pick(this.grass[k], w, 'pour'), 1.8, false, undefined, k)) return true; w.load = undefined; return false }
+    if (short <= 0 || this.workers.filter((o) => o.job?.what === 'draw' || o.job?.what === 'water' || o.load === 'pail').length >= Math.max(1, this.workers.length * 0.4)) return false
+    return this.task(w, 'draw', this.pick(this.plan.pond, w, 'well'), 0.7, false, undefined, k)
   }
 
   // ---- Keeping things clean ------------------------------------------------
@@ -204,7 +296,8 @@ export class Glaziers extends Walkers {
     if (v.yard.length) out.push('y')
     return out.filter((id) => this.spots.has(id))
   }
-  protected drift(v: Valley) {
+  protected drift(v: Valley, dt: number) {
+    this.breathe(v, dt)
     const hours = Math.max(0, Math.min(3, this.soft - this.aired))
     if (hours < 0.2) { if (this.soft < this.aired) this.aired = this.soft; return }
     this.aired = this.soft
@@ -214,7 +307,10 @@ export class Glaziers extends Walkers {
     for (const id of this.made(v)) {
       const was = this.dirt.get(id) ?? 0
       const lost = id[0] === 'f' && v.farms[Number(id.slice(1))].weeds
-      const far = !this.foul[at(...this.spots.get(id)!)] ? -0.1 : lost ? 0.03 : busy.has(id) ? 0 : (rate * (0.8 + noise('grime', id) * 0.5)) / (/[hf]/.test(id) ? 1 : TRODDEN)
+      const [x, y] = this.spots.get(id)!
+      // The air is bad everywhere out there, even over the grass.
+      const airy = this.zone[at(x, y)] === 1 || !(this.soft - v.founded! > this.arrives[at(x, y)]) ? -0.1 : 0
+      const far = airy || (lost ? 0.03 : busy.has(id) ? 0 : (rate * (this.foul[at(x, y)] ? 1 : 0.55) * (0.8 + noise('grime', id) * 0.5)) / (/[hf]/.test(id) ? 1 : TRODDEN))
       this.dirt.set(id, Math.max(0, Math.min(1, was + far * hours)))
     }
     // It comes off as they scrub.
@@ -224,6 +320,7 @@ export class Glaziers extends Walkers {
   protected settle(v: Valley, jump: boolean) {
     this.aired = v.hour
     if (!jump) return
+    this.poison.clear()
     this.dirt.clear()
     const kept = v.phase === 'grow' || v.phase === 'build'
     for (const id of this.made(v)) if (this.foul[at(...this.spots.get(id)!)]) this.dirt.set(id, !kept || (id[0] === 'f' && v.farms[Number(id.slice(1))].weeds) ? 1 : noise(v.seed, 'dirt', id, Math.floor(v.hour / GRIMY)) * 0.7)
@@ -262,6 +359,7 @@ export class Glaziers extends Walkers {
     if (v.fell !== null) some(v.rubble.slice(0, golden ? v.rubble.length : cleared(v)).map((c) => ['clear', clearKey(at(...c)), c, 0.5]), 7)
     if (v.phase !== 'grow') v.roads.forEach((r, n) => some(r.map((c, k) => ['road', roadKey(n, k), c, 0.4]), 4))
     for (const h of v.houses) {
+      if (h.mended) add('patch', roofKey(h.plot, h.mended), [v.plots[h.plot].x, Math.min(H - 1, v.plots[h.plot].y + 2)], 2.5, true)
       const q = v.plots[h.plot]
       const door: Cell = [q.x, Math.min(H - 1, q.y + 2)]
       add('house', houseKey(h.plot, h.since), door, 3, true)
@@ -274,6 +372,7 @@ export class Glaziers extends Walkers {
     }
     v.farms.forEach((f, n) => { if (f.opened !== null && (!f.weeds || past)) some(f.cells.slice(0, Math.floor((v.hour - f.opened) / 3) + 1).map((c, k) => ['field', fieldKey(n, k), c, 0.8]), 2) })
     graves()
+    if (!golden) p.patches?.forEach((o, k) => { if (o.planted !== null && (!past || v.hour > o.planted + ROOTS / 2)) seedbed(v, k).forEach((c, n) => add('plant', plantKey(k, o.planted!, n), c, 0.8)) })
     if (!golden && !past && !raining(v)) for (const id of this.grimy(v)) add('scrub', `s:${id}:${this.washes.get(id) ?? 0}`, this.spots.get(id)!, 1.2)
     if (v.phase === 'gold' || past) this.expand(v, past, add, some)
     return out
@@ -306,8 +405,8 @@ export class Glaziers extends Walkers {
   private seam(k: number): Cell { const [run] = [this.plan.rooms[k].run]; return run.find((c) => this.zone[at(...c)] === 2 + k) ?? this.plan.rooms[k].spring }
 
   // ---- Everyday life -------------------------------------------------------
-  protected shelters(v: Valley, w: Walker) { return raining(v) && !this.indoors(v, w) && this.soft > v.polluted!.rain!.from + 0.5 && !this.urgent(w.job?.what) }
-  asleep(v: Valley, id: number) { return !(v.phase === 'after' && v.polluted!.drains === null) && super.asleep(v, id) }
+  protected shelters(v: Valley, w: Walker) { return raining(v) && v.polluted!.stray?.id !== w.who && !this.indoors(v, w) && this.soft > v.polluted!.rain!.from + 0.5 && !this.urgent(w.job?.what) }
+  asleep(v: Valley, id: number) { return v.polluted!.stray?.id !== id && !(v.phase === 'after' && v.polluted!.drains === null) && super.asleep(v, id) }
   /** Bushes with clean berries on them. */
   up(v: Valley): number[] { void v; return this.plan.growth.map((_, k) => k).filter((k) => { const g = this.plan.growth[k]; const i = at(Math.floor(g.x), Math.min(H - 1, Math.floor(g.y))); return g.bush && !this.foul[i] && this.foot[i] === 1 && !this.picked.has(k) }) }
   protected plant(k: number): Cell { const g = this.plan.growth[k]; return [Math.floor(g.x), Math.min(H - 1, Math.floor(g.y))] }
@@ -324,11 +423,16 @@ export class Glaziers extends Walkers {
     }
     if (this.night(v, w, luck)) return
     if (w.load === 'stone' || w.load === 'glass' || w.load === 'sand') { this.deliver(v, w); return }
-    if (this.work(w)) return
-    if (this.scrape(v, w, luck)) return
+    if (w.load === 'pail' && this.carry(v, w)) return
+    // Not out again before they're better.
+    if ((this.poison.get(w.who) ?? 0) > SHAKY && this.lawn.length && this.recover(w)) return
+    // There's always somebody at the pit while there's something to build.
     const busy = hauling(v) || (v.phase === 'gold' && this.raising() >= 0 && !p.wave && !raining(v))
     const cutters = this.workers.filter((o) => o !== w && (o.job?.what === 'cut' || (o.load && /stone|sand|glass/.test(o.load)))).length
-    if (busy && !w.ill && cutters < Math.min(9, Math.ceil(living(v).length / 10)) && (v.fell === null || this.done.has(KILN)) && this.task(w, 'cut', this.plan.pit, 2.5)) return
+    if (busy && !w.ill && (luck < 0.4 || !cutters) && cutters < Math.min(9, Math.ceil(living(v).length / 10)) && (v.fell === null || this.done.has(KILN)) && this.task(w, 'cut', this.plan.pit, 2.5)) return
+    // About half of them see to what's waiting first, so the grass never takes everyone.
+    if (luck < 0.55 ? this.work(w) || this.carry(v, w) : this.carry(v, w) || this.work(w)) return
+    if (this.scrape(v, w, luck)) return
     // Where a clean geyser has turned the ground green, there's something to gather while it lasts.
     const fresh = p.gush.filter((g) => this.soft > g.from + 8 && this.soft < g.from + 60)
     if (fresh.length && luck < 0.45 && !w.ill && !p.wave && !raining(v)) {
@@ -338,7 +442,7 @@ export class Glaziers extends Walkers {
     }
     // With a room to finish, nobody dawdles.
     const rest = this.raising() >= 0 ? 0.3 : 1
-    const plots = v.farms.flatMap((f, n) => (f.opened !== null && !f.weeds ? f.cells.filter((_, k) => this.done.has(fieldKey(n, k))) : [])).concat(this.plan.rooms.flatMap((r, k) => r.bed.filter((_, n) => this.done.has(bedKey(k, n)))))
+    const plots = v.farms.flatMap((f, n) => (f.opened !== null && !f.weeds ? f.cells.filter((c, k) => this.done.has(fieldKey(n, k)) && !this.foul[at(...c)]) : [])).concat(this.plan.rooms.flatMap((r, k) => r.bed.filter((_, n) => this.done.has(bedKey(k, n)))))
     if (plots.length && luck < 0.7 && !w.ill && this.task(w, 'tend', this.pick(plots, w, 'hoe'), this.slow > 1 ? (14 + luck * 40) * rest : 2 * rest)) return
     if (luck < 0.85 && this.task(w, 'warm', this.pick(this.plan.pond, w, 'bank'), (4 + luck * 9) * rest)) return
     if (this.task(w, 'stroll', this.pick(this.doors(v), w, 'door'), (1.5 + luck * 4) * rest, true)) return
@@ -361,7 +465,8 @@ export class Glaziers extends Walkers {
     w.load = undefined
   }
   protected finished(v: Valley, w: Walker, j: Task) {
-    if (j.what === 'stack') w.load = undefined
+    if (j.what === 'stack' || j.what === 'water') w.load = undefined
+    else if (j.what === 'draw') w.load = 'pail'
     else if (j.what === 'cut') w.load = this.glassy(v) ? 'sand' : 'stone'
     else if (j.what === 'melt') w.load = 'glass'
   }

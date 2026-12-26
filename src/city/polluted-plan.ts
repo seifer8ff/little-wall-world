@@ -37,6 +37,8 @@ export interface PollutedPlan extends Ground {
   /** Houses from before the bubble come first in the plots. This is how many. */
   outside: number
   growth: Growth[]
+  /** Where grass can be kept alive out in the poison: how far each reaches, and which houses are on it. */
+  sites: Site[]
   /** Hours until the poison reaches a point. Around the spring it never does. */
   arrives: (x: number, y: number) => number
   /** The same, as if nothing were in its way. */
@@ -44,6 +46,7 @@ export interface PollutedPlan extends Ground {
   /** How far a point is from the shore of the lake the last geyser leaves. Under 0 is water. */
   lake: (x: number, y: number) => number
 }
+export interface Site { x: number; y: number; size: number; plots: number[]; bed: Cell[] }
 const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 const SIDES: Cell[] = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const GOODS = ['T4,28', '=crate', 'T8,28', '=sack', 'T4,28', 'T8,28']
@@ -64,9 +67,9 @@ export function layPolluted(seed: number, old: Wonder): PollutedPlan {
   let plan = plans.get(key)
   if (!plan) {
     // Some come out cramped, so then it's worth another try.
-    const roomy = (p: PollutedPlan) => (p.rooms.length < 2 ? -6 : 0) + Math.min(16, p.plots.length) + Math.min(5, p.fields.length) + Math.min(4, p.rooms.length) * 3 - (p.roads[0].length < 3 ? 6 : 0)
+    const roomy = (p: PollutedPlan) => (p.rooms.length < 2 ? -6 : 0) + (p.sites.filter((s) => s.plots.length > 1).length < 2 ? -5 : 0) + Math.min(12, p.plots.length) + Math.min(5, p.fields.length) + Math.min(4, p.rooms.length) * 3 - (p.roads[0].length < 3 ? 6 : 0)
     plan = planPolluted(seed, old)
-    for (let n = 1; n < 10 && roomy(plan) < 29; n++) { const other = planPolluted(seed + n * 7919, old); if (roomy(other) > roomy(plan)) plan = other }
+    for (let n = 1; n < 10 && roomy(plan) < 24; n++) { const other = planPolluted(seed + n * 7919, old); if (roomy(other) > roomy(plan)) plan = other }
     plan.hue = seed % 8
     if (plans.size >= 40) plans.delete(plans.keys().next().value!)
     plans.set(key, plan)
@@ -210,11 +213,22 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
     for (const c of cells) take(...c)
     fields.push({ cells, canal: -1, reach: 0 })
   }
-  const nearHome = (x: number, y: number) => -span(x - home.x, (y - home.y) * 1.2)
   const open = (x: number, y: number) => whole(x, y) > 1.12 && ring(old, x, y) > 1
-  bed(open, 3, 2, (x, y) => nearHome(x, y) * 0.8)
   for (let n = 0; n < 3; n++) bed((x, y) => deep(x, y), 3, 1, (x, y) => ([0, 1, 2].filter((a) => beside(x + a, y)).length ? 6 : 0) - span(x + 1 - home.x, y - home.y) * 0.1)
-  bed(open, 3, 2, (x, y) => nearHome(x, y) * 0.8)
+
+  // ---- Two or three places outside where they'll keep the grass alive, each with room for a field and some houses.
+  const sites: Site[] = []
+  const on = (s: Site, x: number, y: number) => [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => span(x + a - s.x, (y + b - s.y) * 1.35) < s.size - 0.35)
+  const tries: { s: Site; score: number }[] = []
+  for (let k = 0; k < 260; k++) {
+    const r = (id: string) => noise(seed, 'site', id, k)
+    const s: Site = { x: 2.6 + r('x') * (W - 5.2), y: TOP + 2.8 + r('y') * (H - TOP - 5.4), size: 4.2 + r('size') * 1.2, plots: [], bed: [] }
+    let room = 0
+    for (let y = Math.max(TOP, Math.floor(s.y - 4)); y < Math.min(H, s.y + 4); y++) for (let x = Math.max(0, Math.floor(s.x - 6)); x < Math.min(W, s.x + 6); x++) if (free(x, y) && on(s, x, y) && open(x, y)) room++
+    if (room >= 16) tries.push({ s, score: room * 0.4 + r('luck') * 5 - Math.max(0, span(s.x - home.x, s.y - home.y) - 11) * 0.3 })
+  }
+  for (const { s } of tries.sort((a, b) => b.score - a.score)) if (sites.length < 3 && sites.every((o) => span(o.x - s.x, (o.y - s.y) * 1.35) > o.size + s.size + 0.3)) sites.push(s)
+  for (const s of sites) { const n = fields.length; for (const [w, h] of [[3, 2], [3, 1]]) if (fields.length === n) bed((x, y) => open(x, y) && on(s, x, y), w, h, (x, y) => span(x + 1.5 - s.x, y + 1 - s.y) * 0.7) }
 
   // ---- Where sand and stone come from, and the road to the door.
   const cuts: Cell[] = []
@@ -265,10 +279,10 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
     while (plots.length < most) if (!places(ok, gap).map((c): [Cell, number] => [c, cost(...c)]).sort((a, b) => a[1] - b[1]).slice(0, 30).some(([c]) => settle(c))) break
   }
   const luck = (x: number, y: number) => noise(seed, 'next', x, y, plots.length) * 3.4
-  build(5, open, 3, (x, y) => (plots.length ? Math.min(...plots.map((o) => span(o.x - x, o.y - y))) : Math.abs(main(x, y) - 1.5) * 9) + span(x - home.x, (y - home.y) * 1.2) * 0.3 + luck(x, y) + (y > H - 5 ? 2 : 0))
+  for (const s of sites) { const had = plots.length; build(had + 4, (x, y) => open(x, y) && on(s, x, y), 2, (x, y) => span(x - gate[1][0], y - gate[1][1]) * 0.3 + luck(x, y)); for (let n = had; n < plots.length; n++) s.plots.push(n) }
+  if (!plots.length) build(5, open, 3, (x, y) => (plots.length ? Math.min(...plots.map((o) => span(o.x - x, o.y - y))) : Math.abs(main(x, y) - 1.5) * 9) + span(x - home.x, (y - home.y) * 1.2) * 0.3 + luck(x, y) + (y > H - 5 ? 2 : 0))
   const outside = plots.length
   build(outside + 9, (x, y) => deep(x, y, 0.95), 2, (x, y) => span(x - home.x, (y - home.y) * 1.4) * 0.35 + luck(x, y) * 0.6)
-  build(Math.min(20, plots.length + 5), open, 3, (x, y) => Math.min(...plots.map((o) => span(o.x - x, o.y - y))) + luck(x, y))
   if (!plots.length) build(1, () => true, 3, luck)
 
   // ---- The fire and the store, inside, where they'll be wanted for longest.
@@ -307,6 +321,8 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
     return { spring: s, run, homes, bed: beds.length ? [beds[0], [beds[0][0] + 1, beds[0][1]]] : [] }
   })
 
+  for (const s of sites) s.bed = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => free(x, y) && on(s, x, y)).sort((a, b) => span(a[0] + 0.5 - s.x, a[1] + 0.5 - s.y) - span(b[0] + 0.5 - s.x, b[1] + 0.5 - s.y)).slice(0, 5)
+
   // Yards take what's left beside each house.
   for (const p of plots) for (let b = -1; b <= 2; b++) for (let a = -1; a <= 2; a++) {
     const [x, y] = [p.x + a, p.y + b]
@@ -337,6 +353,6 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
 
   return {
     site: { kind: 'bubble', x: Math.max(0, Math.min(W - 8, Math.round(home.x - 4))), y: Math.round(home.y - 5) }, standing: [old], plots, paths, fields, canals: [], roads: [road], lanes: [], graves, sphinx: null,
-    bubble, rooms, hue: 0, pot, store, spring, pond, gate, pit, kiln, river, outside, growth, arrives, front, lake,
+    bubble, rooms, hue: 0, pot, store, spring, pond, gate, pit, kiln, river, outside, growth, sites, arrives, front, lake,
   }
 }

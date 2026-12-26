@@ -1,6 +1,7 @@
 import { noise, span } from '../core/rng'
 import { H, TOP, W, at, ring, route, type Cell } from '../wonders/land'
 import { edge, rim } from './bubble'
+import { greened, newPatches, tend, type Patch, type Stray } from './patches'
 import { pour, setOut, spent, type Flow } from './magma'
 import { kindle } from './blaze'
 import { layPolluted, swell, type PollutedPlan } from './polluted-plan'
@@ -18,6 +19,9 @@ export interface Polluted {
   burnt?: number
   /** Hours of a head start that all the rain so far has given the poison. */
   eaten?: number
+  /** Grass they keep alive out there, one for each place in the plan, and whoever has gone too far. */
+  patches?: Patch[]
+  stray?: Stray | null
   smog: Spell | null
   storm: { from: number; to: number; bolts: { i: number; hour: number; plot?: number }[] } | null
   /** Poison that comes in over one edge, breaks on the bubble, runs around it, and drains away. */
@@ -59,6 +63,7 @@ export function newPolluted(from: Valley): Valley {
   v.fallen = 0.08
   v.founded = hour
   v.polluted = { rain: null, nextRain: hour + 9 * DAY, roofs: [], smog: null, storm: null, wave: null, flows: [], gush: [], hole: null, wakes: [], jet: 0, washed: 0, sunk: 9, drains: null, left: [] }
+  v.polluted.patches = newPatches(v)
   for (let n = 0; n < COME; n++) arrive(v)
   v.nextEvent = hour + Math.round((6 + noise(v.seed, 'early') * 1.4) * DAY)
   say(v, 'Four people come to the green valley', 'good', 'shelter')
@@ -81,8 +86,9 @@ export function poison(v: Valley, x: number, y: number, hour = v.hour, arrives =
   let far = Math.min(9, since(v, hour, arrives))
   if (far <= 0) return far
   const plan = planOf(v)
-  if (!p.gush.length && !p.wakes.length && !p.washed) return far
+  if (!p.gush.length && !p.wakes.length && !p.washed && !p.patches?.some((o) => o.out && o.reach > 0)) return far
   const wave = (swell('lap', x, y, 0.8) - 0.5) * 1.1
+  far = Math.min(far, -greened(v, x, y, wave))
   for (const g of p.gush) { const { reach } = green(g, hour); if (reach > 0) far = Math.min(far, span(x - g.x - 0.5, (y - g.y - 0.5) * 1.35) - reach + wave) }
   p.wakes.forEach((w, k) => { if (v.phase !== 'gold' || v.rings > w + 0.12) far = Math.min(far, (edge(plan.bubble, plan.bubble.lobes[plan.bubble.lobes.length - p.wakes.length + k], x, y) - 1.12) * 4 + wave) })
   if (p.washed) { const [l] = plan.bubble.lobes; far = Math.min(far, span(x - l.x, (y - l.y) * 1.5) - p.washed + wave * 2) }
@@ -92,7 +98,7 @@ const foul = (v: Valley, [x, y]: Cell) => poison(v, x + 0.5, y + 0.5) > 0
 /** Can this field be planted? Only where all of it is green. */
 export const fertile = (v: Valley, n: number) => !v.farms[n].cells.some((c) => foul(v, c))
 /** Is this house where the bubble is? */
-const under = (v: Valley, h: { plot: number }) => h.plot >= planOf(v).outside && rim(planOf(v).bubble, v.plots[h.plot].x + 1, v.plots[h.plot].y + 1) < 1
+export const under = (v: Valley, h: { plot: number }) => h.plot >= planOf(v).outside && rim(planOf(v).bubble, v.plots[h.plot].x + 1, v.plots[h.plot].y + 1) < 1
 /** Is the bubble closed? */
 export const sealed = (v: Valley) => progress(v) >= 1
 /** How thick the smog is outside, from 0 to 1. */
@@ -206,6 +212,7 @@ export function weather(v: Valley) {
   const age = v.hour - v.founded!
   const here = v.empty === null
   if (age === 62) once(v, 'spill', 'Poison leaks from the old furnace', 'bad', 'poison')
+  tend(v)
   // Fields it reaches are lost.
   v.farms.forEach((f, n) => { if (f.opened !== null && !f.weeds && !fertile(v, n)) { f.weeds = true; if (here) once(v, 'spoiled', 'Poison gets into the fields', 'sad') } })
   if (age === 17 * DAY && here) say(v, 'A deer with two heads', 'bad', 'deer')

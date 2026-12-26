@@ -56,6 +56,7 @@ export class Side {
   private deep = { cold: 0, storm: 0, flood: 0, sand: 0, hunger: 0, fog: 0, ash: 0 }
   private was = 0
   /** Who is in bed, and how dark it is. */
+  private sickly: (id: number) => boolean = () => false
   private sleeps: (id: number) => boolean = () => false
   constructor() {
     [this.pic, this.g] = canvas(158, 800);
@@ -63,7 +64,8 @@ export class Side {
   }
 
   /** `wonder` is a picture of it as it stands, for one that isn't built stone by stone. */
-  draw(v: Valley, now: number, dark = 0, sleeps: (id: number) => boolean = () => false, wonder: Pic | null = null) {
+  draw(v: Valley, now: number, dark = 0, sleeps: (id: number) => boolean = () => false, wonder: Pic | null = null, sickly: (id: number) => boolean = () => false) {
+    this.sickly = sickly
     this.sleeps = sleeps
     this.progress(v, wonder)
     if (now - this.was < 50) return
@@ -151,7 +153,7 @@ export class Side {
     this.seats.update(v)
     if (this.seats.moves !== this.moves) { this.moves = this.seats.moves; this.light = 0 }
     this.light = Math.min(1, this.light + dt * 1.3)
-    const cast = this.seats.seats.filter((s) => s.who).map((s) => ({ seat: s, who: s.who!, state: stateOf(v, s.who!), shut: this.sleeps(s.who!.id), age: years(v, s.who!) }))
+    const cast = this.seats.seats.filter((s) => s.who).map((s) => ({ seat: s, who: s.who!, state: this.sickly(s.who!.id) ? ('sick' as State) : stateOf(v, s.who!), shut: this.sleeps(s.who!.id), age: years(v, s.who!) }))
     const key = `${this.moves}|${cast.map((c) => `${c.who.id}${c.state}${c.age}${c.shut ? 'z' : ''}`).join()}`
     if (key === this.crowd) return
     this.crowd = key

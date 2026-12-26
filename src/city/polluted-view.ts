@@ -4,16 +4,19 @@ import { DRAWN, canvas, css, pic, type Pic } from '../view/art'
 import { rim } from './bubble'
 import { Shell, portrait, shattered, type Gap } from './bubble-view'
 import { clearKey, fieldKey, houseKey, pathKey, roadKey } from './crew'
-import { Glaziers, KILN, WALL, bedKey, homeKey, lampKey, mendKey, plankKey, raftKey, roofKey, runKey } from './glaziers'
+import { Glaziers, KILN, WALL, bedKey, homeKey, lampKey, mendKey, plankKey, plantKey, raftKey, roofKey, runKey } from './glaziers'
 import { Giant, geyser } from './jets'
 import { GH, GW, LandView, N, PH, PW, mix, pack, seg, smooth, type Queue, type RGB } from './land-view'
 import { lava } from './magma'
+import { seedbed } from './patches'
 import { green, planOf, poison, pooled, raining, sealed, since, smoggy, surge, tide } from './polluted'
 import type { PollutedPlan } from './polluted-plan'
 import { DAY, crop, hunger, living, progress, type House, type Valley } from './sim'
 import { Toxic, creeps } from './toxic'
 import type { Walker } from './walkers'
 
+/** What the poison does to somebody's colors, a little at a time. */
+const SICKLY = ['', '@SZ', '@SZWZYZ', '@SZWZBZOZYZRzrzbzkz']
 const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 Object.assign(DRAWN, {
   pail: '................ ................ ................ .....iiiiii..... ....i......i.... ...i........i... ...iiiiiiiiii... ...iBBWWBBBBi... ...ibbbbbbbbi... ...iiiiiiiiii... ....iIIiiiii.... ....iIIiiiii.... ....iIIiiiii.... .....iiiiii..... ................ ................',
@@ -151,11 +154,27 @@ export class PollutedView extends LandView<Glaziers> {
     if (v.polluted!.washed || this.crew.indoors(v, { x: (k % GW) >> 3, y: Math.floor(k / GW) >> 3 })) return 0
     const near = since(v, this.crew.soft, this.front[k])
     const spring = this.arrives[k] > 9e9
+    // A patch browns from the outside in as it dries out.
+    const [x, y] = [((k % GW) + 0.5) / 8, (Math.floor(k / GW) + 0.5) / 8]
+    const ill = this.ailing(x, y)
     // Around the spring it's only the edge, and once there's a wall, that grows back.
     const edge = spring ? Math.max(0, Math.min(1, near + 1)) * Math.max(0, 1 - (1.02 - this.out[k]) * 2.6) * Math.max(0, Math.min(1, 1 - (progress(v) - WALL) * 5)) : near < 0 ? Math.max(0, 1 + near / 1.8) : 0
-    return Math.max(edge, this.burnt * 0.8)
+    return Math.max(edge, ill, this.burnt * 0.8)
   }
   roof(v: Valley, plot: number) { return ROOFS[plot ? hash(v.seed, 'roof', plot) % 4 : 0] }
+
+  /** How dry the patch here is, from 0 to 1. */
+  private ailing(x: number, y: number): number {
+    const { sites } = this.plan
+    let worst = 0
+    this.of!.polluted!.patches?.forEach((o, k) => {
+      if (!o.out || o.reach <= 0 || this.of!.polluted!.washed) return
+      const s = sites[k]
+      const deep = o.reach + 0.4 - Math.hypot(x - s.x, (y - s.y) * 1.35)
+      if (deep > 0) worst = Math.max(worst, Math.min(0.95, Math.max(0, (o.planted === null ? 1 - o.life : 0.2) * 1.25 - deep * 0.16), Math.max(0, 1 - o.life) * 1.3))
+    })
+    return worst
+  }
 
   // ---- The bubble -------------------------------------------------------------
   /** The first bubble with every room that has been joined to it. */
@@ -232,6 +251,11 @@ export class PollutedView extends LandView<Glaziers> {
     switch (what) {
       case 'poison': return crew.foul.some((f) => f === 1)
       case 'rain': return this.wet > 0.4
+      case 'water': return crew.workers.some((w) => w.working && w.job?.what === 'water')
+      case 'plant': return p.patches?.[Number(n)].planted != null && crew.has(plantKey(Number(n), p.patches[Number(n)].planted!, 0))
+      case 'rooted': return (p.patches?.[Number(n)].reach ?? 0) > 1.5
+      case 'lost': return (p.patches?.[Number(n)].reach ?? 9) < plan.sites[Number(n)].size * 0.6
+      case 'fallen': return crew.workers.some((w) => w.who === p.stray?.id && w.down)
       case 'burnt': return this.burnt > 0.5 && crew.foul.some((f, i) => !f && i >= TOP * W)
       case 'scrub': return crew.workers.some((w) => w.working && w.job?.what === 'scrub')
       case 'smog': return this.thick > 0.12
@@ -292,15 +316,18 @@ export class PollutedView extends LandView<Glaziers> {
     const lake = v.phase === 'after' && p.drains !== null
     const wave = Math.floor(now / 900) % 2
     const front = (k: number) => { const s = since(v, hour, this.front[k]); return s < -2 ? 'c' : s > 2 ? 'f' : String(Math.floor(hour / 1.5)) }
+    const tended = plan.sites.map((s, k) => ({ ...s, ...p.patches?.[k] })).filter((s) => s.out && (s.reach ?? 0) > 0)
     const greens = p.gush.map((o) => ({ ...o, ...green(o, hour) })).filter((o) => o.reach > 0)
     const hole = p.hole && this.gap ? Math.round(Math.min(1, (hour - p.hole.hour) / 8) * 4) / 4 : 0
     let any = false
     for (let i = TOP * W; i < N; i++) {
       const [x, y] = [i % W, Math.floor(i / W)]
       const far = poison(v, x + 0.5, y + 0.5, hour, this.arrives[(y * 8 + 4) * GW + x * 8 + 4])
+      const held = tended.find((s) => Math.hypot(x + 0.5 - s.x, (y + 0.5 - s.y) * 1.35) < s.reach! + 1.6)
       let key = this.brink.has(i) ? `B${far > 0}${front((y * 8 + 4) * GW + x * 8 + 4)}` : far > 1.6 ? 'F' : far < -2.4 ? 'C' : `E${Math.floor(hour / 1.5)}`
       if (hole && Math.abs(x + 0.5 - p.hole!.x) < 3.4 && Math.abs(y - plan.bubble.lobes[0].y) < 3.4) key = `H${hole}`
       if (key[0] !== 'F') key += `a${Math.round(this.parched((y * 8 + 4) * GW + x * 8 + 4) * 8)}`
+      if (held) key += `q${held.reach!.toFixed(1)}`
       if (key[0] !== 'F') for (const o of greens) if (Math.hypot(x + 0.5 - o.x - 0.5, (y - o.y) * 1.35) < o.reach + 1) key += `g${Math.round(o.wilt * 10)}`
       if (p.washed) key += far < 0 ? 'w' : ''
       else if (v.phase === 'gold' && far < 1.6 && (this.arrives[(y * 8 + 4) * GW + x * 8 + 4] < 9e9 || v.rings > 1)) key += 'n'
@@ -535,7 +562,7 @@ export class PollutedView extends LandView<Glaziers> {
     this.late.forEach((o, n) => {
       const green0 = v.polluted!.gush.some((q) => { const { reach, wilt } = green(q, crew.soft); return Math.hypot(o.x - q.x - 0.5, (o.y - q.y - 0.5) * 1.35) < reach - 0.6 && wilt < 0.4 + o.turn * 0.5 && crew.soft - q.from > 6 + o.turn * 14 })
       const up = washed ? !this.foul(o.x, o.y) && (v.phase === 'after' || v.polluted!.washed > 12 + o.turn * 22) : n % 2 === 0 && green0
-      show(1000 + n, o.x, o.y, up && !covered(o.x, o.y) && !this.fieldAt.has(at(Math.floor(o.x), Math.min(H - 1, Math.floor(o.y)))) ? (washed ? LUSH : HEALTHY)[o.look] : '', washed ? o.size : 18)
+      show(1000 + n, o.x, o.y, up && !this.foul(o.x, o.y) && !covered(o.x, o.y) && !this.fieldAt.has(at(Math.floor(o.x), Math.min(H - 1, Math.floor(o.y)))) ? (washed ? LUSH : HEALTHY)[o.look] : '', washed ? o.size : 18)
     })
   }
   /** Where more could grow: anywhere out of everyone's way. */
@@ -555,6 +582,8 @@ export class PollutedView extends LandView<Glaziers> {
     const g = view.g
     const p = v.plots[h.plot]
     if (pooled(v, p.x, p.y + 1) && crew.house(houseKey(h.plot, h.since)) === 1) { this.drowned(queue, p.x, p.y); return }
+    // Left to the poison, it's a ruin until somebody has been and mended it.
+    if (h.worn) view.ruins.set(h.plot, h.worn)
     view.house(v, h, queue, frame, t, starving)
     const hole = v.polluted!.roofs.find((o) => o.plot === h.plot && o.hour > h.since && !crew.has(roofKey(o.plot, o.hour)))
     if (!hole || h.worn || h.burning !== undefined) return
@@ -587,6 +616,8 @@ export class PollutedView extends LandView<Glaziers> {
         if (lit) { g.fillStyle = css('O'); g.fillRect(x * 16 + 10, y * 16 + 20, 11, 8); g.fillStyle = css('S'); g.fillRect(x * 16 + 12, y * 16 + 22, 7, 6) }
       } })
     }))
+    // Seedlings, until the grass has spread over them.
+    v.polluted!.patches?.forEach((o, k) => { if (o.planted !== null && o.reach < 2.4) seedbed(v, k).forEach(([x, y], n) => { if (crew.has(plantKey(k, o.planted!, n))) queue.push({ y: y * 16 + 12, draw: () => { g.fillStyle = 'rgb(84,60,44)'; g.fillRect(x * 16 + 2, y * 16 + 9, 12, 5); g.fillStyle = 'rgb(62,44,34)'; g.fillRect(x * 16 + 4, y * 16 + 12, 9, 2); g.drawImage(pic('=seedling'), x * 16, y * 16 - 2) } }) }) })
     crew.rafts.forEach(([x, y], k) => { if (crew.has(raftKey(k))) queue.push({ y: y * 16 + 1, draw: () => { g.fillStyle = 'rgba(8,12,40,.55)'; g.fillRect(x * 16, y * 16 + 14, 16, 4); g.drawImage(pic('T4,26'), x * 16, y * 16) } }) })
     crew.posts.forEach(([x, y], k) => {
       if (!crew.has(lampKey(k)) || pooled(v, x, y)) return
@@ -673,7 +704,46 @@ export class PollutedView extends LandView<Glaziers> {
     }
     super.person(v, w, n, queue, frame, t)
   }
-  protected figure(name: string, w: Walker, x: number, y: number) { if (this.foul(w.x + 0.5, w.y + 0.8)) this.view.g.drawImage(this.outlined(name), x - 1, y - 1); else super.figure(name, w, x, y) }
+  /** How sick somebody looks, from 0 to 1, whether it's the poison or a fever. */
+  private illness(w: Walker) { return w.ill || w.down ? 1 : this.crew.poisoned(w.who) }
+  /** Whoever is sick glows, softly, more the sicker they are. It swells and sinks slowly. */
+  private glow(w: Walker, x: number, y: number) {
+    const bad = this.illness(w)
+    if (bad < 0.12) return
+    const g = this.view.g
+    const swell = 0.8 + 0.2 * Math.sin(this.last0 / 900 + w.who)
+    const [X, Y] = [x + 8, y + 9]
+    for (const [r, a] of [[16, 0.12], [13, 0.2], [10, 0.28], [6, 0.34]]) {
+      g.fillStyle = `rgba(168,255,72,${a * swell * (0.45 + bad * 0.55)})`
+      for (let b = -r; b < r; b += 2) { const half = Math.round(Math.sqrt(r * r - b * b) / 2) * 2; g.fillRect(X - half, Y + b, half * 2, 2) }
+    }
+    if (this.view.dark > 0.1) this.view.lamp(X, Y, 20 * bad + 8, 0.5 * bad)
+  }
+  protected carries(w: Walker, x: number, y: number) {
+    const g = this.view.g
+    const [X, Y] = [Math.round(x), Math.round(y)]
+    const t = this.last0 / 1000
+    const j = w.working ? w.job?.what : ''
+    if (j === 'water') {
+      g.fillStyle = 'rgb(110,154,236)'
+      for (let k = 0; k < 6; k++) { const q = (t * 1.6 + k / 6) % 1; g.fillRect(X + 12 + Math.round(q * 6), Y - 1 + Math.round(q * q * 15), 2, 2) }
+      g.fillStyle = 'rgb(214,234,255)'
+      g.fillRect(X + 16 + (Math.floor(t * 3) % 3), Y + 14, 2, 1)
+    }
+    const bad = this.illness(w)
+    // Color comes back a little at a time.
+    if (j === 'rest' || bad > 0.25) for (let k = 0; k < 4; k++) {
+      const q = (t * 0.4 + k / 4 + w.who * 0.21) % 1
+      g.fillStyle = j === 'rest' ? `rgba(250,250,214,${1 - q})` : `rgba(196,250,96,${1 - q})`
+      g.fillRect(Math.round(X + 7 + Math.sin(q * 6 + k * 2) * 6), Math.round(Y + 4 - q * 18), 2, 2)
+    }
+  }
+  protected figure(plain: string, w: Walker, x: number, y: number) {
+    const bad = this.illness(w)
+    const name = plain.split('@')[0] + SICKLY[bad > 0.55 ? 3 : bad > 0.3 ? 2 : bad > 0.12 ? 1 : 0]
+    this.glow(w, x, y)
+    if (this.foul(w.x + 0.5, w.y + 0.8)) this.view.g.drawImage(this.outlined(name), x - 1, y - 1); else super.figure(name, w, x, y)
+  }
   private outlined(name: string): Pic {
     let p = this.outlines.get(name)
     if (p) return p

@@ -83,7 +83,7 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 |---|---|---|
 | Green valley | The first morning | Grass, trees, a spring, and smoke from the furnace |
 | The poison | A few days in | It creeps out from the furnace, and the grass browns ahead of it. Trees turn into mushrooms, and the fields it reaches are lost. Crops only grow where the ground is green |
-| Village | 8 houses | Houses crowd onto the clean ground around the spring |
+| Village | 4 houses | Homes around the spring, and on two or three green patches that people keep alive farther out |
 | The bubble | About 40 people | Stone from the pit for a low wall, then glass, fired in the old furnace, and in a kiln once that has fallen. It's set pane by pane from ladders |
 | The furnace falls | Partway through | It's carried off by hand |
 | Golden age | The last pane | Outside, they open a geyser, wall it in and glaze it. When it's finished they take down the glass between, and it joins the first bubble. They dig a stream to it, and add houses and a field. Then the next one |
@@ -92,6 +92,9 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 - **The lake decides what comes next.** The water it leaves in the middle leaks away, by a different amount each time, and leaves mud and then rich ground, which people plant. The next valley is a green one. About one time in three it never drains. It rises until people take to rafts, and the age of water begins, with the broken bubble as its ruin.
 - **No two are alike.** `polluted-plan.ts` places everything from the seed: the bubble, its shape and the pattern of its panes, the pit, and where each geyser is and which way its bubble joins on. There are two to four of them.
 - **Eight pairs of colors** take turns, one valley after another. The ground, trees and houses are the tileset's own, recolored. The furnace is dark iron and red in all of them. People keep their colors, and the sick turn green.
+- **The poison makes people sick.** It builds up in them while they're out in it. They turn green and glow, more the sicker they are, on the map and in the crowd. They go around it if they can. Before it gets too bad they drop what they're doing and head for the nearest grass, and they rest there until their color comes back.
+- **Green patches** are the only other places to live. Pail after pail is carried to them from the spring. Rain and smog set them back, and so does having too few hands. A patch dries out from its edge inward, and when it's lost, its field dies and its houses are left to the poison. About a week later they plant it again, and once it's green they mend the houses.
+- **Now and then somebody goes too far**, mostly when a patch is lost, and falls out there.
 - **Whatever people make starts clean** and gets dirty: houses, paths, fields and graves. They scrub it off with a pail, the dirtiest first, and it starts over. The houses they leave in the golden age aren't cleaned any more.
 - **Acid rain** is common. It burns the grass brown wherever there's no glass over it, which takes about a day to grow back, and it helps the poison along. People run indoors. Now and then it eats a hole in a roof, and somebody patches it.
 - **Smog** rolls in as two thin sheets that slide over each other, and nobody works in it.
@@ -102,7 +105,7 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 - **Smoke** rises from one to three vents, which come and go.
 - **Clean geysers** open outside too. The bigger one is, the more ground it turns green. When it stops, the green dies back.
 
-`bubble.ts` is the shape of the bubble, `polluted.ts` holds the rules that differ, `glaziers.ts` the people, and `polluted-view.ts` the drawing, with `bubble-view.ts` for the glass, `toxic.ts` for the colors and weather, and `jets.ts` for the geysers. The bubble, the geysers, the poison, the kiln, the giant mushrooms and the two-headed deer are drawn here, since the tileset has none.
+`bubble.ts` is the shape of the bubble, `polluted.ts` holds the rules that differ, `patches.ts` the green patches, `glaziers.ts` the people, and `polluted-view.ts` the drawing, with `bubble-view.ts` for the glass, `toxic.ts` for the colors and weather, and `jets.ts` for the geysers. The bubble, the geysers, the poison, the kiln, the giant mushrooms and the two-headed deer are drawn here, since the tileset has none.
 
 ## Time
 

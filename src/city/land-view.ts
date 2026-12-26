@@ -27,8 +27,8 @@ export const seg = (x: number, y: number, ax: number, ay: number, bx: number, by
 export type Queue = { y: number; draw: () => void }[]
 
 /** What people hold up while they carry it, and what they bring along to each kind of work. */
-const LOADS: Record<string, string> = { stone: 'T0,30@BgbhIW', sand: '=sack@NSnN', glass: 'T0,30@BIbB' }
-const BRING: Record<string, string> = { brick: 'T0,30', kiln: 'T0,30', raft: 'T8,28', pane: 'T0,30@BIbB', mend: 'T0,30@BIbB', lantern: '=sack', dike: 'T0,30', fill: 'T0,30', bridge: 'T0,30', house: 'T8,28', raise: 'T8,28', patch: 'T8,28', field: '=sack', scrub: '=pail' }
+const LOADS: Record<string, string> = { pail: '=pail', stone: 'T0,30@BgbhIW', sand: '=sack@NSnN', glass: 'T0,30@BIbB' }
+const BRING: Record<string, string> = { brick: 'T0,30', kiln: 'T0,30', raft: 'T8,28', pane: 'T0,30@BIbB', mend: 'T0,30@BIbB', lantern: '=sack', dike: 'T0,30', fill: 'T0,30', bridge: 'T0,30', house: 'T8,28', raise: 'T8,28', patch: 'T8,28', field: '=sack', scrub: '=pail', plant: '=sack' }
 
 /** What the ages on foot have in common to draw: ground made of blocks, whatever flows over it, the old wonder coming down, and the people. */
 export abstract class LandView<C extends Walkers = Walkers> {

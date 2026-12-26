@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { edge, rim } from '../src/city/bubble'
-import { Glaziers, KILN, mendKey, roofKey } from '../src/city/glaziers'
+import { Glaziers, KILN, mendKey, plantKey, roofKey } from '../src/city/glaziers'
+import { ROOTS, kept, livable, seedbed } from '../src/city/patches'
 import { planOf, poison, pooled } from '../src/city/polluted'
 import { layPolluted } from '../src/city/polluted-plan'
 import { DAY, TROUBLE, ageOf, follow, living, newMagmaValley, newPollutedValley, over, progress, step, threat, type Valley } from '../src/city/sim'
@@ -10,7 +11,7 @@ import { H, TOP, W, at, ring, type Cell } from '../src/wonders/land'
 
 const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 const run = (v: Valley, until: (v: Valley) => boolean) => { while (!until(v) && v.hour < 420 * DAY) step(v); return v }
-const town = (seed: number, more: (v: Valley) => boolean = () => true) => { const v = run(newPollutedValley(seed), (o) => o.houses.length >= 9 && o.empty === null && !threat(o) && more(o)); v.nextEvent = 1e9; return v }
+const town = (seed: number, more: (v: Valley) => boolean = () => true) => { const v = run(newPollutedValley(seed), (o) => o.houses.length >= 5 && living(o).length > 20 && o.empty === null && !threat(o) && more(o)); v.nextEvent = 1e9; return v }
 /** Runs the valley and its people together, as the page does. */
 const watch = (v: Valley, hours: number, look: (c: Glaziers) => void = () => {}, c = new Glaziers()) => {
   let part = 0
@@ -25,7 +26,11 @@ describe('the ground in the polluted age', () => {
       const p = layPolluted(seed, old)
       const { lobes } = p.bubble
       const first = lobes.slice(0, lobes.length - p.rooms.length)
-      expect(p.plots.length - p.outside, `plots ${seed}`).toBeGreaterThanOrEqual(5)
+      expect(p.plots.length, `plots ${seed}`).toBeGreaterThanOrEqual(4)
+      // Every house outside is on a patch, all of it, and so are its doorstep and a field.
+      expect(p.sites.length, `patches ${seed}`).toBeGreaterThanOrEqual(2)
+      expect(p.sites.flatMap((s) => s.plots).sort((a, b) => a - b)).toEqual(Array.from({ length: p.outside }, (_, k) => k))
+      for (const s of p.sites) for (const n of s.plots) for (const [a, b] of [...HOUSE, [0, 2]]) expect(Math.hypot(p.plots[n].x + a + 0.5 - s.x, (p.plots[n].y + b + 0.5 - s.y) * 1.35)).toBeLessThan(s.size)
       expect(p.fields.length, `fields ${seed}`).toBeGreaterThanOrEqual(4)
       expect(p.rooms.length, `rooms ${seed}`).toBeGreaterThanOrEqual(2)
       // The first bubble stands clear of the furnace, and nothing of any of them is off the map.
@@ -135,7 +140,7 @@ describe('the polluted age', () => {
 
   it('what people build out in the poison starts clean, gets dirty, and is scrubbed clean again by hand', () => {
     for (const seed of [2, 4]) {
-      const v = run(newPollutedValley(seed), (o) => o.houses.length >= 6)
+      const v = run(newPollutedValley(seed), (o) => o.houses.length >= 4)
       const houses = planOf(v).plots.slice(0, planOf(v).outside).map((p) => at(p.x, p.y))
       const seen = new Map(houses.map((i) => [i, { high: 0, washed: 0 }]))
       const c = new Glaziers()
@@ -146,9 +151,80 @@ describe('the polluted age', () => {
         left = Math.max(left, c.workers.filter((w) => w.job?.what === 'scrub').length)
       }, c)
       expect(left).toBeGreaterThan(0)
-      expect([...seen.values()].reduce((n, o) => n + o.washed, 0), `scrubbed ${seed}`).toBeGreaterThan(5)
+      expect([...seen.values()].reduce((n, o) => n + o.washed, 0), `scrubbed ${seed}`).toBeGreaterThan(3)
       expect(c.hurried).toBeLessThan(5)
     }
+  }, 60_000)
+
+  it('people sicken in the poison, get better on the grass, and give up work before it kills them', () => {
+    for (const seed of [2, 9]) {
+      const v = run(newPollutedValley(seed), (o) => o.hour > 24 * DAY && o.houses.length > 3)
+      const c = new Glaziers()
+      const was = new Map<number, number>()
+      const near = new Map<number, number>()
+      let [worst, sicker, better, poured, odd] = [0, 0, 0, 0, 0]
+      watch(v, 30 * DAY, () => {
+        for (const w of c.workers) {
+          const now = c.poisoned(w.who)
+          const i = at(Math.max(0, Math.min(W - 1, Math.round(w.x))), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
+          if (was.has(w.who) && v.polluted!.stray?.id !== w.who) {
+            if (now > was.get(w.who)!) { sicker++; if (!c.foul[i] && !c.foul[near.get(w.who)!]) odd++ }
+            if (now < was.get(w.who)!) { better++; if (!w.hidden && c.foul[i] && c.foul[near.get(w.who)!]) odd++ }
+            worst = Math.max(worst, now)
+          }
+          if (w.working && w.job?.what === 'water') poured++
+          was.set(w.who, now)
+          near.set(w.who, i)
+        }
+      }, c)
+      expect(sicker).toBeGreaterThan(100)
+      // Only while they're out in it, but for the moment when the ground under them changes.
+      expect(odd).toBeLessThan(sicker * 0.01)
+      expect(better).toBeGreaterThan(100)
+      expect(poured).toBeGreaterThan(20)
+      expect(worst).toBeGreaterThan(0.5)
+      expect(worst).toBeLessThan(1)
+    }
+  }, 60_000)
+
+  it('a patch lives while somebody waters it, and houses are only lived in where it is green', () => {
+    let [lost, planted, early, back] = [0, 0, 0, 0]
+    for (let seed = 1; seed <= 16; seed++) {
+      const v = newPollutedValley(seed)
+      let had = new Set<number>()
+      const grown = new Set<string>()
+      const c = new Glaziers()
+      watch(v, 90 * DAY, () => {
+        if (v.phase !== 'grow' && v.phase !== 'build') return
+        v.polluted!.patches!.forEach((p, k) => {
+          expect(p.life).toBeGreaterThanOrEqual(0)
+          if (had.has(k) && !kept(p)) { lost++; for (const h of v.houses) if (planOf(v).sites[k].plots.includes(h.plot) && v.houses.some((o) => !o.worn && !planOf(v).sites[k].plots.includes(o.plot))) expect(h.worn).toBeTruthy() }
+          if (p.planted !== null && p.reach > 0.5 && !grown.has(`${k}:${p.planted}`)) { grown.add(`${k}:${p.planted}`); planted++; if (!seedbed(v, k).some((_, n) => c.has(plantKey(k, p.planted!, n)))) early++ }
+        })
+        had = new Set(v.polluted!.patches!.flatMap((p, k) => (kept(p) ? [k] : [])))
+        for (const h of v.houses) if (h.since === v.hour) expect(livable(v, h.plot)).toBe(true)
+        if (v.houses.some((h) => h.mended && v.hour === h.mended)) back++
+      }, c)
+    }
+    expect(lost).toBeGreaterThan(4)
+    expect(planted).toBeGreaterThan(4)
+    // With days going by in seconds, now and then nobody gets there in time.
+    expect(early).toBeLessThan(planted * 0.2)
+    expect(back).toBeGreaterThan(0)
+  }, 120_000)
+
+  it('on the wall, nothing grows where nobody has planted it', () => {
+    const v = run(newPollutedValley(2), (o) => o.polluted!.patches!.some((p) => p.planted === o.hour))
+    const k = v.polluted!.patches!.findIndex((p) => p.planted === v.hour)
+    const from = v.hour
+    const c = new Glaziers()
+    c.slow = 400
+    c.catchUp({ ...v, hour: v.hour }, null, true)
+    let t = 0
+    let done = false
+    while (v.hour < from + ROOTS && !done) { t += 0.5; if (t >= 450) { t -= 450; step(v) } c.exact = v.hour + t / 450; c.update(v, 0.5); done = c.workers.some((w) => w.working && w.job?.what === 'plant') }
+    expect(v.polluted!.patches![k].reach).toBeLessThan(0.5)
+    expect(done).toBe(true)
   }, 60_000)
 
   it('rain burns what is green, gives the poison a push, and the green comes back', () => {
