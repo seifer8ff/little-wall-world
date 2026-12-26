@@ -133,6 +133,40 @@ describe('the polluted age', () => {
     }
   }, 60_000)
 
+  it('what people build out in the poison starts clean, gets dirty, and is scrubbed clean again by hand', () => {
+    for (const seed of [2, 4]) {
+      const v = run(newPollutedValley(seed), (o) => o.houses.length >= 6)
+      const houses = planOf(v).plots.slice(0, planOf(v).outside).map((p) => at(p.x, p.y))
+      const seen = new Map(houses.map((i) => [i, { high: 0, washed: 0 }]))
+      const c = new Glaziers()
+      let left = 0
+      watch(v, 60 * DAY, () => {
+        if (v.phase !== 'grow' && v.phase !== 'build') return
+        for (const [i, o] of seen) { const d = c.grime(i); expect(d).toBeGreaterThanOrEqual(0); expect(d).toBeLessThanOrEqual(1); if (d > 0.5) o.high = d; else if (d < 0.05 && o.high) { o.high = 0; o.washed++ } }
+        left = Math.max(left, c.workers.filter((w) => w.job?.what === 'scrub').length)
+      }, c)
+      expect(left).toBeGreaterThan(0)
+      expect([...seen.values()].reduce((n, o) => n + o.washed, 0), `scrubbed ${seed}`).toBeGreaterThan(5)
+      expect(c.hurried).toBeLessThan(5)
+    }
+  }, 60_000)
+
+  it('rain burns what is green, gives the poison a push, and the green comes back', () => {
+    const v = town(3)
+    v.polluted!.rain = null
+    v.polluted!.burnt = 0
+    const before = v.polluted!.eaten ?? 0
+    TROUBLE.rain(v)
+    v.polluted!.nextRain = 1e9
+    let most = 0
+    for (let n = 0; n < 14; n++) { step(v); most = Math.max(most, v.polluted!.burnt!) }
+    expect(most).toBeGreaterThan(0.9)
+    expect(v.polluted!.eaten!).toBeGreaterThan(before)
+    v.polluted!.nextRain = 1e9
+    for (let n = 0; n < 30; n++) step(v)
+    expect(v.polluted!.burnt).toBe(0)
+  })
+
   it('the lake goes down by a different amount each time, or covers everything', () => {
     const left: number[] = []
     let sea = 0

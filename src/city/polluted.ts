@@ -7,13 +7,17 @@ import { layPolluted, swell, type PollutedPlan } from './polluted-plan'
 import { DAY, arrive, blank, living, once, progress, roll, say, sound, type House, type Spell, type Valley } from './sim'
 
 /** Clean water thrown up out in the poison, and how far around it the ground turns green. */
-export interface Gush { x: number; y: number; size: number; from: number }
+export interface Gush { x: number; y: number; size: number; from: number; /** Hours of rain on it. */ rained?: number }
 /** What the polluted age has that the others don't. */
 export interface Polluted {
   rain: Spell | null
   nextRain: number
   /** Roofs it has eaten through, and when. */
   roofs: { plot: number; hour: number }[]
+  /** How badly the last rain has burned whatever is green and not under glass, from 0 to 1. It grows back. */
+  burnt?: number
+  /** Hours of a head start that all the rain so far has given the poison. */
+  eaten?: number
   smog: Spell | null
   storm: { from: number; to: number; bolts: { i: number; hour: number; plot?: number }[] } | null
   /** Poison that comes in over one edge, breaks on the bubble, runs around it, and drains away. */
@@ -65,25 +69,28 @@ export function newPolluted(from: Valley): Valley {
 /** How far the green around a clean geyser reaches at any time, in tiles, and how far gone it is, from 0 to 1. */
 export function green(g: Gush, hour: number): { reach: number; wilt: number } {
   const age = hour - g.from
-  const stays = 34 + g.size * 6
+  const stays = Math.max(12, 34 + g.size * 6 - (g.rained ?? 0) * 3)
   if (age < 0 || age > stays + 70) return { reach: 0, wilt: 0 }
   return { reach: g.size * Math.min(1, age / 12) * (age < stays ? 1 : 1 - (age - stays) / 70), wilt: Math.max(0, Math.min(1, (age - stays * 0.5) / (stays * 0.5 + 45))) }
 }
+/** How many tiles ago the front of it went by, or if it's below 0, how many it still has to go. */
+export const since = (v: Valley, hour: number, front: number) => (hour + (v.polluted!.eaten ?? 0) - v.founded! - front) / 22
 /** Has the poison got to this point, in tiles? Over 0 it has, and the number is about how far inside the edge of it this is. */
 export function poison(v: Valley, x: number, y: number, hour = v.hour, arrives = planOf(v).arrives(x, y)): number {
   const p = v.polluted!
-  let far = Math.min(9, (hour - v.founded! - arrives) / 22)
+  let far = Math.min(9, since(v, hour, arrives))
   if (far <= 0) return far
   const plan = planOf(v)
-  const wave = (noise('lap', Math.floor(x * 2), Math.floor(y * 2)) - 0.5) * 0.7
+  if (!p.gush.length && !p.wakes.length && !p.washed) return far
+  const wave = (swell('lap', x, y, 0.8) - 0.5) * 1.1
   for (const g of p.gush) { const { reach } = green(g, hour); if (reach > 0) far = Math.min(far, span(x - g.x - 0.5, (y - g.y - 0.5) * 1.35) - reach + wave) }
   p.wakes.forEach((w, k) => { if (v.phase !== 'gold' || v.rings > w + 0.12) far = Math.min(far, (edge(plan.bubble, plan.bubble.lobes[plan.bubble.lobes.length - p.wakes.length + k], x, y) - 1.12) * 4 + wave) })
   if (p.washed) { const [l] = plan.bubble.lobes; far = Math.min(far, span(x - l.x, (y - l.y) * 1.5) - p.washed + wave * 2) }
   return far
 }
 const foul = (v: Valley, [x, y]: Cell) => poison(v, x + 0.5, y + 0.5) > 0
-/** Can this field be planted? */
-export const fertile = (v: Valley, n: number) => !v.farms[n].cells.some((c) => foul(v, c))
+/** Can this field be planted? What's in it dies when the poison gets there. A few days later they dig it out, and keep it clean from then on. */
+export const fertile = (v: Valley, n: number) => !v.farms[n].cells.some(([x, y]) => { const { arrives } = planOf(v); const ago = since(v, v.hour, arrives(x + 0.5, y + 0.5)); return ago > 0 && ago < 3 })
 /** Is this house where the bubble is? */
 const under = (v: Valley, h: { plot: number }) => h.plot >= planOf(v).outside && rim(planOf(v).bubble, v.plots[h.plot].x + 1, v.plots[h.plot].y + 1) < 1
 /** Is the bubble closed? */
@@ -203,6 +210,12 @@ export function weather(v: Valley) {
   v.farms.forEach((f, n) => { if (f.opened !== null && !f.weeds && !fertile(v, n)) { f.weeds = true; if (here) once(v, 'spoiled', 'Poison gets into the fields', 'sad') } })
   if (age === 17 * DAY && here) say(v, 'A deer with two heads', 'bad', 'deer')
   if (!p.rain && v.hour >= p.nextRain && !p.storm && !p.wave && !p.smog) FOUL.rain(v)
+  // The rain burns whatever green isn't under glass, and helps the poison along.
+  const wet = raining(v)
+  p.burnt = Math.max(0, Math.min(1, (p.burnt ?? 0) + (wet ? 0.2 : -0.04)))
+  if (wet) { p.eaten = (p.eaten ?? 0) + 2.5; for (const g of p.gush) g.rained = (g.rained ?? 0) + 1 }
+  if (p.burnt > 0.5 && !sealed(v)) once(v, 'burnt', 'The rain burns the grass brown', 'bad', 'burnt')
+  if (age === 22 * DAY && here) say(v, 'They scrub the poison off', 'good', 'scrub')
   if (p.rain && v.hour >= p.rain.to) {
     p.nextRain = v.hour + 40 + Math.floor(roll(v, 'dry') * 34)
     p.rain = null
@@ -303,6 +316,7 @@ export function erupt(v: Valley, f: number) {
   const p = v.polluted!
   p.jet = f < 0.1 ? 0 : f < 0.72 ? 1 : 1 - ((f - 0.72) / 0.28) * 0.7
   p.washed = Math.max(0, (f - 0.14) / 0.6) * 36
+  p.burnt = 0
   p.sunk = f < 0.4 ? 9 : 5.5 * (1 - (f - 0.4) / 0.6)
   if (f > 0.1) once(v, 'burst', 'A giant geyser breaks the glass!', 'water', 'burst')
   if (f > 0.42) once(v, 'washes', 'It washes the poison away', 'good')
@@ -326,7 +340,7 @@ export function settle(v: Valley, days: number) {
   const q = Math.max(0, Math.min(1, (days - 0.8) / 9))
   p.sunk = p.drains * q * q * (3 - 2 * q)
   if (days > 2) once(v, 'sinks', 'The lake is sinking', 'water')
-  if (days > 6) once(v, 'rich', 'Rich ground where the lake was', 'good', 'rich')
+  if (days > 6 && v.farms.length > planOf(v).fields.length) once(v, 'rich', 'Rich ground where the lake was', 'good', 'rich')
   if (days > SETTLES.green - 3.9) { once(v, 'leave', 'They set out for new valleys', 'good', 'leave'); setOut(v, p, days - SETTLES.green + 4, 0) }
 }
 /** Is this tile under the lake? */

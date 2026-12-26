@@ -8,14 +8,15 @@ import { Glaziers, KILN, WALL, bedKey, homeKey, lampKey, mendKey, plankKey, raft
 import { Giant, geyser } from './jets'
 import { GH, GW, LandView, N, PH, PW, mix, pack, seg, smooth, type Queue, type RGB } from './land-view'
 import { lava } from './magma'
-import { green, planOf, poison, pooled, raining, smoggy, surge, tide } from './polluted'
+import { green, planOf, poison, pooled, raining, sealed, since, smoggy, surge, tide } from './polluted'
 import type { PollutedPlan } from './polluted-plan'
 import { DAY, crop, hunger, living, progress, type House, type Valley } from './sim'
-import { Toxic } from './toxic'
+import { Toxic, creeps } from './toxic'
 import type { Walker } from './walkers'
 
 const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 Object.assign(DRAWN, {
+  pail: '................ ................ ................ .....iiiiii..... ....i......i.... ...i........i... ...iiiiiiiiii... ...iBBWWBBBBi... ...ibbbbbbbbi... ...iiiiiiiiii... ....iIIiiiii.... ....iIIiiiii.... ....iIIiiiii.... .....iiiiii..... ................ ................',
   deer2: '................ n..n........n..n nn.n.n....n.n.nn .nnnn......nnnn. ..nN........Nn.. .NNNN......NNNN. kNkNNn....nNNkNk NNNNNnnnnnnNNNNN ..WNnnnnnnnnNW.. ..WNnnnnnnnnNW.. ...nnnnnnnnnn... ...nnnnnnnnnn... ...r.r....r.r... ...r.r....r.r... ...k.k....k.k... ................',
   shroom: '................ .....OOOOOO..... ...OOOWWOOOOO... ..OOOOWWOOOOOO.. .OWWOOOOOOWWOR.. .OWWOOOOOOWWOR.. OOOOOOWWOOOORR.. OOOOOOWWOOORRR.. .bbbbbNNnbbbb... ......NNNn...... ......NNNn...... ......NNNn...... ......NNNn...... .....NNNNnn..... .....NNNNnn..... ................',
   kiln: '................ ................ .....iiiiii..... ...iiBBBBBBii... ..iBBbBBBBbBBi.. ..iBBBBBBBBBBi.. .iBBBbkkkkbBBBi. .iBBbkRRRRkbBBi. .iBbkRROORRkbBi. .iBBkROSSORkBBi. .iBBkROSSORkBBi. .iBbkOSWWSOkbBi. .iBBkkkkkkkkBBi. .bbbbbbbbbbbbbb. ................ ................',
@@ -38,20 +39,30 @@ const TURN = 2.4
 /** Below this, the last geyser is no more than any other. */
 const QUIET = 0.34
 
+/** What the old furnace has turned into: bright parts red, and the rest cold iron. */
+const forged = (c: RGB): RGB => {
+  const l = (c[0] * 0.4 + c[1] * 0.45 + c[2] * 0.15) / 200
+  return c[0] > 185 && c[1] > 90 ? mix([168, 38, 40], [240, 96, 62], Math.min(1, Math.max(0, l - 0.6) * 2.2)) : mix([18, 16, 26], [112, 108, 126], Math.min(1, l * 1.25))
+}
+
 interface Vent { x: number; y: number; power: number; kind: number; id: number }
 interface Beast { x: number; y: number; to: [number, number] | null; rest: number; n: number }
 
 /** Draws the polluted age: clean land and poisoned land, the bubble and its rooms, the weather outside, and the last geyser. */
 export class PollutedView extends LandView<Glaziers> {
   crew = new Glaziers()
-  /** The old wonder has been standing in it longest. */
-  protected soil(g: CanvasRenderingContext2D, w: number, h: number) { this.taint(g, 0, 0, w, h, this.plan ? this.toxic.where(this.plan.standing[0].x + 4, this.plan.standing[0].y + 3) : 0) }
-  /** Turns whatever has been drawn here into poisoned colors. */
-  private taint(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, where: number) {
+  /** The old furnace keeps its own colors, so it stands out against the land: iron gone dark, and red where it was brightest. */
+  protected soil(g: CanvasRenderingContext2D, w: number, h: number) { this.recolor(g, 0, 0, w, h, forged) }
+  private recolor(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, turn: (c: RGB, a: number, b: number) => RGB) {
     const im = g.getImageData(x, y, w, h)
     const d = im.data
-    for (let k = 0; k < d.length; k += 4) if (d[k + 3]) { const c = this.toxic.color([d[k], d[k + 1], d[k + 2]], where); for (let n = 0; n < 3; n++) d[k + n] = Math.round(c[n]) }
+    for (let k = 0; k < d.length; k += 4) if (d[k + 3]) { const c = turn([d[k], d[k + 1], d[k + 2]], ((k >> 2) % w) / w, Math.floor((k >> 2) / w) / h); for (let n = 0; n < 3; n++) d[k + n] = Math.round(c[n]) }
     g.putImageData(im, x, y)
+  }
+  /** Turns whatever has been drawn on this tile into poisoned colors, as far as the dirt has got, in eighths. */
+  private taint(g: CanvasRenderingContext2D, X: number, Y: number, dirt: number) {
+    const where = this.toxic.where(X / 16, Y / 16)
+    this.recolor(g, X, Y, 16, 16, (c, a, b) => (creeps(a, b, dirt) ? this.toxic.color(c, where) : c))
   }
   private plan!: PollutedPlan
   private toxic = new Toxic(0)
@@ -61,6 +72,9 @@ export class PollutedView extends LandView<Glaziers> {
   private keys: string[] = []
   private marks: string[] = []
   private arrives = new Float32Array(GW * GH)
+  /** When the poison would get to each block if nothing were in its way, and how far out it is from the middle of the bubble. */
+  private front = new Float32Array(GW * GH)
+  private out = new Float32Array(GW * GH)
   private brink = new Set<number>()
   private hills: [Pic, Pic] | null = null
   private main = new Shell()
@@ -69,6 +83,7 @@ export class PollutedView extends LandView<Glaziers> {
   private giant = new Giant()
   /** Everything that comes and goes by degrees, from 0 to 1. */
   private wet = 0
+  private burnt = 0
   private thick = 0
   private gloom = 0
   private jet = 0
@@ -78,7 +93,7 @@ export class PollutedView extends LandView<Glaziers> {
   private tidal: { pic: Pic; g: CanvasRenderingContext2D; im: ImageData; at: number } | null = null
   private mask: { key: string; pic: Pic } | null = null
   private air: { pic: Pic; g: CanvasRenderingContext2D } | null = null
-  private bank: Pic | null = null
+  private haze: Pic[] | null = null
   private puffs = new Map<string, Pic>()
   private outlines = new Map<string, Pic>()
   /** What each plant looks like now, and how far it has got in changing. */
@@ -99,13 +114,13 @@ export class PollutedView extends LandView<Glaziers> {
     const o = this.toxic.hue.ooze
     const [low, body] = [this.toxic.color([40, 46, 40], 0.5), mix(o, this.toxic.hue.a[1], 0.2)]
     this.ooze = [mix(o, [255, 255, 255], 0.42), mix(o, low, 0.62), mix(o, low, 0.4), mix(body, [255, 255, 255], 0.2), body].map((c) => pack(c))
-    if (fresh) for (let k = 0; k < GW * GH; k++) { const [x, y] = [((k % GW) + 0.5) / 8, (Math.floor(k / GW) + 0.5) / 8]; this.arrives[k] = y < TOP ? 0 : this.plan.arrives(x, y) }
+    if (fresh) for (let k = 0; k < GW * GH; k++) { const [x, y] = [((k % GW) + 0.5) / 8, (Math.floor(k / GW) + 0.5) / 8]; this.arrives[k] = y < TOP ? 0 : this.plan.arrives(x, y); this.front[k] = this.plan.front(x, y); this.out[k] = rim(this.plan.bubble, x, y, this.plan.bubble.lobes.slice(0, this.firsts)) }
     // Tiles the edge of the clean ground around the spring runs through.
-    const first = this.plan.bubble.lobes.slice(0, this.firsts)
-    this.brink = new Set(Array.from({ length: N }, (_, i) => i).filter((i) => i >= TOP * W && Math.abs(rim(this.plan.bubble, (i % W) + 0.5, Math.floor(i / W) + 0.5, first) - 1.02) < 0.2))
+    this.brink = new Set(Array.from({ length: N }, (_, i) => i).filter((i) => i >= TOP * W && new Set([0, 3, 7].flatMap((b) => [0, 3, 7].map((a) => this.out[(Math.floor(i / W) * 8 + b) * GW + (i % W) * 8 + a] < 1.02))).size === 2))
     this.hills = null
     this.gap = null
     this.wet = raining(v) ? 1 : 0
+    this.burnt = v.polluted!.burnt ?? 0
     this.thick = smoggy(v)
     this.gloom = v.polluted!.storm ? 1 : 0
     this.jet = v.polluted!.jet
@@ -125,8 +140,21 @@ export class PollutedView extends LandView<Glaziers> {
   protected molten(k: number) { return this.kind[k] ? LAVA : this.ooze }
   /** Is this spot, in tiles, poisoned as far as anyone can see? */
   private foul(x: number, y: number) { return y < TOP + 0.01 || this.crew.foul[at(Math.max(0, Math.min(W - 1, Math.floor(x))), Math.max(TOP, Math.min(H - 1, Math.floor(y))))] === 1 }
-  /** Any picture, in its own colors or in poisoned ones. */
-  look(name: string, x: number, y: number): Pic { return this.foul(x, y) ? this.toxic.pic(name, x, y) : pic(name) }
+  /** Something people made, in its own colors, or as dirty as it is by now. */
+  look(name: string, x: number, y: number): Pic { return this.foul(x, y) ? this.toxic.pic(name, x, y, this.dirt(at(Math.max(0, Math.min(W - 1, Math.floor(x))), Math.min(H - 1, Math.floor(y))))) : pic(name) }
+  private dirt(i: number) { return Math.round(this.crew.grime(i) * 8) }
+  /** Something that lives here: poisoned, drying out, or well. */
+  private alive(name: string, x: number, y: number): Pic { return this.foul(x, y) ? this.toxic.pic(name, x, y) : this.toxic.dry(name, Math.round(this.parched(Math.min(GH - 1, Math.floor(y * 8)) * GW + Math.max(0, Math.min(GW - 1, Math.floor(x * 8)))) * 7)) }
+  /** How dead the green is on this block, from 0 to 1: from the poison creeping up on it, or from the rain. */
+  private parched(k: number): number {
+    const v = this.of!
+    if (v.polluted!.washed || this.crew.indoors(v, { x: (k % GW) >> 3, y: Math.floor(k / GW) >> 3 })) return 0
+    const near = since(v, this.crew.soft, this.front[k])
+    const spring = this.arrives[k] > 9e9
+    // Around the spring it's only the edge, and once there's a wall, that grows back.
+    const edge = spring ? Math.max(0, Math.min(1, near + 1)) * Math.max(0, 1 - (1.02 - this.out[k]) * 2.6) * Math.max(0, Math.min(1, 1 - (progress(v) - WALL) * 5)) : near < 0 ? Math.max(0, 1 + near / 1.8) : 0
+    return Math.max(edge, this.burnt * 0.8)
+  }
   roof(v: Valley, plot: number) { return ROOFS[plot ? hash(v.seed, 'roof', plot) % 4 : 0] }
 
   // ---- The bubble -------------------------------------------------------------
@@ -204,6 +232,8 @@ export class PollutedView extends LandView<Glaziers> {
     switch (what) {
       case 'poison': return crew.foul.some((f) => f === 1)
       case 'rain': return this.wet > 0.4
+      case 'burnt': return this.burnt > 0.5 && crew.foul.some((f, i) => !f && i >= TOP * W)
+      case 'scrub': return crew.workers.some((w) => w.working && w.job?.what === 'scrub')
       case 'smog': return this.thick > 0.12
       case 'dark': return this.gloom > 0.4
       case 'wave': return this.high > 0.12
@@ -239,7 +269,7 @@ export class PollutedView extends LandView<Glaziers> {
     const word: string[] = new Array(N).fill('')
     const say = (x: number, y: number, r: number, s: string) => { for (let b = Math.max(TOP, y - r); b <= Math.min(H - 1, y + r); b++) for (let a = Math.max(0, x - r); a <= Math.min(W - 1, x + r); a++) word[at(a, b)] += s }
     const steps: number[][] = []
-    const trail = (cells: Cell[], key: (k: number) => string, id: string) => cells.forEach(([x, y], k) => { if (!crew.has(key(k))) return; const j = k + 1 < cells.length && crew.has(key(k + 1)) ? k + 1 : k; steps.push([x + 0.5, y + 0.5, cells[j][0] + 0.5, cells[j][1] + 0.5]); say(x, y, 1, `t${id}.${k}${j > k}`) })
+    const trail = (cells: Cell[], key: (k: number) => string, id: string) => cells.forEach(([x, y], k) => { if (!crew.has(key(k))) return; const j = k + 1 < cells.length && crew.has(key(k + 1)) ? k + 1 : k; const dirty = this.dirt(at(x, y)); steps.push([x + 0.5, y + 0.5, cells[j][0] + 0.5, cells[j][1] + 0.5, dirty]); say(x, y, 1, `t${id}.${k}${j > k}${dirty}`) })
     for (const h of v.houses) if (crew.house(houseKey(h.plot, h.since)) >= 0) trail(v.paths[h.plot], (k) => pathKey(h.plot, k), String(h.plot))
     v.roads.forEach((r, n) => trail(r, (k) => roadKey(n, k), `r${n}`))
     // Poison runs out of the furnace, and lava out of the ground, a tile at a time.
@@ -261,14 +291,16 @@ export class PollutedView extends LandView<Glaziers> {
     if (p.sunk < 8) for (let i = TOP * W; i < N; i++) if (pooled(v, i % W, Math.floor(i / W))) water.add(i)
     const lake = v.phase === 'after' && p.drains !== null
     const wave = Math.floor(now / 900) % 2
+    const front = (k: number) => { const s = since(v, hour, this.front[k]); return s < -2 ? 'c' : s > 2 ? 'f' : String(Math.floor(hour / 1.5)) }
     const greens = p.gush.map((o) => ({ ...o, ...green(o, hour) })).filter((o) => o.reach > 0)
     const hole = p.hole && this.gap ? Math.round(Math.min(1, (hour - p.hole.hour) / 8) * 4) / 4 : 0
     let any = false
     for (let i = TOP * W; i < N; i++) {
       const [x, y] = [i % W, Math.floor(i / W)]
       const far = poison(v, x + 0.5, y + 0.5, hour, this.arrives[(y * 8 + 4) * GW + x * 8 + 4])
-      let key = this.brink.has(i) ? `B${far > 0}` : far > 1.6 ? 'F' : far < -1.6 ? 'C' : `E${Math.floor(hour / 1.5)}`
+      let key = this.brink.has(i) ? `B${far > 0}${front((y * 8 + 4) * GW + x * 8 + 4)}` : far > 1.6 ? 'F' : far < -2.4 ? 'C' : `E${Math.floor(hour / 1.5)}`
       if (hole && Math.abs(x + 0.5 - p.hole!.x) < 3.4 && Math.abs(y - plan.bubble.lobes[0].y) < 3.4) key = `H${hole}`
+      if (key[0] !== 'F') key += `a${Math.round(this.parched((y * 8 + 4) * GW + x * 8 + 4) * 8)}`
       if (key[0] !== 'F') for (const o of greens) if (Math.hypot(x + 0.5 - o.x - 0.5, (y - o.y) * 1.35) < o.reach + 1) key += `g${Math.round(o.wilt * 10)}`
       if (p.washed) key += far < 0 ? 'w' : ''
       else if (v.phase === 'gold' && far < 1.6 && (this.arrives[(y * 8 + 4) * GW + x * 8 + 4] < 9e9 || v.rings > 1)) key += 'n'
@@ -305,10 +337,10 @@ export class PollutedView extends LandView<Glaziers> {
       }
       let foul = sure ? dirty : poison(v, x, y, hour, this.arrives[k]) > 0
       if (hole && !foul && Math.hypot(x - p.hole!.x, (y - l.y - 0.8) * 1.5) + (smooth('spill', x, y, 0.8) - 0.5) * 0.9 < 2.5 * hole) foul = true
-      const trod = mySteps.length > 0 && mySteps.some((s) => seg(x, y, s[0], s[1], s[2], s[3]) < 0.3 + (noise('tr', a >> 1, b >> 1) - 0.5) * 0.12)
+      const trod = mySteps.find((s) => seg(x, y, s[0], s[1], s[2], s[3]) < 0.3 + (noise('tr', a >> 1, b >> 1) - 0.5) * 0.12)
       if (foul) {
         const e = Math.abs(((((smooth('rg', x, y, 2.4) * 4.6 + hash('rgx', tx >> 2) % 1) % 1) + 1) % 1) - 0.5) * 2
-        c = trod ? toxic.color([104, 88, 74], toxic.where(x, y)) : toxic.color(mix([44, 50, 44], [62, 72, 58], tone * 0.5 + (e > 0.5 ? 0.5 : 0)), Math.min(1, toxic.where(x, y) + (e > 0.5 ? 0.3 : 0)))
+        c = trod ? (smooth('gp', x, y, 0.7) * 0.7 + noise('gq', a >> 1, b >> 1) * 0.3 < trod[4] / 8 ? toxic.color([104, 88, 74], toxic.where(x, y)) : noise('ps', a >> 1, b >> 1) > 0.8 ? [168, 136, 100] : [146, 114, 84]) : toxic.color(mix([44, 50, 44], [62, 72, 58], tone * 0.5 + (e > 0.5 ? 0.5 : 0)), Math.min(1, toxic.where(x, y) + (e > 0.5 ? 0.3 : 0)))
       } else {
         c = mix(GRASS[0], GRASS[1], tone)
         const g = greens.find((o) => Math.hypot(x - o.x - 0.5, (y - o.y - 0.5) * 1.35) < o.reach + 0.6)
@@ -318,6 +350,8 @@ export class PollutedView extends LandView<Glaziers> {
           if ((!g || g.wilt < 0.2) && hash('fz', a >> 1, b >> 1) % (p.washed ? 70 : g ? 26 : 44) === 0) c = BLOOMS[hash('fk', a >> 1, b >> 1) % 3]
         }
         if (g && g.wilt > 0.05) { const q = smooth('wl', x, y, 1.1) * 0.7 + noise('wm', a >> 1, b >> 1) * 0.3; c = mix(c, q < g.wilt * 0.8 ? [104, 86, 62] : [132, 122, 70], q < g.wilt * 1.25 ? 0.85 : 0.3 * g.wilt) }
+        const dead = this.parched(k)
+        if (dead > 0.02) { const q = smooth('dd', x, y, 1.1) * 0.75 + noise('de', a >> 1, b >> 1) * 0.25; c = q < dead * 0.95 ? (q < dead * 0.45 ? [84, 58, 42] : [112, 80, 52]) : mix(c, [148, 134, 68], Math.min(0.7, dead * 1.2)) }
         if (trod) c = noise('ps', a >> 1, b >> 1) > 0.8 ? [150, 122, 92] : [128, 100, 76]
         else if (!fresh && smooth('fl', x, y, 1.3) > 0.68 && hash('fw', a, b) % 13 === 0) c = BLOOMS[hash('fc', a >> 3, b >> 3) % 3]
         // Where a lake has been: mud at its edge, and then the richest ground there is.
@@ -345,7 +379,7 @@ export class PollutedView extends LandView<Glaziers> {
   private mark(v: Valley, i: number, flood: boolean, wave: number) {
     const { crew } = this
     const [x, y] = [i % W, Math.floor(i / W)]
-    const bad = this.foul(x, y) ? 'x' : ''
+    const bad = this.foul(x, y) ? `x${this.dirt(i)}` : ''
     const own = this.fieldAt.get(i)
     let key = ''
     if (flood) key = `w${noise('rip', x, y) < 0.7 ? (x + y + wave) % 2 : ''}`
@@ -362,11 +396,11 @@ export class PollutedView extends LandView<Glaziers> {
     const g = this.bg
     const [X, Y] = [x * 16, y * 16]
     g.clearRect(X, Y, 16, 16)
-    const art = (name: string) => (bad ? this.toxic.pic(name, x, y) : pic(name))
+    const art = (name: string) => this.alive(name, x + 0.5, y + 0.5)
     const [head, name] = key.replace('+', '').split('|')
-    if (head === 'rubble') { this.view.wreck(g, i, X, Y); if (bad) this.taint(g, X, Y, 16, 16, this.toxic.where(x, y)) }
+    if (head === 'rubble') { this.view.wreck(g, i, X, Y); this.recolor(g, X, Y, 16, 16, forged) }
     else if (head[0] === 'w' && head[1]) { g.globalAlpha = 0.6; g.drawImage(pic(`A${head[1]},4`), X, Y); g.globalAlpha = 1 }
-    else if (head[0] === 'f') { g.fillStyle = `rgb(${(bad ? this.toxic.color([56, 42, 36], this.toxic.where(x, y)).map(Math.round) : [70, 50, 44]).join()})`; g.fillRect(X, Y, 16, 16); g.drawImage(art('T8,29'), X, Y); if (name) g.drawImage(art(name), X, Y) }
+    else if (head[0] === 'f') { g.fillStyle = 'rgb(70,50,44)'; g.fillRect(X, Y, 16, 16); g.drawImage(pic('T8,29'), X, Y); if (name) g.drawImage(pic(name), X, Y); if (bad) this.taint(g, X, Y, this.dirt(i)) }
     else if (head[0] === 'p') { g.globalAlpha = 0.55; g.drawImage(art(name), X, Y); g.globalAlpha = 1 }
     if (key.endsWith('+')) g.drawImage(pic('T4,26'), X, Y)
   }
@@ -461,6 +495,7 @@ export class PollutedView extends LandView<Glaziers> {
   private ease(v: Valley, dt: number) {
     const p = v.polluted!
     const to = (a: number, b: number, s: number) => a + Math.max(-dt * s, Math.min(dt * s, b - a))
+    this.burnt = to(this.burnt, p.burnt ?? 0, 0.3)
     this.wet = to(this.wet, raining(v) ? 1 : 0, 0.5)
     this.thick = to(this.thick, smoggy(v), 0.2)
     this.gloom = to(this.gloom, p.storm ? 1 : 0, 0.3)
@@ -487,7 +522,7 @@ export class PollutedView extends LandView<Glaziers> {
       if (s.t < 1) { s.t = Math.min(1, s.t + (dt / TURN) * 2); if (s.t >= 0 && s.look !== s.to) s.look = s.to }
       const z = Math.round((size * (s.look === '=shroom' && size > 30 ? 1.8 : 1) * Math.abs(s.t)) / 2) * 2
       if (!s.look || z < 4) return
-      const p = this.look(s.look, x, y)
+      const p = this.alive(s.look, x, y)
       queue.push({ y: y * 16, draw: () => { g.fillStyle = 'rgba(12,8,26,.34)'; g.fillRect(Math.round(x * 16 - z * 0.3), Math.round(y * 16) - 2, Math.round(z * 0.6), 3); g.drawImage(p, Math.round(x * 16 - z / 2), Math.round(y * 16 - z), z, z) } })
     }
     plan.growth.forEach((o, k) => {
@@ -669,7 +704,7 @@ export class PollutedView extends LandView<Glaziers> {
       if (b.x < -0.8 || b.x > W + 0.4 || (this.high > 0.1 && !free(b.x, b.y)) || crew.pool[at(Math.max(0, Math.min(W - 1, Math.floor(b.x))), Math.min(H - 1, Math.floor(b.y)))]) continue
       const foul = this.foul(b.x, b.y)
       const [x, y, hop] = [Math.round(b.x * 16) - 11, Math.round(b.y * 16) - 20, b.to ? Math.floor(this.last0 / 260 + b.n) % 2 : 0]
-      const p = this.look(foul && odd ? '=deer2' : 'T7,4', b.x, b.y)
+      const p = this.alive(foul && odd ? '=deer2' : 'T7,4', b.x, b.y)
       queue.push({ y: b.y * 16, draw: () => { g.fillStyle = 'rgba(12,8,26,.34)'; g.fillRect(x + 4, y + 18, 14, 3); g.drawImage(p, x, y - hop, 22, 22) } })
     }
     this.last0 += dt * 1000
@@ -765,6 +800,17 @@ export class PollutedView extends LandView<Glaziers> {
         g.fillRect(Math.round(x), Math.round(y), 1, n)
         g.fillRect(Math.round(x) - 1, Math.round(y) + n, 1, n)
       }
+      // Where it lands on something green, it hisses.
+      if (this.wet > 0.3) for (let k = 0; k < 90; k++) {
+        const turn = t * 0.7 + noise('sz', k)
+        const [q, id] = [turn % 1, Math.floor(turn)]
+        const [x, y] = [noise('sx', k, id) * W, TOP + 0.5 + noise('sy', k, id) * (H - TOP - 0.6)]
+        if (this.foul(x, y) || crew.pool[at(Math.floor(x), Math.floor(y))] || (sealed(v) && this.main.over(x, y))) continue
+        const [X, Y] = [Math.round(x * 8) * 2, Math.round(y * 8) * 2]
+        if (q < 0.35) { g.fillStyle = `rgb(${o.join()})`; g.fillRect(X, Y, 4, 2) }
+        g.fillStyle = `rgba(232,226,206,${0.5 * (1 - q)})`
+        for (let n = 0; n < 3; n++) g.fillRect(X + Math.round(Math.sin(q * 6 + n * 2) * 1.5) * 2, Y - 2 - Math.round(q * 7 + n * 2) * 2, 4 - (n >> 1) * 2, 2)
+      }
       // On the glass it runs down.
       if (progress(v) > 0.7) for (let k = 0; k < 40 * heavy; k++) {
         const [x, y0] = [noise('gx', k) * W, (noise('gy', k) * H + t * (0.5 + noise('gs', k) * 0.5)) % H]
@@ -819,27 +865,31 @@ export class PollutedView extends LandView<Glaziers> {
     q.globalCompositeOperation = 'source-over'
     this.view.g.drawImage(this.air.pic, 0, 0)
   }
-  /** A bank of smog rolls in from the left, hangs, and rolls out again. */
+  /** Two thin sheets of smog, one behind the other. They roll in from the left and keep sliding over each other, so it's never still, and the town shows through. */
   private smother(v: Valley, t: number) {
-    if (!this.bank) {
-      const D = this.toxic.hue
-      const mid = mix(mix(D.a[2], D.a[3], 0.45), [168, 164, 158], 0.5)
-      const cols = [mix(mid, [255, 255, 255], 0.4), mid, mix(mid, D.a[1], 0.3), mix(mid, D.a[1], 0.55)]
-      let g: CanvasRenderingContext2D;
-      [this.bank, g] = canvas(PW * 1.5, PH)
-      const list = Array.from({ length: 78 }, (_, k): [number, number, number] => [noise('px', k) * (GW * 1.5 - 60) + 20 - smooth('pe', k, 0, 3) * 20, TOP * 8 + 6 + (k / 78) * (GH - TOP * 8), 17 + noise('pr', k) * 17])
-      for (const [cx, cy, r] of list) for (let y = -r; y < r * 0.7; y++) for (let x = -r; x < r; x++) {
-        const e = Math.hypot(x / r, y / (y < 0 ? r * 0.86 : r * 0.62)) + (noise('sg', (cx + x) >> 1, (cy + y) >> 1) - 0.5) * 0.07
-        if (e > 1) continue
-        const c = y < -r * 0.1 && e > 0.93 ? cols[0] : y < 0 && e > 0.8 ? mix(cols[0], cols[1], 0.6) : y > r * 0.34 ? cols[2] : cols[1]
-        g.fillStyle = `rgb(${c.map(Math.round).join()})`
-        g.fillRect(Math.round(cx + x) * 2, Math.round(cy + y) * 2, 2, 2)
-      }
-    }
+    this.haze ??= [0, 1].map((n) => this.sheet(n))
     const s = v.polluted!.smog
     const leaves = !s || v.hour > s.peak + (s.to - s.peak) * 0.6
-    const x = leaves ? -PW * 0.35 + (1 - this.thick) * PW * 1.4 : -PW * 1.5 + this.thick * PW * 1.12
-    this.outdoors(v, (g) => { g.globalAlpha = 0.9; g.drawImage(this.bank!, Math.round((x + Math.sin(t * 0.1) * 12) / 2) * 2, 0); g.globalAlpha = 1 })
+    const x = leaves ? -PW * 0.3 + (1 - this.thick) * PW * 1.35 : -PW * 1.6 + this.thick * PW * 1.3
+    this.outdoors(v, (g) => this.haze!.forEach((p, n) => g.drawImage(p, Math.round((x + Math.sin(t * (n ? 0.045 : 0.07) + n * 2.4) * (n ? 74 : 48)) / 2) * 2, Math.round(Math.sin(t * 0.11 + n * 2) * 3) * 2, PW * 1.6, PH)))
+  }
+  /** One sheet, in blocks: thin all over, thicker in long banks, and torn at both ends. */
+  private sheet(n: number): Pic {
+    const [w, h] = [Math.round(GW * 1.6), GH]
+    const [p, g] = canvas(w, h)
+    const im = g.createImageData(w, h)
+    const d = new Uint32Array(im.data.buffer)
+    const D = this.toxic.hue
+    const base = mix(mix(D.a[2], D.a[3], 0.5), [188, 186, 176], 0.55)
+    const cols = [mix(base, D.a[1], 0.2), base, mix(base, [255, 255, 255], 0.22), mix(base, [255, 255, 255], 0.4)].map((c) => pack(c) & 0xffffff)
+    for (let y = TOP * 6; y < h; y++) for (let x = 0; x < w; x++) {
+      const ends = Math.min(1, x / 60, (w - x) / 60, (y - TOP * 6) / 22)
+      const q = smooth(`hz${n}`, x, y * 2.1, 42) * 0.55 + smooth(`hy${n}`, x, y * 1.7, 17) * 0.3 + smooth(`hx${n}`, x, y * 1.4, 6) * 0.15 - (1 - ends) * 0.55
+      const k = q > 0.66 ? 3 : q > 0.54 ? 2 : q > 0.42 ? 1 : q > 0.3 ? 0 : -1
+      if (k >= 0) d[y * w + x] = cols[k] | ([26, 52, 80, 104][k] << 24)
+    }
+    g.putImageData(im, 0, 0)
+    return p
   }
 
   // ---- The wave -----------------------------------------------------------------------

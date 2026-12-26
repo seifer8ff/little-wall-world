@@ -21,7 +21,7 @@ export interface Walker extends Hand {
   tint?: number
 }
 export type What = 'house' | 'patch' | 'path' | 'road' | 'field' | 'grave' | 'dike' | 'fill' | 'sweep' | 'clear' | 'strip' | 'dig' | 'bridge' | 'raise'
-  | 'tend' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit' | 'stroll' | 'warm' | 'cut' | 'melt' | 'stack' | 'lantern' | 'open' | 'brick' | 'pane' | 'join' | 'kiln' | 'mend' | 'raft'
+  | 'tend' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit' | 'stroll' | 'warm' | 'cut' | 'melt' | 'stack' | 'lantern' | 'open' | 'brick' | 'pane' | 'join' | 'kiln' | 'mend' | 'raft' | 'scrub'
 export interface Task { key: string; x: number; y: number; takes: number; what: What; /** Must they stand on it, or is beside it near enough? */ on: boolean; slot?: number; cap?: number; /** Up a ladder, in pixels on the map. */ perch?: [number, number] }
 
 export const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -29,7 +29,7 @@ const TALL = [[0, 1], [0, -1], [1, 0], [-1, 0]]
 export const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 export const N = W * H
 /** How much sooner some work is taken on, in tiles it's worth walking for it. */
-const FIRST: Partial<Record<What, number>> = { house: 5, raise: 5, open: 5, strip: 3, bridge: 3, kiln: 5 }
+const FIRST: Partial<Record<What, number>> = { house: 5, raise: 5, open: 5, strip: 3, bridge: 3, kiln: 5, scrub: -5 }
 const clampX = (x: number) => Math.max(0, Math.min(W - 1, x))
 
 export abstract class Walkers {

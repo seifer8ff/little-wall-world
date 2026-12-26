@@ -82,7 +82,7 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 | Stage | Begins when | What you see |
 |---|---|---|
 | Green valley | The first morning | Grass, trees, a spring, and smoke from the furnace |
-| The poison | A few days in | It creeps out from the furnace with one clear edge. Trees turn into mushrooms, and the fields it reaches are lost |
+| The poison | A few days in | It creeps out from the furnace, and the grass browns ahead of it. Trees turn into mushrooms, and the fields it reaches are lost until people dig them out a few days later |
 | Village | 8 houses | Houses crowd onto the clean ground around the spring |
 | The bubble | About 40 people | Stone from the pit for a low wall, then glass, fired in the old furnace, and in a kiln once that has fallen. It's set pane by pane from ladders |
 | The furnace falls | Partway through | It's carried off by hand |
@@ -91,9 +91,10 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 
 - **The lake decides what comes next.** The water it leaves in the middle leaks away, by a different amount each time, and leaves mud and then rich ground, which people plant. The next valley is a green one. About one time in three it never drains. It rises until people take to rafts, and the age of water begins, with the broken bubble as its ruin.
 - **No two are alike.** `polluted-plan.ts` places everything from the seed: the bubble, its shape and the pattern of its panes, the pit, and where each geyser is and which way its bubble joins on. There are two to four of them.
-- **Eight pairs of colors** take turns, one valley after another. The ground, trees and houses are the tileset's own, recolored. People keep their colors, and the sick turn green.
-- **Acid rain** is common. People run indoors. Now and then it eats a hole in a roof, and somebody patches it.
-- **Smog** rolls in as a thick bank, and nobody works in it.
+- **Eight pairs of colors** take turns, one valley after another. The ground, trees and houses are the tileset's own, recolored. The furnace is dark iron and red in all of them. People keep their colors, and the sick turn green.
+- **Whatever people make starts clean** and gets dirty: houses, paths, fields and graves. They scrub it off with a pail, the dirtiest first, and it starts over. The houses they leave in the golden age aren't cleaned any more.
+- **Acid rain** is common. It burns the grass brown wherever there's no glass over it, which takes about a day to grow back, and it helps the poison along. People run indoors. Now and then it eats a hole in a roof, and somebody patches it.
+- **Smog** rolls in as two thin sheets that slide over each other, and nobody works in it.
 - **Thunderstorms** set fires. The light swells and fades, and never flashes.
 - **A wave of poison** climbs over the land from one edge. It flows around the bubble once that stands.
 - **Magma** breaks through and runs for the edge of the map.

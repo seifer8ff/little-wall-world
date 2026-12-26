@@ -39,6 +39,8 @@ export interface PollutedPlan extends Ground {
   growth: Growth[]
   /** Hours until the poison reaches a point. Around the spring it never does. */
   arrives: (x: number, y: number) => number
+  /** The same, as if nothing were in its way. */
+  front: (x: number, y: number) => number
   /** How far a point is from the shore of the lake the last geyser leaves. Under 0 is water. */
   lake: (x: number, y: number) => number
 }
@@ -329,11 +331,12 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
 
   // ---- The poison spreads from the furnace with one clear edge, and never gets to the spring.
   const [fx, fy] = [old.x + 4.5, old.y + 4]
-  const arrives = (x: number, y: number) => (rim(bubble, x, y, first) < 1.02 ? Infinity : 60 + Math.max(0, span(x - fx, (y - fy) * 1.25) - 4) * 22 + (swell('front', x, y, 3.2) - 0.5) * 40)
+  const front = (x: number, y: number) => 60 + Math.max(0, span(x - fx, (y - fy) * 1.25) - 4) * 22 + (swell('front', x, y, 3.2) - 0.5) * 40
+  const arrives = (x: number, y: number) => (rim(bubble, x, y, first) < 1.02 ? Infinity : front(x, y))
   const lake = (x: number, y: number) => span((x - home.x) / 1.95, y - home.y) - 4.9 + (swell(`lake${seed}`, x, y * 1.2, 3.7) - 0.5) * 4.6 + (swell('shore', x, y, 2) - 0.5) * 0.9
 
   return {
     site: { kind: 'bubble', x: Math.max(0, Math.min(W - 8, Math.round(home.x - 4))), y: Math.round(home.y - 5) }, standing: [old], plots, paths, fields, canals: [], roads: [road], lanes: [], graves, sphinx: null,
-    bubble, rooms, hue: 0, pot, store, spring, pond, gate, pit, kiln, river, outside, growth, arrives, lake,
+    bubble, rooms, hue: 0, pot, store, spring, pond, gate, pit, kiln, river, outside, growth, arrives, front, lake,
   }
 }

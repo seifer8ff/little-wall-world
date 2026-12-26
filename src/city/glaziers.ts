@@ -3,7 +3,7 @@ import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { edge, rim } from './bubble'
 import { clearKey, fieldKey, graveKey, houseKey, patchKey, pathKey, roadKey } from './crew'
 import { lava } from './magma'
-import { choking, planOf, poison, pooled, raining, sealed, surge, tide } from './polluted'
+import { choking, planOf, poison, pooled, raining, sealed, smoggy, surge, tide } from './polluted'
 import type { PollutedPlan } from './polluted-plan'
 import { cleared, famished, hauling, living, progress, type Valley } from './sim'
 import { HOUSE, N, SIDES, Walkers, type Task, type Walker, type What } from './walkers'
@@ -21,6 +21,13 @@ export const bedKey = (room: number, k: number) => `v${room}:${k}`
 export const raftKey = (k: number) => `z${k}`
 export const lampKey = (k: number) => `l${k}`
 export const KILN = 'kiln'
+/** Hours until something new out in the poison is covered in it. */
+const GRIMY = 150
+/** Paths, where people walk all day, take longer. */
+const TRODDEN = 2.4
+/** How many tiles of a path are swept at a time. */
+const SWEEP = 4
+
 /** In how many goes the glass of a small bubble is put in. */
 export const PANES = 10
 /** How much of the first bubble's stones are wall. The rest is glass. */
@@ -46,6 +53,13 @@ export class Glaziers extends Walkers {
   private arrives = new Float64Array(N)
   /** Tiles that are poisoned now. */
   foul = new Uint8Array(N)
+  /** Whatever people have made, by the tiles it's on: houses, stretches of path, fields and graves. */
+  private things = new Map<number, string>()
+  /** How dirty each of those is, from 0 to 1, how often it has been cleaned, and where to stand to do it. */
+  private dirt = new Map<string, number>()
+  private washes = new Map<string, number>()
+  private spots = new Map<string, Cell>()
+  private aired = 0
   private walled = false
   private broken = false
   private shut: boolean[] = []
@@ -75,6 +89,16 @@ export class Glaziers extends Walkers {
     const trodden = new Set(paths.flat().map((c) => at(...c)))
     this.planks = rooms.map((r) => r.run.map((c, k) => (trodden.has(at(...c)) || k % 4 === 2 ? k : -1)).filter((k) => k >= 0))
     this.posts = [...paths.slice(this.plan.outside).map((p) => p[p.length >> 1]), ...rooms.flatMap((r) => r.homes.map(([x, y]): Cell => [x, Math.min(H - 1, y + 2)]))].filter((c, k, all) => c && this.zone[at(...c)] && all.findIndex((o) => o && o[0] === c[0] && o[1] === c[1]) === k)
+    // The first to be laid out on a tile keeps it.
+    this.things.clear()
+    this.spots.clear()
+    const own = (id: string, cells: Cell[], spot: Cell) => { this.spots.set(id, spot); for (const c of cells) if (!this.things.has(at(...c))) this.things.set(at(...c), id) }
+    v.plots.forEach((p, n) => own(`h${n}`, [...HOUSE.map(([a, b]): Cell => [p.x + a, p.y + b]), ...p.yard.map((o): Cell => [o.x, o.y])], [p.x, Math.min(H - 1, p.y + 2)]))
+    v.farms.forEach((f, n) => own(`f${n}`, f.cells, f.cells[f.cells.length >> 1]))
+    const stretch = (id: string, cells: Cell[]) => { for (let k = 0; k < cells.length; k += SWEEP) { const some = cells.slice(k, k + SWEEP); own(`${id}.${k}`, some, some[some.length >> 1]) } }
+    paths.forEach((p, n) => stretch(`p${n}`, p))
+    v.roads.forEach((r, n) => stretch(`r${n}`, r))
+    own('y', v.graves, v.graves[0])
     // Three rafts, on whatever dry ground is nearest once there's a lake in the middle.
     const taken = new Set([...v.plots.flatMap((p) => [...HOUSE, [0, 2]].map(([a, b]) => at(p.x + a, Math.min(H - 1, p.y + b)))), ...rooms.flatMap((r) => r.homes.flatMap(([x, y]) => [...HOUSE, [0, 2]].map(([a, b]) => at(x + a, Math.min(H - 1, y + b)))))])
     const beds: { cells: Cell[]; far: number }[] = []
@@ -165,6 +189,57 @@ export class Glaziers extends Walkers {
     return this.walled !== progress(v) >= WALL || Math.abs(this.soft - this.seenAt) > (p.wave || p.flows.length ? 0.5 : v.phase === 'after' || v.phase === 'flood' ? 2 : 4)
   }
 
+  // ---- Keeping things clean ------------------------------------------------
+  /** How dirty whatever is on this tile is, from 0 to 1. Whatever nobody made has long been full of it. */
+  grime(i: number) { const id = this.things.get(i); return id === undefined ? 1 : this.dirt.get(id) ?? 0 }
+  /** Everything that has been made, and is out where it can get dirty. */
+  private made(v: Valley): string[] {
+    const out: string[] = []
+    for (const h of v.houses) if (this.done.has(houseKey(h.plot, h.since))) {
+      out.push(`h${h.plot}`)
+      for (let k = 0; k < v.paths[h.plot].length; k += SWEEP) if (this.done.has(pathKey(h.plot, k))) out.push(`p${h.plot}.${k}`)
+    }
+    v.roads.forEach((r, n) => { for (let k = 0; k < r.length; k += SWEEP) if (this.done.has(roadKey(n, k))) out.push(`r${n}.${k}`) })
+    v.farms.forEach((f, n) => { if (f.opened !== null) out.push(`f${n}`) })
+    if (v.yard.length) out.push('y')
+    return out.filter((id) => this.spots.has(id))
+  }
+  protected drift(v: Valley) {
+    const hours = Math.max(0, Math.min(3, this.soft - this.aired))
+    if (hours < 0.2) { if (this.soft < this.aired) this.aired = this.soft; return }
+    this.aired = this.soft
+    const p = v.polluted!
+    const rate = (1 + (raining(v) ? 3 : 0) + smoggy(v) * 2 + (p.wave ? 4 : 0)) / GRIMY
+    const busy = new Set(this.workers.filter((w) => w.working && w.job?.what === 'scrub').map((w) => w.job!.key.split(':')[1]))
+    for (const id of this.made(v)) {
+      const was = this.dirt.get(id) ?? 0
+      const lost = id[0] === 'f' && v.farms[Number(id.slice(1))].weeds
+      const far = !this.foul[at(...this.spots.get(id)!)] ? -0.1 : lost ? 0.03 : busy.has(id) ? 0 : (rate * (0.8 + noise('grime', id) * 0.5)) / (/[hf]/.test(id) ? 1 : TRODDEN)
+      this.dirt.set(id, Math.max(0, Math.min(1, was + far * hours)))
+    }
+    // It comes off as they scrub.
+    for (const id of busy) this.dirt.set(id, Math.max(0, (this.dirt.get(id) ?? 0) - (this.slow > 1 ? 0.7 : 0.16) * hours))
+  }
+  /** Coming back to it, everything is somewhere between clean and dirty. */
+  protected settle(v: Valley, jump: boolean) {
+    this.aired = v.hour
+    if (!jump) return
+    this.dirt.clear()
+    const kept = v.phase === 'grow' || v.phase === 'build'
+    for (const id of this.made(v)) if (this.foul[at(...this.spots.get(id)!)]) this.dirt.set(id, !kept || (id[0] === 'f' && v.farms[Number(id.slice(1))].weeds) ? 1 : noise(v.seed, 'dirt', id, Math.floor(v.hour / GRIMY)) * 0.7)
+  }
+  protected finish(j: Task) {
+    super.finish(j)
+    if (j.what !== 'scrub') return
+    const id = j.key.split(':')[1]
+    this.dirt.set(id, 0)
+    this.washes.set(id, (this.washes.get(id) ?? 0) + 1)
+  }
+  /** The dirtiest few. */
+  private grimy(v: Valley) {
+    return this.made(v).filter((id) => (this.dirt.get(id) ?? 0) > 0.62 && !(id[0] === 'f' && v.farms[Number(id.slice(1))].weeds) && this.foot[at(...this.spots.get(id)!)]).sort((a, b) => this.dirt.get(b)! - this.dirt.get(a)!).slice(0, 9)
+  }
+
   // ---- What there is to do -------------------------------------------------
   protected wanted(v: Valley, past = false): Task[] {
     const out: Task[] = []
@@ -199,6 +274,7 @@ export class Glaziers extends Walkers {
     }
     v.farms.forEach((f, n) => { if (f.opened !== null && (!f.weeds || past)) some(f.cells.slice(0, Math.floor((v.hour - f.opened) / 3) + 1).map((c, k) => ['field', fieldKey(n, k), c, 0.8]), 2) })
     graves()
+    if (!golden && !past && !raining(v)) for (const id of this.grimy(v)) add('scrub', `s:${id}:${this.washes.get(id) ?? 0}`, this.spots.get(id)!, 1.2)
     if (v.phase === 'gold' || past) this.expand(v, past, add, some)
     return out
   }
