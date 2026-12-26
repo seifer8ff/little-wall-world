@@ -4,6 +4,7 @@ import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera, Glide } from './camera'
 import { SeaView } from './sea-view'
+import { MagmaView } from './magma-view'
 import { Flames } from './flames'
 import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, shrub, storeAt, STORE, storeTiles, type Worker } from './crew'
 import { door, golden, rafts, type Golden } from './layout'
@@ -172,13 +173,16 @@ export class View {
 
   /** The age of water has its own people and its own way of drawing them. */
   readonly sea = new SeaView(this)
+  /** And so has the age of magma. */
+  readonly magma = new MagmaView(this)
   readonly flames = new Flames(this)
   /** Whoever is at work in this valley. */
-  hands(v: Valley) { return v.sea ? this.sea.crew : this.crew.now }
+  hands(v: Valley) { return v.sea ? this.sea.crew : v.magma ? this.magma.crew : this.crew.now }
 
   /** Can this be seen yet? The message bar holds its news until it can. */
   ready(v: Valley, waits: string): boolean {
     if (v.sea) return this.sea.ready(v, waits)
+    if (v.magma) return this.magma.ready(v, waits)
     const [what, n] = waits.split(':')
     const crew = this.crew.now
     if (what === 'house') { const h = v.houses.find((o) => o.plot === Number(n)); return !!h && crew.house(houseKey(h.plot, h.since)) >= 0 }
@@ -375,15 +379,30 @@ export class View {
   // ---- One frame ---------------------------------------------------------
   /** `haste` is how much faster than usual the clock runs, and `slow` how much longer work takes. */
   draw(v: Valley, now: number, haste = 1, slow = 1, clock: number | null = null) {
-    if (v.sea) {
-      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; this.sea.begin(v); this.flames.begin(v) }
+    // From one age to the next in the same valley, the last picture fades into the first.
+    if (v !== this.valley && this.valley && this.valley.seed === v.seed && (v.sea || v.magma) && v.hour < 3 * DAY) { this.before ??= canvas(PW, PH); this.before[1].drawImage(this.pic, 0, 0); this.blend = 1; this.blended = now }
+    this.scene(v, now, haste, slow, clock)
+    if (this.blend <= 0) return
+    this.blend -= Math.min(0.2, (now - this.blended) / 1000) / 6
+    this.g.globalAlpha = Math.max(0, Math.min(1, this.blend))
+    this.g.drawImage(this.before![0], 0, 0)
+    this.g.globalAlpha = 1
+    this.blended = now
+  }
+  private before: [Pic, CanvasRenderingContext2D] | null = null
+  private blend = 0
+  private blended = 0
+  private scene(v: Valley, now: number, haste: number, slow: number, clock: number | null) {
+    if (v.sea || v.magma) {
+      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; (v.sea ? this.sea : this.magma).begin(v); this.flames.begin(v) }
       this.hour = clock === null ? 12 : clock % DAY
       this.dark += (night(this.hour) - this.dark) * Math.min(1, Math.max(0, now - this.last) / 700)
       this.lamps = []
       const dt = Math.min(0.2, (now - this.last) / 1000)
       this.last = now
-      this.sea.crew.exact = clock
-      this.sea.draw(v, now, dt, Math.max(1, haste), slow)
+      const age = v.sea ? this.sea : this.magma
+      age.crew.exact = clock
+      age.draw(v, now, dt, Math.max(1, haste), slow)
       return
     }
     if (v !== this.valley) this.begin(v)
@@ -471,7 +490,7 @@ export class View {
 
   ruined: Wonder['kind'] = 'tree'
   /** A tile of rubble, made of pieces of the wonder that fell. */
-  private wreck(g: CanvasRenderingContext2D, i: number, x: number, y: number) {
+  wreck(g: CanvasRenderingContext2D, i: number, x: number, y: number) {
     const { art, stones } = building(this.ruined)
     // Thick in places, and a few scraps in others.
     const heavy = noise('heavy', (i % W) >> 1, Math.floor(i / W) >> 1) * 0.7 + noise('many', i) * 0.5
@@ -524,7 +543,7 @@ export class View {
       if (q >= 1) return false
       // Thick dust swells up at once, hangs, and then thins.
       const z = Math.round((b.thick ? 21 * Math.min(1, b.t / 0.3) + q * 14 : 5 + q * 26) / 2) * 2
-      g.fillStyle = `rgba(${['176,144,104', '206,176,126', '222,196,150', '154,122,88'][b.n % (b.thick ? 4 : 2)]},${b.thick ? 0.8 * Math.min(1, (1 - q) * 1.5) : 0.42 * (1 - q)})`
+      g.fillStyle = `rgba(${(this.valley?.magma ? ['112,106,122', '140,134,150', '160,154,170', '94,88,106'] : ['176,144,104', '206,176,126', '222,196,150', '154,122,88'])[b.n % (b.thick ? 4 : 2)]},${b.thick ? 0.8 * Math.min(1, (1 - q) * 1.5) : 0.42 * (1 - q)})`
       g.fillRect(Math.round((b.x + Math.sin(b.n + b.x) * q * (b.thick ? 16 : 40) - z / 2) / 2) * 2, Math.round((b.y - q * (b.thick ? 12 : 22) - z / 2) / 2) * 2, z, Math.round(z * (b.thick ? 0.9 : 0.7)))
       return true
     })
@@ -628,6 +647,7 @@ export class View {
     })
   }
   houseLook(v: Valley, plot: number): string {
+    if (v.magma) return this.magma.look(v, plot)
     const id = at(v.plots[plot].x, v.plots[plot].y)
     const shape = plot === 0 ? 'T1,3' : SHAPES[hash(v.seed, 'shape', id) % SHAPES.length]
     return shape + PAINT[plot === 0 ? 0 : hash(v.seed, 'paint', id) % PAINT.length][shape.startsWith('T5') ? 1 : 0]
@@ -649,7 +669,7 @@ export class View {
     const worn = h.worn || this.ruins.get(h.plot) || 0
     const cold = snow(v)
     const white = cold > 0.35 ? '@OWYWGW' : ''
-    const burnt = !still && h.burning !== undefined && v.hour > h.burning - 26
+    const burnt = !still && h.burning !== undefined && (v.magma && !v.blaze ? this.magma.charred(v, h) : v.hour > h.burning - 26)
     const look = burnt ? 'T6,2' : fresh < 0.4 ? (h.plot ? 'T6,28' : 'T2,2') : fresh < 0.9 ? 'T2,2' : worn === 2 ? (h.plot % 2 ? 'T7,2' : 'T6,2') : `${plain}${worn ? '@ORRrBbYO' : ''}${white}`
     const ill = sickHome(v, h)
     const g = this.g
@@ -1164,10 +1184,10 @@ export class View {
   // ---- The camera --------------------------------------------------------
   /** The browser does the moving, so it costs nothing to draw. */
   aim(v: Valley) {
-    this.glide.aim(this.lens.aim(v, v.sea ? this.sea.crew.workers.filter((w) => !w.going && w.x >= 0 && w.x < W) : this.crew.now.workers, this.last / 1000))
+    this.glide.aim(this.lens.aim(v, v.sea || v.magma ? this.hands(v).workers.filter((w) => !('going' in w && w.going) && w.x >= 0 && w.x < W && w.y < H) : this.crew.now.workers, this.last / 1000))
     if (v !== this.aimed) {
       // From one age to the next in the same valley, the picture only drifts.
-      const next = !!v.sea && !!this.aimed && !this.aimed.sea && this.aimed.seed === v.seed && v.hour < 3 * DAY
+      const next = (!!v.sea || !!v.magma) && !!this.aimed && this.aimed.seed === v.seed && v.hour < 3 * DAY
       this.aimed = v
       if (!next) this.glide.jump()
     }

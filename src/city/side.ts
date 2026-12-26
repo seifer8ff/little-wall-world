@@ -6,6 +6,7 @@ import { LOOKS } from './crew'
 import { LAST } from './blaze'
 import { blow } from './sea'
 import { HEIGHT, Seats, WIDTH, type Seat } from './seats'
+import { ashen } from './magma'
 import { mist } from './perils'
 import { DAY, drifts, hunger, isSick, living, progress, snow, stormy, threat, villageDay, years, type Person, type Valley, type Years } from './sim'
 
@@ -26,7 +27,7 @@ export function stateOf(v: Valley, p: Person): State {
   if (starving > 0.35 && noise('thin', p.id) < (starving - 0.2) * 1.15) return 'hungry'
   if (noise('chill', p.id) < (snow(v) - 0.2) * 1.4) return 'cold'
   if (v.blaze?.alight.some((a) => a.id === p.id && v.hour >= a.hour && v.hour < a.hour + LAST)) return 'burning'
-  if (p.soot && v.hour < p.soot) return 'sooty'
+  if ((p.soot && v.hour < p.soot) || noise('soot', p.id) < ashen(v) - 0.2 || (v.magma && v.phase === 'flood' && noise('soot', p.id) < v.magma.gloom)) return 'sooty'
   return v.phase === 'gold' && noise('glad', p.id) < v.rings / 6 ? 'glad' : ''
 }
 
@@ -50,7 +51,7 @@ export class Side {
   private moves = 0
   /** Fades out and in again when everyone has to move. */
   private light = 1
-  private deep = { cold: 0, storm: 0, flood: 0, sand: 0, hunger: 0, fog: 0 }
+  private deep = { cold: 0, storm: 0, flood: 0, sand: 0, hunger: 0, fog: 0, ash: 0 }
   private was = 0
   /** Who is in bed, and how dark it is. */
   private sleeps: (id: number) => boolean = () => false
@@ -221,10 +222,11 @@ export class Side {
       fog: v.empty === null ? mist(v) : 0,
       sand: v.empty === null ? (stormy(v) ? 0.25 + drifts(v) * 0.75 : drifts(v) * 0.8) : 0,
       hunger: v.empty === null ? hunger(v) : 0,
+      ash: v.empty === null ? Math.max(ashen(v), v.phase === 'flood' ? v.magma?.gloom ?? 0 : 0) : 0,
     }
-    for (const k of ['cold', 'storm', 'flood', 'sand', 'hunger', 'fog'] as const) this.deep[k] += (want[k] - this.deep[k]) * Math.min(1, dt * 0.8)
+    for (const k of ['cold', 'storm', 'flood', 'sand', 'hunger', 'fog', 'ash'] as const) this.deep[k] += (want[k] - this.deep[k]) * Math.min(1, dt * 0.8)
     // Sparks and a red glow from below, while something burns.
-    this.heat += ((danger?.kind === 'fire' ? danger.level : 0) - this.heat) * Math.min(1, dt * 0.8)
+    this.heat += ((danger?.kind === 'fire' || danger?.kind === 'lava' ? danger.level : 0) - this.heat) * Math.min(1, dt * 0.8)
     if (this.heat > 0.02) {
       const low = TOP + HEIGHT
       for (let k = 0; k < 7; k++) { g.fillStyle = `rgba(200,70,26,${0.1 * this.heat * (1 - k / 9)})`; g.fillRect(0, low - (k + 1) * 26, 158, (k + 1) * 26) }
@@ -258,6 +260,24 @@ export class Side {
       for (let n = 0; n < 12 + 60 * cold; n++) {
         const u = noise('panel', n)
         g.fillRect(Math.round((n * 53 + t * (4 + 22 * cold) * (0.5 + u)) % WIDTH), Math.round((n * 71 + t * (20 + 34 * u)) % (HEIGHT + 6)) - 4, n % 4 ? 2 : 3, n % 4 ? 2 : 3)
+      }
+    }
+    if (this.deep.ash > 0.02) {
+      // It heaps up in front of them the way snow would, but gray.
+      const { ash } = this.deep
+      const y0 = level(ash * 0.8)
+      for (let x = 0; x < WIDTH + z; x += z) {
+        const y = Math.round((y0 + Math.sin(x * 0.06 + 2) * 7 + Math.sin(x * 0.23) * 3) / z) * z
+        g.fillStyle = 'rgb(104,100,112)'
+        g.fillRect(x, y, z, HEIGHT + 6 - y)
+        g.fillStyle = 'rgb(142,138,150)'
+        g.fillRect(x, y, z, z * 2)
+        if ((x / z) % 4 === 0) { g.fillStyle = 'rgb(78,74,86)'; for (let b = y + 15 + ((x * 7) % 21); b < HEIGHT; b += 36) g.fillRect(x, b, z * 2, z) }
+      }
+      for (let n = 0; n < 12 + 60 * ash; n++) {
+        const u = noise('panel', n)
+        g.fillStyle = n % 3 ? 'rgb(150,146,158)' : 'rgb(98,94,106)'
+        g.fillRect(Math.round((n * 53 + WIDTH * 99 - t * (3 + 5 * u)) % WIDTH), Math.round((n * 71 + t * (9 + 13 * u)) % (HEIGHT + 6)) - 4, n % 4 ? 2 : 3, n % 4 ? 2 : 3)
       }
     }
     if (flood > 0.02) {

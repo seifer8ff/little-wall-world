@@ -29,7 +29,7 @@ export function fromText(text: string): Real {
   if (o?.format !== FORMAT || typeof o.zero !== 'number' || !Array.isArray(o.valley?.people) || typeof o.valley.hour !== 'number') throw new Error('This is not a valley')
   const valley = o.valley as Valley
   // Before anyone had come to the valley there used to be two days of dust. Nothing is lost by starting again.
-  if (!valley.people.length && valley.empty === null && !valley.sea) throw new Error('Nobody lives here yet')
+  if (!valley.people.length && valley.empty === null && !valley.sea && !valley.magma) throw new Error('Nobody lives here yet')
   // Old news has all been told.
   valley.news = valley.news.slice(-40)
   return { valley, zero: o.zero }

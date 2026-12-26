@@ -2,6 +2,7 @@ import { noise } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { door, given, inside, rafts, rubbleOf, type Golden } from './layout'
 import { planOf } from './sea'
+import { planOf as magmaPlan } from './magma'
 import { Brigade, type Hand } from './brigade'
 import { DAY, LONG, buried, cleared, crop, depth, famished, hunger, isSick, living, snow, stormy, wet, years, type Valley } from './sim'
 
@@ -720,6 +721,7 @@ const pots = new Map<number, Cell>()
 /** Where the shared pot stands: in front of the first cabin. */
 export function potAt(v: Valley): Cell {
   if (v.sea) return planOf(v).pot
+  if (v.magma) return magmaPlan(v).pot
   let found = pots.get(v.seed)
   if (found) return found
   const [x, y] = door(v.plots[0])
@@ -761,6 +763,7 @@ const places = new Map<number, Store | null>()
 /** Where food is kept, near the first cabin and the pot. Big if there's room, or small and piled high. */
 export function storeAt(v: Valley): Store | null {
   if (v.sea) return planOf(v).store
+  if (v.magma) return magmaPlan(v).store
   let found = places.get(v.seed)
   if (found !== undefined) return found
   // Somebody's garden can make way for it.

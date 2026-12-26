@@ -1,7 +1,7 @@
 import { noise } from '../core/rng'
 import { W, at, type Cell } from '../wonders/land'
 import { flames } from './blaze'
-import { living, snow, type Valley } from './sim'
+import { harsh, living, type Valley } from './sim'
 
 /** What fighting a fire needs to know about someone, in either age. */
 export interface Hand {
@@ -97,7 +97,7 @@ export class Brigade<T extends Hand> {
   /** True if the fire is all this person has on their mind. */
   act(v: Valley, w: T, dt: number): boolean {
     if (w.ablaze !== undefined) { this.panic(v, w, dt); return true }
-    const useful = v.blaze && this.burning.length && !w.ill && !w.leaving && !w.hidden && snow(v) < 0.7 && noise('brave', w.who) < 0.85
+    const useful = v.blaze && this.burning.length && !w.ill && !w.leaving && !w.hidden && harsh(v) < 0.7 && noise('brave', w.who) < 0.85
     if (!useful) {
       if (w.bucket) { w.bucket = undefined; w.path = []; w.busy = 0.3; w.working = false }
       return false

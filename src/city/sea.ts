@@ -244,11 +244,13 @@ export const bared = (v: Valley, i: number) => {
 }
 /** Is any of the sea bed bare, or about to be? */
 export const ebbing = (v: Valley) => !!v.sea && (v.sea.dry > 0 || !!v.sea.wave)
+/** How many have nowhere better to go, and are still here when the mountain wakes. */
+const REMAIN = 7
 /** They pack up and go, a few at a time. */
 export function leave(v: Valley, days: number) {
   const people = living(v)
-  if (!people.length || v.hour % DAY < 5 || v.hour % DAY > 20) { if (days > 3.7 && people.length) depart(v, people); return }
+  const go = (stay: number) => { if (people.length > stay) depart(v, [...people].sort((a, b) => noise(v.seed, 'goes', a.id) - noise(v.seed, 'goes', b.id)).slice(0, people.length - stay)) }
+  if (!people.length || v.hour % DAY < 5 || v.hour % DAY > 20) { if (days > 3.7) go(REMAIN); return }
   const f = Math.max(0, (days - 0.4) / 3)
-  const stay = Math.max(0, Math.ceil(v.peak * (1 - f)))
-  if (people.length > stay) depart(v, [...people].sort((a, b) => noise(v.seed, 'goes', a.id) - noise(v.seed, 'goes', b.id)).slice(0, people.length - stay))
+  go(Math.max(REMAIN, Math.ceil(v.peak * (1 - f))))
 }

@@ -1,6 +1,6 @@
 # Little Wall World: the plan
 
-One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. There are two ages so far: the pyramid, and then the age of water in the same valley. Run `npm run dev` and open the page, or `/?seed=7` for a sped-up copy of valley 7, and `/?seed=7&age=water` for its age of water.
+One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. There are three ages so far, all in the same valley: the pyramid, the age of water, and the age of magma. Run `npm run dev` and open the page, or `/?seed=7` for a sped-up copy of valley 7, and `/?seed=7&age=water` or `&age=magma` to start at a later age.
 
 ## The pyramid age
 
@@ -26,7 +26,7 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 
 ## The age of water
 
-It begins with the people the flood left on the pyramid, with the same faces, and ends when the last of them walk away to find green land. The next valley opens with two people walking in.
+It begins with the people the flood left on the pyramid, with the same faces, and ends when most of them walk away to find green land. Seven stay.
 
 | Stage | Begins when | What you see |
 |---|---|---|
@@ -50,6 +50,30 @@ It begins with the people the flood left on the pyramid, with the same faces, an
 - **The garden city** is the same above the middle line as below it, and more than half of it stays open water.
 
 `sea-plan.ts` decides where things go, `sea.ts` holds the rules that differ, `perils.ts` the fog, red tide, waterspout and great wave, `sailors.ts` the people and boats, and `sea-view.ts` and `perils-view.ts` the drawing. The rules run an hour ahead of the picture, so a plank or a house is only lost on the screen when the wind or the wave is seen to reach it. Everything else is shared with the pyramid age. In `sim.ts`, `follow` decides which age comes next.
+
+## The age of magma
+
+It begins on the dry sea bed with the seven who stayed, and ends when the last of them leave to find the sun. Until the age of ice is built, the next valley opens with two people walking in.
+
+| Stage | Begins when | What you see |
+|---|---|---|
+| By the ring | The first morning | Seven people, two hot springs, and dead garden islands crumbling away. Lava starts down the mountain |
+| Village | 8 houses | Cabins on black rock, fields beside the springs, and glowing mushrooms spreading out from the water |
+| The furnace | About 40 people | Stone comes on foot from the mountains. First the legs, then the body, then the face, with dark eyes |
+| The ring falls | Partway through | It lies as rubble until people have carried it off |
+| Golden age | The last stone | The eyes light up and the river of lava goes still. People take down the old houses, dig canals, bridge them and raise pale houses. Then lava runs from the furnace's door into the canals, one after another |
+| The lantern festival | Halfway through that | Every evening they carry paper lanterns to the square and let them go |
+| The end | 33 days later | Ash covers the sun, the mushrooms turn gray one by one, the canals go dark from the far ends inward, the first snow falls, and they leave |
+
+- **Lava creeps a tile at a time**, and everyone can outrun it. The town is planned clear of every way the rivers can take. Every two weeks or so a river goes cold and another finds a new path.
+- **A breakout** is the exception: lava leaves its bed and heads for a house. People pile stones in its way. A little under half the time that saves the house.
+- **Ashfall** is this age's first winter, and about one first family in eight doesn't live through it. Afterward the ash is swept up around the houses, and blows away everywhere else.
+- **An earthquake** splits the ground, and up to two houses fall in. The crack is filled by hand.
+- **Burning stones** fly out of the mountain. Most hit nothing, but one may set a house on fire.
+- **Hot springs** are the only water. When everything beside the open ones has been planted, another bursts out of the ground.
+- **Mushrooms** are the wild food, so in a famine they're stripped, and grow back later.
+
+`magma-plan.ts` decides where things go, `magma.ts` holds the rules that differ, `diggers.ts` the people, and `magma-view.ts` the drawing. A canal only fills once all of it has been dug and its bridges stand.
 
 ## Time
 
@@ -139,7 +163,7 @@ Only one comes at a time, and each builds up before it hurts.
 1. **The wonder**, as a dark outline until it's begun.
 2. **The crowd**, one face for each person, with the number of people below it, and how long the village has stood. It counts days for the first year, then years and days. A year is eight days, two for each season. Two faces fill the space, and a city packs it. The crowd is the valley: whatever happens there happens to them.
    - **Each face shows what's happening to that person.** The sick turn green and bubble, the hungry go gray and hollow, the cold turn blue under a cap of snow, and those whose house has burned are sooty. In the golden age they smile and wear gold.
-   - **Weather falls on all of them.** Snow piles up from the bottom, floodwater rises, and sand drifts in from the left. The more of the crowd it swallows, the worse it is, but never more than half.
+   - **Weather falls on all of them.** Snow and ash pile up from the bottom, floodwater rises, and sand drifts in from the left. The more of the crowd it swallows, the worse it is, but never more than half.
    - **Families sit together,** and neighbors sit near neighbors, so a fever spreads through the crowd in patches as it does through the streets. People keep their seats.
    - **The dead leave a grave marker for a day,** then an empty place until a baby takes it.
    - **Lives are visible.** A life lasts about a hundred days: a baby, a child at 7, grown at 15, gray at about 70.
@@ -173,4 +197,4 @@ It borrows its ground plan, its stone-by-stone wonders and lettering from the fi
 
 ## Not here yet
 
-The ages of magma, ice and trees, the ring becoming the next age's ruin, and the tall layout.
+The ages of ice and trees, the ring becoming the next age's ruin, and the tall layout.

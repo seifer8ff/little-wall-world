@@ -63,7 +63,7 @@ describe('the ground plan of the age of water', () => {
 })
 
 describe('the age of water', () => {
-  it('begins with the people left on the pyramid, and ends with a new valley', () => {
+  it('begins with the people left on the pyramid, and ends with a few who stay for the age of magma', () => {
     for (const seed of seeds.slice(0, 5)) {
       const land = run(newValley(seed), over)
       const ids = living(land).map((p) => p.id)
@@ -76,10 +76,13 @@ describe('the age of water', () => {
       expect(living(v).every((p) => ids.includes(p.id))).toBe(true)
       expect(v.yard.length).toBe(0)
       run(v, over)
-      expect(living(v).length).toBe(0)
+      expect(living(v).length).toBe(7)
+      const left = living(v).map((p) => p.id)
       const next = follow(v)
       expect(next.sea).toBeUndefined()
-      expect(next.seed).toBe(seed + 1)
+      expect(next.magma).toBeTruthy()
+      expect(next.old).toEqual(v.site)
+      expect(living(next).map((p) => p.id)).toEqual(left)
     }
   }, 120_000)
 

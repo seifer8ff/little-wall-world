@@ -7,9 +7,9 @@ export const H = 22
 export const TOP = 4
 export type Cell = [number, number]
 
-export type WonderKind = 'pyramid' | 'ring' | 'spires' | 'angel' | 'tree'
+export type WonderKind = 'pyramid' | 'ring' | 'spires' | 'furnace' | 'angel' | 'tree'
 /** Size on the map, in tiles. */
-export const SIZE: Record<WonderKind, [number, number]> = { pyramid: [8, 8], ring: [9, 6], spires: [9, 6], angel: [6, 6], tree: [9, 6] }
+export const SIZE: Record<WonderKind, [number, number]> = { pyramid: [8, 8], ring: [9, 6], spires: [9, 6], furnace: [9, 6], angel: [6, 6], tree: [9, 6] }
 export interface Wonder { kind: WonderKind; x: number; y: number }
 /** A house two tiles square, by its top left corner, with bits and pieces around it. */
 export interface Plot { x: number; y: number; yard: { x: number; y: number; what: string }[] }

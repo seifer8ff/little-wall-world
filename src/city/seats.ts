@@ -31,7 +31,7 @@ export class Seats {
     const people = living(v)
     if (v !== this.valley) {
       // The same people keep their seats from one age to the next.
-      const same = !!v.sea && this.valley?.seed === v.seed
+      const same = (!!v.sea || !!v.magma) && this.valley?.seed === v.seed
       this.valley = v
       if (!same) this.seats = []
       else for (const s of this.seats) if (s.who) s.who = people.find((p) => p.id === s.who!.id) ?? null

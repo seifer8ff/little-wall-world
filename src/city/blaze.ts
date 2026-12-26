@@ -1,8 +1,9 @@
 import { noise, span } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { lay, planOf } from './sea'
+import { lava, planOf as magmaPlan } from './magma'
 import { struck } from './sea-plan'
-import { DAY, LONG, SAND, crop, die, living, once, roll, say, snow, sound, wet, type House, type Valley } from './sim'
+import { DAY, LONG, SAND, crop, die, living, once, roll, say, harsh, sound, wet, type House, type Valley } from './sim'
 
 /** A fire, from the first spark until the last of it is out. */
 export interface Blaze {
@@ -56,7 +57,11 @@ function fuel(v: Valley): Float64Array {
   const out = new Float64Array(W * H)
   const set = (c: Cell, f: number) => { if (c[0] >= 0 && c[0] < W && c[1] >= TOP && c[1] < H) out[at(...c)] = f }
   if (v.sea) for (const [i, hour] of v.sea.planks) out[i] = v.blaze!.from - hour < BUILT ? 0 : 0.7
-  else {
+  else if (v.magma) {
+    // Bare rock doesn't burn. Moss and mushrooms near the houses do, a little.
+    for (const h of v.houses) { const p = v.plots[h.plot]; for (let y = -1; y < 3; y++) for (let x = -1; x < 3; x++) set([p.x + x, p.y + y], 0.3) }
+    for (const h of v.houses) for (const o of v.plots[h.plot].yard) set([o.x, o.y], 0.8)
+  } else {
     // Dry grass and scrub near the houses, green leaves by the lake, and hardly anything out on the sand.
     for (let i = TOP * W; i < W * H; i++) out[i] = v.hour < SAND ? 0.4 : 0.1
     for (const h of v.houses) {
@@ -70,6 +75,13 @@ function fuel(v: Valley): Float64Array {
     const { store, pot } = planOf(v)
     for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set([store.x + x, store.y + y], 0)
     set(pot, 0)
+  } else if (v.magma) {
+    const { store, pot, springs } = magmaPlan(v)
+    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set([store.x + x, store.y + y], 0)
+    set(pot, 0)
+    for (const [x, y] of springs) for (let k = 0; k < 6; k++) set([x + (k % 3), y + Math.floor(k / 3)], 0)
+    const { hot } = lava(v)
+    for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || hot[i] >= 0 || ring(v.site, x, y) === 0 || v.standing.some((o) => ring(o, x, y) === 0)) out[i] = 0 }
   } else {
     for (const h of v.houses) for (const c of v.paths[h.plot]) set(c, 0.16)
     for (const c of [...v.roads.flat(), ...v.lanes]) set(c, 0.05)
@@ -87,7 +99,7 @@ export function burn(v: Valley) {
   if (!b) return
   const age = v.hour - b.from
   // Buckets tell after a while, and snow at once.
-  const damp = Math.max(0, Math.min(1, 1 - (age - FOUGHT * 0.45) / (FOUGHT * 0.55))) * (1 - snow(v))
+  const damp = Math.max(0, Math.min(1, 1 - (age - FOUGHT * 0.45) / (FOUGHT * 0.55))) * (1 - harsh(v))
   const had = new Set(b.tiles.map((t) => t[0]))
   const roofs = new Map<number, House>()
   for (const h of v.houses) if (!h.worn && h.burning === undefined && !(v.sea && b.from - h.since < BUILT)) { const p = v.plots[h.plot]; for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) roofs.set(at(p.x + x, p.y + y), h) }

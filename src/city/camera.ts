@@ -30,7 +30,7 @@ export class Camera {
     this.last = t
     if (v !== this.valley) { this.valley = v; this.frame = WIDE; this.moved = -99 }
     // It steps back to watch the sand blow in, and again for the wonder.
-    if (v.phase !== 'grow' || (!v.sea && v.hour >= SAND && v.hour < SAND + 3.7 * DAY)) return (this.frame = WIDE)
+    if (v.phase !== 'grow' || (!v.sea && !v.magma && v.hour >= SAND && v.hour < SAND + 3.7 * DAY) || (v.magma && v.hour - v.founded! < 2.2 * DAY)) return (this.frame = WIDE)
 
     const xs: number[] = []
     const ys: number[] = []
@@ -40,6 +40,7 @@ export class Camera {
     see(px, py, 1, 1)
     // What's left of the pyramid is half the view, while it stands.
     if (v.sea && v.fell === null) see(v.old!.x + 1, v.old!.y, 6, 5)
+    if (v.magma && v.fell === null && v.houses.length < 5) see(v.old!.x, v.old!.y, 9, 6)
     for (const w of workers) {
       if (w.hidden) continue
       see(w.x, w.y, 1, 1)

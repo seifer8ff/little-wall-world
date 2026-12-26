@@ -12,6 +12,7 @@ export const ART: Record<WonderKind, { x: number; y: number; w: number; h: numbe
   pyramid: { x: 2, y: 4, w: 2, h: 2, scale: 4 },
   ring: { x: 0, y: 16, w: 3, h: 2, scale: 3 },
   spires: { x: 3, y: 14, w: 3, h: 2, scale: 3 },
+  furnace: { x: 3, y: 8, w: 3, h: 2, scale: 3 },
   angel: { x: 0, y: 4, w: 2, h: 2, scale: 3 },
   tree: { x: 6, y: 6, w: 3, h: 2, scale: 3 },
 }
