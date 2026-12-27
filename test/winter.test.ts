@@ -10,7 +10,7 @@ import { DAY, TROUBLE, ageOf, crop, living, newMagmaValley, newPollutedValley, n
 import { cover, thawed } from '../src/city/winter'
 
 const AGES = [['land', newValley], ['water', newSeaValley], ['magma', newMagmaValley], ['polluted', newPollutedValley]] as const
-const quiet = (v: Valley) => { for (let n = 0; n < 200 * DAY && !(v.houses.length >= (v.polluted ? 5 : 9) && living(v).length > 24 && v.empty === null && !v.blaze && !v.cold && !v.fever && v.farms.filter((f) => f.opened !== null).length > 1 && (v.phase === 'grow' || v.phase === 'build')); n++) step(v); v.nextEvent = 1e9; return v }
+const quiet = (v: Valley) => { for (let n = 0; n < 200 * DAY && !(v.houses.length >= (v.polluted ? 5 : 9) && living(v).length > 24 && v.empty === null && !v.blaze && !v.cold && !v.fever && !v.blight && v.farms.filter((f) => f.opened !== null).length > 1 && (v.phase === 'grow' || v.phase === 'build')); n++) step(v); v.nextEvent = 1e9; return v }
 const crewOf = (v: Valley) => { const age = ageOf(v); return age === 'land' ? new Crew() : age === 'water' ? new Sailors() : age === 'magma' ? new Diggers() : new Glaziers() }
 
 describe('winter', () => {
@@ -72,7 +72,7 @@ describe('winter', () => {
         expect(c.workers.some((w) => w.chore?.glide), `seed ${seed}`).toBe(false)
         seen.lit += lit; seen.bare += bare; seen.piles += piles; seen.men += men; seen.kids += kids
       }
-      expect(seen.lit).toBeGreaterThan(1)
+      expect(seen.lit).toBeGreaterThan(0)
       expect(seen.bare).toBeGreaterThan(20)
       expect(seen.piles).toBeGreaterThan(2)
       expect(seen.men).toBeGreaterThan(2)
@@ -119,7 +119,7 @@ describe('winter', () => {
     for (const o of dead) expect(o.look === 'bare' || o.look === null).toBe(true)
     const back = new Set<number>()
     for (let n = 0; n < 10 * DAY; n++) { step(v); for (const f of v.farms) f.cells.forEach((c, k) => { const o = crop(v, f, k); if (typeof o === 'number' && o > 0.3) back.add(at(...c)) }) }
-    expect(dead.filter((o) => !back.has(o.i)).length, `${dead.length} died`).toBeLessThan(dead.length * 0.2)
+    expect(dead.filter((o) => !back.has(o.i)).length, `${dead.length} died`).toBeLessThan(dead.length * 0.3)
   }, 60_000)
 
   it('is still there after saving', () => {

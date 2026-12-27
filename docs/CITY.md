@@ -12,7 +12,7 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 | Village | 8 houses | Lanes, canals, more fields |
 | The wonder | About 45 people | Quarries and stone roads. Building slows or stops when people suffer |
 | Golden age | The last stone | Stone comes in from the quarries, and people relay the city by hand from the wonder outward, into avenues, pools and gardens |
-| The end | 33 days later | Rain, then a flood. A few live, on the pyramid and on rafts |
+| The end | 19 days later | Rain, then a flood. A few live, on the pyramid and on rafts |
 
 ## Fire
 
@@ -36,7 +36,7 @@ It begins with the people the flood left on the pyramid, with the same faces, an
 | The pyramid falls | Partway through | It breaks up and slides under, with the nearest planks and houses. Its stones stay as a reef |
 | The first gardens | The ring is a third done | They weave two round islands, carry earth onto them, and plant them |
 | Golden age | The last stone | The town is taken up plank by plank, newest house first, and a garden island is woven wherever there's room. Bridges join them |
-| The end | 33 days later | The sea runs out, the gardens wither, the boats lie on the sand, the mountain smokes, and they leave |
+| The end | 19 days later | The sea runs out, the gardens wither, the boats lie on the sand, the mountain smokes, and they leave |
 
 - **Boats are real.** Each stays where it was left, and whoever needs one walks to it. If there's none, people swim, but only a little way. A boat shut in by new planks is dragged over them.
 - **Storms** take the place of sand and high water. A pier breaks, sometimes a house is carried off, and they mend the pier afterward.
@@ -63,7 +63,7 @@ It begins on the dry sea bed with the seven who stayed, and ends when the last o
 | The ring falls | Partway through | It lies as rubble until people have carried it off |
 | Golden age | The last stone | The eyes light up and the river of lava goes still. People take down the old houses, dig canals, bridge them and raise pale houses. Then lava runs from the furnace's door into the canals, one after another |
 | The lantern festival | Halfway through that | Every evening they carry paper lanterns to the square and let them go |
-| The end | 33 days later | Ash covers the sun, the mushrooms turn gray one by one, the canals go dark from the far ends inward, the first snow falls, and they leave |
+| The end | 19 days later | Ash covers the sun, the mushrooms turn gray one by one, the canals go dark from the far ends inward, the first snow falls, and they leave |
 
 - **Lava creeps a tile at a time**, and everyone can outrun it. The town is planned clear of every way the rivers can take. Every two weeks or so a river goes cold and another finds a new path.
 - **A breakout** is the exception: lava leaves its bed and heads for a house. People pile stones in its way. A little under half the time that saves the house.
@@ -87,7 +87,7 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 | The bubble | About 40 people | Stone from the pit for a low wall, then glass, fired in the old furnace, and in a kiln once that has fallen. It's set pane by pane from ladders |
 | The furnace falls | Partway through | It's carried off by hand |
 | Golden age | The last pane | Outside, they open a geyser, wall it in and glaze it. When it's finished they take down the glass between, and it joins the first bubble. They dig a stream to it, and add houses and a field. Then the next one |
-| The end | 33 days later | One giant geyser breaks the top of the bubble, rains down its sides, and washes the valley clean |
+| The end | 19 days later | One giant geyser breaks the top of the bubble, rains down its sides, and washes the valley clean |
 
 - **The lake decides what comes next.** The water it leaves in the middle leaks away, by a different amount each time, and leaves mud and then rich ground, which people plant. The green age begins there, around what's left of it. About one time in three it never drains. It rises until people take to rafts, and the age of water begins, with the broken bubble as its ruin.
 - **No two are alike.** `polluted-plan.ts` places everything from the seed: the bubble, its shape and the pattern of its panes, the pit, and where each geyser is and which way its bubble joins on. There are two to four of them.

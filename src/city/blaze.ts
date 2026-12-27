@@ -70,7 +70,7 @@ export function kindle(v: Valley, h: House) {
 }
 
 /** Hours until whatever has been decided on at sea has surely been built. Before that there may be only water there. Nobody builds during a fire, so it's counted from when the fire began. */
-const BUILT = 72
+const BUILT = 96
 /** Tiles that never burn: water, stone, lava, and the mountains. */
 export function fireproof(v: Valley): Uint8Array {
   const out = new Uint8Array(W * H)

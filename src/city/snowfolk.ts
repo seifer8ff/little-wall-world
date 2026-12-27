@@ -193,6 +193,8 @@ export class Snowfolk<T extends Hand> {
     const c = w.chore!
     // Night and blizzards end it, but nobody out on the ice is left there.
     if ((this.ways.rest(v, w) || w.leaving || (c.what !== 'light' && this.ways.waiting() >= 100)) && !c.glide) { this.quit(w); return false }
+    // Lava or water is on its way here, and everything else can wait.
+    if (!c.glide && w.x >= 0 && w.x <= W - 1 && w.y <= H - 1 && !this.ways.stands(spot(w))) { this.quit(w); return false }
     if (!c.there) {
       if (w.path.length) { this.ways.move(w, dt, 2.2); if (!w.path.length && !w.chore) return false; return true }
       if (w.chore !== c) return false

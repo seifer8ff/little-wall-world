@@ -82,8 +82,8 @@ describe('the polluted age', () => {
     expect(later).toBeLessThan(4)
     expect(green).toBeGreaterThan(18)
     expect(green).toBeLessThan(34)
-    expect(lasts.sort((a, b) => a - b)[20]).toBeGreaterThan(110)
-    expect(lasts[39]).toBeLessThan(215)
+    expect(lasts.sort((a, b) => a - b)[20]).toBeGreaterThan(72)
+    expect(lasts[39]).toBeLessThan(150)
   }, 120_000)
 
   it('the danger and the mood of every hour can be told', () => { run(newPollutedValley(3), (v) => { threat(v); for (const p of living(v)) stateOf(v, p); return over(v) }) }, 60_000)
@@ -267,7 +267,9 @@ describe('the polluted age', () => {
       expect(v.polluted!.smog ?? v.polluted!.storm ?? v.polluted!.wave).toBeNull()
       expect(c.hurried).toBeLessThan(3)
       watch(v, 7 * DAY, () => { v.polluted!.nextRain = 1e9 }, c)
-      for (const o of v.polluted!.roofs) if (v.houses.some((h) => h.plot === o.plot && h.since < o.hour)) expect(c.has(roofKey(o.plot, o.hour)), `roof ${seed}`).toBe(true)
+      // Roofs wait until the snow has gone.
+      while (v.cold) watch(v, 2 * DAY, () => { v.polluted!.nextRain = 1e9 }, c)
+      for (const o of v.polluted!.roofs) if (v.houses.some((h) => h.plot === o.plot && !h.worn && h.since < o.hour)) expect(c.has(roofKey(o.plot, o.hour)), `roof ${seed}`).toBe(true)
     }
     for (let seed = 1; seed <= 6; seed++) {
       const v = town(seed, (o) => progress(o) > 0.7)

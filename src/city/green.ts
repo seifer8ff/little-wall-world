@@ -418,7 +418,7 @@ function spread(v: Valley) {
   if (v.hour % 5 === 0) { const h = sound(v).find((o) => !homely(v, o.plot)); if (h && sound(v).length > 2) { seize(v, h.plot); say(v, 'Vines pull down a house', 'sad', `seized:${h.plot}`) } }
 }
 /** How quickly the tree grows, so that a war lasts five or six years. */
-const GROWS = 0.92
+const GROWS = 1.122
 
 /** Everything that happens by itself in this age, before the ending. Says so when it's time for the next part. */
 export function wild(v: Valley): Phase | null {

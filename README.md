@@ -2,7 +2,7 @@
 
 A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). Two people walk into a green valley and build a cabin, and then the sand blows in. If the weather, hunger and fever let them, their valley grows into a city that builds a pyramid, has its golden age, and is lost to a flood. Then the few who are left begin again on the water, on rafts tied to the drowned pyramid, and end up with a floating garden. When the sea runs out, seven stay on in the ash and lava, and build a furnace that lights a city of mushrooms and lanterns. Long after, poison leaks out of that furnace, and people build a bubble of glass around the last clean spring, until a giant geyser washes the valley clean. The ruins of the age before stand beside them, until they fall.
 
-It keeps time with the real clock, even while nobody has it open. **Every real day is a year there:** eight days, about three hours each. An age takes about two weeks.
+It keeps time with the real clock, even while nobody has it open. **Every real day is a year there:** eight days, about three hours each. An age takes nine days to two weeks.
 
 - **Hold the message bar** for the menu: full screen, backups, and a sped-up copy where you can set off any kind of trouble. The real valley carries on behind it.
 - Open `/?seed=7` to go straight to a sped-up copy of valley 7.

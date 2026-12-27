@@ -57,8 +57,8 @@ describe('the age of magma', () => {
     }
     expect(first).toBeLessThan(16)
     expect(later).toBeLessThan(6)
-    expect(lasts.sort((a, b) => a - b)[20]).toBeGreaterThan(100)
-    expect(lasts[39]).toBeLessThan(200)
+    expect(lasts.sort((a, b) => a - b)[20]).toBeGreaterThan(72)
+    expect(lasts[39]).toBeLessThan(130)
   }, 120_000)
 
   it('the danger and the mood of every hour can be told, in all the ages', () => {

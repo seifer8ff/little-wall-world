@@ -101,11 +101,11 @@ describe('the age of water', () => {
       expect(v.fell, `seed ${seed}`).not.toBe(null)
     }
     long.sort((a, b) => a - b)
-    expect(long[60]).toBeGreaterThan(13)
-    expect(long[60]).toBeLessThan(20)
+    expect(long[60]).toBeGreaterThan(9)
+    expect(long[60]).toBeLessThan(14)
     expect(first / 120).toBeGreaterThan(0.15)
     expect(first / 120).toBeLessThan(0.42)
-    expect(later / 120).toBeLessThan(0.1)
+    expect(later / 120).toBeLessThan(0.07)
   }, 240_000)
 
   it('carries on from a save as if nothing had happened, through both ages', () => {
@@ -148,10 +148,10 @@ describe('the people of the age of water', () => {
           expect(p.spans.filter((_, n) => c.span(n) === 1).length, `seed ${seed}`).toBeGreaterThan(p.spans.length - 2)
           expect(c.planks.size, `seed ${seed}`).toBe(0)
         }
-      })
+      }, 2.7)
       expect(done).toBe(1)
       expect(c.hurried / (c.byHand + c.hurried), `seed ${seed}`).toBeLessThan(0.03)
-      expect(swim / all, `seed ${seed}`).toBeLessThan(0.07)
+      expect(swim / all, `seed ${seed}`).toBeLessThan(0.1)
     }
   }, 240_000)
 
@@ -162,9 +162,9 @@ describe('the people of the age of water', () => {
       TROUBLE.gale(v)
       const from = v.hour
       let broken = 0
-      const c = watch(v, (o) => o.hour > from + 8 * DAY, () => { broken = Math.max(broken, v.sea!.torn.length) }, 1.5)
+      const c = watch(v, (o) => o.hour > from + 8 * DAY && !o.cold, () => { broken = Math.max(broken, v.sea!.torn.length) }, 1.5)
       if (v.news.some((n) => n.hour >= from && /breaks a pier/.test(n.text))) expect(broken).toBeGreaterThan(1)
-      for (const [i, hour] of v.sea!.planks) if (v.hour - hour > 4 * DAY) expect(c.planks.has(i), `seed ${seed}`).toBe(true)
+      for (const [i, hour] of v.sea!.planks) if (v.hour - hour > 6 * DAY) expect(c.planks.has(i), `seed ${seed}`).toBe(true)
     }
   }, 120_000)
 

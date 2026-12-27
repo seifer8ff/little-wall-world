@@ -21,7 +21,7 @@ export const DAY = 24
  * golden age. Weather, harvests and trouble keep their own pace, so there's
  * something new to see every day, and still weeks in every age.
  */
-export const LONG = 3
+export const LONG = 1.75
 /** When the sand begins to blow in. The first people find a green valley. */
 export const SAND = 2 * DAY
 /** How dark it is at any time of day, from 0 to 1. Hours can have fractions. */
@@ -442,7 +442,9 @@ const lifetime = (v: Valley, p: Person) => (29 + noise(v.seed, 'life', p.id) * 8
 export const arrive = (v: Valley) => { join(v, v.hour - Math.round((6 + noise(v.seed, 'age', v.born) * 8) * LONG * DAY)).came = v.hour }
 
 function families(v: Valley) {
-  for (const p of living(v)) if (v.hour - p.born > lifetime(v, p) && living(v).length > 3) die(v, p)
+  // The oldest go one at a time, never several at once.
+  const due = v.hour % 4 ? [] : living(v).filter((p) => v.hour - p.born > lifetime(v, p))
+  if (due.length && living(v).length > 3) die(v, due.reduce((a, b) => (b.born < a.born ? b : a)))
   const people = living(v)
   const n = people.length
   const t = threat(v)
@@ -537,7 +539,7 @@ function haul(v: Valley) {
   // Roads to the quarries come first, and then the first stone has to be carried in.
   if (v.phase !== 'build' || v.hour - v.since < 34 || stormy(v) || galing(v) || rough(v) || harsh(v) > 0.4 || iced(v) || famished(v) || !working(v)) return
   const t = threat(v)
-  v.stones = Math.min(STONES, v.stones + Math.min(n, 90) * (0.043 / LONG) * (DAY / 13) * (v.fell !== null && cleared(v) < v.rubble.length ? 0.55 : 1) * (t ? Math.max(0.12, 1 - t.level * 1.1) : 1))
+  v.stones = Math.min(STONES, v.stones + Math.min(n, 90) * ((v.polluted ? 0.058 : 0.043) / LONG) * (DAY / 13) * (v.fell !== null && cleared(v) < v.rubble.length ? 0.55 : 1) * (t ? Math.max(0.12, 1 - t.level * 1.1) : 1))
   const p = progress(v)
   once(v, 'first', 'The first stone is laid', 'gold')
   if (v.sea) trials(v, p)

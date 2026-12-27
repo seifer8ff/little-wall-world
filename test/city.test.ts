@@ -149,7 +149,7 @@ describe('the clock on the wall', () => {
     const kept = begin(3, now)
     full(kept, now + 4 * 86_400_000)
     const back = fromText(toText(kept))
-    const at = now + 24 * 86_400_000
+    const at = now + 14 * 86_400_000
     full(kept, at)
     full(back, at)
     expect(kept.valley.sea).toBeTruthy()
@@ -160,8 +160,8 @@ describe('the clock on the wall', () => {
 
   it('takes about two real weeks for an age', () => {
     const ages = seeds.slice(0, 20).map((seed) => run(newValley(seed), over).hour / 24 / 8).sort((a, b) => a - b)
-    expect(ages[10]).toBeGreaterThan(12)
-    expect(ages[10]).toBeLessThan(20)
+    expect(ages[10]).toBeGreaterThan(9)
+    expect(ages[10]).toBeLessThan(14)
   }, 60_000)
 
   it('is not upset by a clock that was wrong, or by a file that is something else', () => {

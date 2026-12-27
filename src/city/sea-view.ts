@@ -10,7 +10,7 @@ import { Sailors, plankKey, homeKey, isleKey, type Boat, type Sailor } from './s
 import { BRISK, bared, blow, galing, planOf } from './sea'
 import { type Isle, type SeaPlan } from './sea-plan'
 import { NONE, ICE, LAND } from './snow-view'
-import { DAY, LONG, crop, hunger, living, progress, snow, type Valley } from './sim'
+import { DAY, LASTS, LONG, crop, hunger, living, progress, snow, type Valley } from './sim'
 import type { View } from './view'
 
 const PW = W * 16
@@ -243,7 +243,7 @@ export class SeaView {
   /** Days an island has been growing, or -1 if it isn't planted yet. */
   private grown(v: Valley, n: number): number {
     if (this.crew.isle(n)[2] < 1) return -1
-    const from = v.sea!.begun[n] ?? (v.phase === 'gold' ? v.since : v.since - 33 * DAY) + (v.sea!.turns[n] / BRISK + 0.1) * LONG * DAY
+    const from = v.sea!.begun[n] ?? (v.phase === 'gold' ? v.since : v.since - LASTS.gold! * DAY) + (v.sea!.turns[n] / BRISK + 0.1) * LONG * DAY
     return Math.max(0, (v.hour - from) / DAY - 1)
   }
   private isle(v: Valley, n: number): Pic | null {
