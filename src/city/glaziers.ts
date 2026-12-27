@@ -1,9 +1,11 @@
+import { raging } from './blaze'
 import { noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { edge, rim } from './bubble'
 import { clearKey, fieldKey, graveKey, houseKey, patchKey, pathKey, roadKey } from './crew'
 import { lava } from './magma'
 import { FALLS, ROOTS, kept, seedbed } from './patches'
+import { cover } from './winter'
 import { choking, planOf, poison, pooled, raining, sealed, smoggy, surge, tide } from './polluted'
 import type { PollutedPlan } from './polluted-plan'
 import { cleared, famished, hauling, living, progress, type Valley } from './sim'
@@ -48,6 +50,7 @@ export class Glaziers extends Walkers {
   private plan!: PollutedPlan
   /** Which part of the bubble each tile is in: 0 outside, 1 the first, and then the rooms. */
   private zone = new Uint8Array(N)
+  private safe = false
   /** The tiles just inside each part's wall, and for a room, where its wall stands. */
   private feet: Cell[][] = []
   bricks: Cell[][] = []
@@ -175,10 +178,12 @@ export class Glaziers extends Walkers {
     // Whoever was on their way when a wall went up has to go around.
     for (const w of this.workers) if (this.blocked(w)) this.drop(w)
     this.seenAt = this.soft
+    // Deep snow keeps the poison down, and for once they can go anywhere.
+    const safe = (this.safe = cover(v, this.soft) > 0.7)
     const high = surge(v, this.soft)
     for (let i = TOP * W; i < N; i++) {
       const [x, y] = [i % W, Math.floor(i / W)]
-      this.foul[i] = poison(v, x + 0.5, y + 0.5, this.soft, this.arrives[i]) > 0 ? 1 : 0
+      this.foul[i] = poison(v, x + 0.5, y + 0.5, this.soft, this.arrives[i]) > 0 && !(safe && !this.roofed(i)) ? 1 : 0
       if (v.standing.some((o) => ring(o, x, y) === 0) || (high > 0 && tide(v, x + 0.5, y + 0.5) < high + 0.06)) continue
       foot[i] = 1
       if (pooled(v, x, y)) { foot[i] = 0; pool[i] = 1 }
@@ -206,10 +211,12 @@ export class Glaziers extends Walkers {
       if (this.zone[i] !== 1) plan.sites.forEach((o, k) => { if (Math.hypot(c[0] + 0.5 - o.x, (c[1] + 0.5 - o.y) * 1.35) < o.size + 0.3) this.grass[k].push(c) })
     }
   }
+  /** Is there glass over this tile, or a wall to keep the drifts out? */
+  roofed(i: number) { const z = this.zone[i]; return !this.broken && ((z === 1 && this.walled) || (z > 1 && this.shut[z - 2])) }
   /** The poison creeps, waves come and go, and the lake sinks. */
   protected shifted(v: Valley) {
     const p = v.polluted!
-    return this.walled !== progress(v) >= WALL || Math.abs(this.soft - this.seenAt) > (p.wave || p.flows.length ? 0.5 : v.phase === 'after' || v.phase === 'flood' ? 2 : 4)
+    return this.safe !== cover(v, this.soft) > 0.7 || this.walled !== progress(v) >= WALL || Math.abs(this.soft - this.seenAt) > (p.wave || p.flows.length ? 0.5 : v.phase === 'after' || v.phase === 'flood' ? 2 : 4)
   }
 
   // ---- What the poison does to them ----------------------------------------
@@ -354,7 +361,7 @@ export class Glaziers extends Walkers {
     if (p.hole && (past ? v.hour > p.hole.hour + 26 : this.soft > p.hole.hour + 3)) add('mend', mendKey(p.hole.hour), this.foot2([p.hole.x, p.hole.y], 0), 3)
     if (v.phase === 'flood' && !past) return out
     if (famished(v) && !past) { graves(); return out }
-    if ((v.blaze || choking(v) > 0.4) && !past) return out
+    if ((raging(v) || choking(v) > 0.4) && !past) return out
     if (v.fell !== null && (golden || v.hour > v.fell + 8)) add('kiln', KILN, plan.kiln, 2)
     if (v.fell !== null) some(v.rubble.slice(0, golden ? v.rubble.length : cleared(v)).map((c) => ['clear', clearKey(at(...c)), c, 0.5]), 7)
     if (v.phase !== 'grow') v.roads.forEach((r, n) => some(r.map((c, k) => ['road', roadKey(n, k), c, 0.4]), 4))

@@ -1,3 +1,4 @@
+import { raging } from './blaze'
 import { noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { clearKey, fieldKey, graveKey, houseKey, patchKey, pathKey, roadKey } from './crew'
@@ -106,7 +107,7 @@ export class Diggers extends Walkers {
     const golden = v.phase !== 'grow' && v.phase !== 'build'
     if (golden && v.phase !== 'gold' && !past) return out
     if (famished(v) && !past) { graves(); return out }
-    if ((v.blaze || ashen(v) > 0.4) && !past) return out
+    if ((raging(v) || ashen(v) > 0.4) && !past) return out
     if (m.ash && v.hour >= m.ash.to) some(this.swept(v).map((i) => ['sweep', sweepKey(m.ash!.from, i), cell(i), 0.4]), 9)
     if (m.crack && v.hour > m.crack.hour + 9) some(m.crack.cells.map((i) => ['fill', fillKey(m.crack!.hour, i), cell(i), 0.7]), 4)
     if (v.fell !== null) some(v.rubble.slice(0, golden ? v.rubble.length : cleared(v)).map((c) => ['clear', clearKey(at(...c)), c, 0.5]), 7)

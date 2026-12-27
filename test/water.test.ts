@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { lull } from '../src/city/winter'
 import { textWidth } from '../src/core/font'
 import { H, TOP, W, at, ring } from '../src/wonders/land'
 import { begin, catchUp, fromText, toText } from '../src/city/real'
@@ -20,7 +21,7 @@ const watch = (v: Valley, until: (v: Valley) => boolean, each: (c: Sailors) => v
   c.catchUp(v)
   let carry = 0
   for (let n = 0; n < 60_000 && !until(v); n++) {
-    for (carry += 0.05 * speed; carry >= 1; carry--) step(v)
+    for (carry += 0.05 * speed * lull(v); carry >= 1; carry--) step(v)
     c.update(v, 0.05)
     each(c)
   }

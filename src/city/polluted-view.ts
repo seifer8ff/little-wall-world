@@ -12,6 +12,8 @@ import { seedbed } from './patches'
 import { green, planOf, poison, pooled, raining, sealed, since, smoggy, surge, tide } from './polluted'
 import type { PollutedPlan } from './polluted-plan'
 import { DAY, crop, hunger, living, progress, type House, type Valley } from './sim'
+import { LAND, NONE, ROUGH } from './snow-view'
+import { cover } from './winter'
 import { Toxic, creeps } from './toxic'
 import type { Walker } from './walkers'
 
@@ -475,6 +477,7 @@ export class PollutedView extends LandView<Glaziers> {
     g.drawImage(this.low, 0, 0, PW, PH)
     g.drawImage(this.bits, 0, 0)
     this.range(v, g)
+    this.snowed(v, g, now)
     if (this.high > 0) this.swell(v, now, g)
     view.flames.ground(v, dt)
     const frame = Math.floor(now / 260) % 2
@@ -486,6 +489,7 @@ export class PollutedView extends LandView<Glaziers> {
     for (const h of v.houses) this.homestead(v, h, queue, frame, t, starving)
     this.rooms(v, queue)
     view.flames.feed(v, queue, t)
+    view.snows.feed(v, queue, t)
     this.yards(v, put)
     if (!pooled(v, ...plan.pot)) this.hearth(v, put, frame, starving)
     if (!pooled(v, plan.store.x, plan.store.y)) view.larder(v, queue)
@@ -512,6 +516,14 @@ export class PollutedView extends LandView<Glaziers> {
     view.nightfall(v, now)
   }
   private of: Valley | null = null
+  /** Snow covers the poison and the mountains alike, but never gets inside the bubble. */
+  private snowed(v: Valley, g: CanvasRenderingContext2D, now: number) {
+    const { view, crew } = this
+    const cold = cover(v, crew.soft)
+    if (cold > 0.02) { this.peaks ??= mountains('white'); for (let x = 0; x < W; x += 2) if (noise('peak', x) < cold * 1.1) g.drawImage(this.peaks, x * 16, 0, 32, TOP * 16, x * 16, 0, 32, TOP * 16) }
+    view.snows.ground(v, now, (i) => (crew.pool[i] || crew.roofed(i) ? NONE : this.cover.has(i) && !crew.has(clearKey(i)) ? ROUGH : LAND), (k) => this.deep[k] < 9)
+  }
+  private peaks: Pic | null = null
 
   /** Whatever changes by degrees, eased so that nothing snaps. */
   private ease(v: Valley, dt: number) {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { lull } from '../src/city/winter'
 import { edge, rim } from '../src/city/bubble'
 import { Glaziers, KILN, mendKey, plantKey, roofKey } from '../src/city/glaziers'
 import { ROOTS, kept, livable, seedbed } from '../src/city/patches'
@@ -15,7 +16,7 @@ const town = (seed: number, more: (v: Valley) => boolean = () => true) => { cons
 /** Runs the valley and its people together, as the page does. */
 const watch = (v: Valley, hours: number, look: (c: Glaziers) => void = () => {}, c = new Glaziers()) => {
   let part = 0
-  for (let t = 0; t < hours && !over(v); t += 0.23) { part += 0.23; while (part >= 1) { part--; if (!over(v)) step(v) } c.exact = v.hour + part; c.update(v, 0.05); look(c) }
+  for (let t = 0; t < hours && !over(v); t += 0.23 * lull(v)) { part += 0.23 * lull(v); while (part >= 1) { part--; if (!over(v)) step(v) } c.exact = v.hour + part; c.update(v, 0.05); look(c) }
   return c
 }
 
@@ -82,7 +83,7 @@ describe('the polluted age', () => {
     expect(green).toBeGreaterThan(18)
     expect(green).toBeLessThan(34)
     expect(lasts.sort((a, b) => a - b)[20]).toBeGreaterThan(110)
-    expect(lasts[39]).toBeLessThan(200)
+    expect(lasts[39]).toBeLessThan(215)
   }, 120_000)
 
   it('the danger and the mood of every hour can be told', () => { run(newPollutedValley(3), (v) => { threat(v); for (const p of living(v)) stateOf(v, p); return over(v) }) }, 60_000)

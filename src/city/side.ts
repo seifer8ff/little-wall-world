@@ -10,7 +10,7 @@ import { choking } from './polluted'
 import { HEIGHT, Seats, WIDTH, type Seat } from './seats'
 import { ashen } from './magma'
 import { mist } from './perils'
-import { DAY, drifts, hunger, isSick, living, progress, snow, stormy, threat, villageDay, years, type Person, type Valley, type Years } from './sim'
+import { DAY, drifts, hunger, isSick, living, progress, blizzard, stormy, threat, villageDay, years, type Person, type Valley, type Years } from './sim'
 
 type RGB = [number, number, number]
 const rgb = (c: RGB | readonly number[], m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * m))).join()})`
@@ -27,7 +27,7 @@ export function stateOf(v: Valley, p: Person): State {
   if (isSick(v, p)) return 'sick'
   const starving = hunger(v)
   if (starving > 0.35 && noise('thin', p.id) < (starving - 0.2) * 1.15) return 'hungry'
-  if (noise('chill', p.id) < (snow(v) - 0.2) * 1.4) return 'cold'
+  if (noise('chill', p.id) < (blizzard(v) - 0.2) * 1.4) return 'cold'
   if (v.blaze?.alight.some((a) => a.id === p.id && v.hour >= a.hour && v.hour < a.hour + LAST)) return 'burning'
   if ((p.soot && v.hour < p.soot) || noise('soot', p.id) < Math.max(ashen(v), choking(v)) - 0.2 || (v.magma && v.phase === 'flood' && noise('soot', p.id) < v.magma.gloom)) return 'sooty'
   return v.phase === 'gold' && noise('glad', p.id) < v.rings / 6 ? 'glad' : ''
@@ -227,7 +227,7 @@ export class Side {
   private weather(g: CanvasRenderingContext2D, v: Valley, t: number, dt: number) {
     const danger = threat(v)
     const want = {
-      cold: v.empty === null ? snow(v) : 0,
+      cold: v.empty === null ? blizzard(v) : 0,
       flood: danger?.kind === 'flood' && !v.polluted ? danger.level : 0,
       storm: v.empty !== null ? 0 : v.sea?.wave ? (v.hour < v.sea.wave.hit - 5 ? 0 : 1) : v.sea?.spout ? 0.6 : blow(v),
       fog: v.empty === null ? mist(v) : 0,

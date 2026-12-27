@@ -193,13 +193,28 @@ The sun sets around seven and rises around five, valley time, so on the wall the
 - In the sped-up copy it's always day, except at "A minute a day". Any faster, the nights would flicker.
 - The simulation only builds and hauls in working hours, and the old wonder only falls by day, when it can be seen.
 
+## Winter
+
+The same in every age. `winter.ts` has the rules, `snowfolk.ts` the people, and `snow-view.ts` the drawing.
+
+- **When it comes.** In the ages of water and magma and the polluted age, most years have a winter, about two days long. The green age has had its own from the start. In the sand it snows overnight and is gone by the next evening, though it lies deeper and longer against the pyramid and the old tree.
+- **Nobody has to hide from it.** Only a blizzard keeps people in, and those come to first families and on the water.
+- **They clear it.** Doorsteps and paths are shoveled a tile at a time, and the snow is thrown on a few heaps. It keeps snowing a little, so they're never quite done.
+- **Bonfires hold it back.** One or two stand beside each field, lit and fed by hand. Crops outside the circles die, and are sown again in spring.
+- **Bonfires get away.** Under snow nothing burns, but around a bonfire everything is dry. From there it's a fire like any other: `blaze.ts` treats the ground, houses, the food store, the log wall, the big tree and people all alike. Places with fewer than twenty people are spared.
+- **They enjoy it.** Children come out of their own doors to roll snowmen and throw snowballs. Grown people skate and cut holes to fish through wherever water freezes, and hang lanterns on a tree.
+- **It covers the poison.** While the snow is deep in the polluted age, people can go anywhere.
+- **It melts.** Snowmen slump, heaps shrink, and whoever is still on the ice walks in.
+
+The children, snowmen, shovels, heaps, lanterns and ice are drawn here. The trees, fires, pots and grown people are from the tileset.
+
 ## Threats
 
 Only one comes at a time, and each builds up before it hurts.
 
 | Threat | In the valley | How it hurts |
 |---|---|---|
-| Cold | Snow covers the land, then drifts against the houses | Deadly to a first family |
+| Blizzard | Snow covers the land, and everyone stays in | Deadly to a first family |
 | Hunger | The food store empties, fields go bare, people strip the bushes, crows gather | Kills slowly once the food is gone |
 | Sickness | Green mist spreads from house to house | Worst in a crowded city |
 | Flood | The lake climbs over fields and low houses | Takes houses and crops |
@@ -207,7 +222,7 @@ Only one comes at a time, and each builds up before it hurts.
 | Acid rain, smog, thunder, the poison wave, magma, a broken pane | Only in the polluted age, described there | Roofs, houses, work and health |
 | Pollen, roots, seeds, marching trees, sprouting graves | Only in the green age, described there | Lives, houses, health and food |
 | Fog, red tide, waterspout, great wave | Only in the age of water, described there | Boats, food, houses and planks |
-| Fire | Houses burn, and sparks jump to the next | Takes houses |
+| Fire | A house or a bonfire starts it, and sparks jump to whatever is dry | Takes houses, fields, food, log walls and people |
 
 **Hunger never touches the colors of the valley.** You see it in the food, and in what people do about it:
 

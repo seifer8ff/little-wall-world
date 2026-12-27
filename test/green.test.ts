@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { lull } from '../src/city/winter'
 import { fortsOf, within } from '../src/city/fort'
 import { asleep, drowned, held, planOf } from '../src/city/green'
 import { FLOWERS, TREES } from '../src/city/green-plan'
@@ -13,7 +14,7 @@ const run = (v: Valley, until: (v: Valley) => boolean) => { while (!until(v) && 
 /** Runs the valley and its people together, as the page does. */
 const watch = (v: Valley, hours: number, look: (c: Wardens) => void = () => {}, c = new Wardens(), until: () => boolean = () => false) => {
   let part = 0
-  for (let t = 0; t < hours && !over(v) && !until(); t += 0.23) { part += 0.23; while (part >= 1) { part--; if (!over(v)) step(v) } c.exact = v.hour + part; c.update(v, 0.05); look(c) }
+  for (let t = 0; t < hours && !over(v) && !until(); t += 0.23 * lull(v)) { part += 0.23 * lull(v); while (part >= 1) { part--; if (!over(v)) step(v) } c.exact = v.hour + part; c.update(v, 0.05); look(c) }
   return c
 }
 const war = (seed: number, more: (v: Valley) => boolean = () => true) => run(newGreenValley(seed), (v) => v.phase === 'build' && v.hour > v.wild!.war! + 3 * DAY && more(v))
@@ -72,7 +73,7 @@ describe('the green age', () => {
     expect(fire).toBeGreaterThan(6)
     expect(fire).toBeLessThan(22)
     expect(lasts.sort((a, b) => a - b)[20]).toBeGreaterThan(100)
-    expect(lasts[39]).toBeLessThan(180)
+    expect(lasts[39]).toBeLessThan(190)
   }, 120_000)
 
   it('the danger and the mood of every hour can be told', () => { run(newGreenValley(3), (v) => { threat(v); for (const p of living(v)) stateOf(v, p); return over(v) }) }, 60_000)
@@ -165,7 +166,7 @@ describe('the green age', () => {
       for (const f of forts) for (const [x, y] of f.wall) for (const p of v.plots) expect(HOUSE.some(([a, b]) => p.x + a === x && p.y + b === y), `a wall through a house ${seed}`).toBe(false)
       const c = new Wardens()
       // The copy goes by slower for this, as on the page.
-      for (let part = 0; v.hour < v.wild!.war! + 60; ) { part += 0.08; while (part >= 1) { part--; step(v) } c.exact = v.hour + part; c.update(v, 0.05) }
+      for (let part = 0; v.hour < v.wild!.war! + 60; ) { part += 0.08 * Math.min(1, lull(v) * 3); while (part >= 1) { part--; step(v) } c.exact = v.hour + part; c.update(v, 0.05) }
       expect(c.logs(v).length, `built ${seed}`).toBeGreaterThan(forts[0].wall.length * 0.9)
       expect(c.hurried).toBeLessThan(5)
       run(v, (o) => o.phase !== 'build' || o.hour > o.wild!.war! + 30 * DAY)
@@ -191,7 +192,7 @@ describe('the green age', () => {
 
   it('a raid is always seen before the tree burns, and can fail', () => {
     let [won, failed] = [0, 0]
-    for (let seed = 1; seed <= 16; seed++) {
+    for (let seed = 1; seed <= 24; seed++) {
       const v = newGreenValley(seed)
       run(v, (o) => { const r = o.wild!.raid; if (r && o.hour === r.to - 1) { if (r.wins) won++; else failed++ } return o.phase === 'flood' })
       if (v.wild!.end === 'fire') expect(won).toBeGreaterThan(0)

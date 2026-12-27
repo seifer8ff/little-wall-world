@@ -9,6 +9,7 @@ import { rough as wild, stain } from './perils'
 import { Sailors, plankKey, homeKey, isleKey, type Boat, type Sailor } from './sailors'
 import { BRISK, bared, blow, galing, planOf } from './sea'
 import { type Isle, type SeaPlan } from './sea-plan'
+import { NONE, ICE, LAND } from './snow-view'
 import { DAY, LONG, crop, hunger, living, progress, snow, type Valley } from './sim'
 import type { View } from './view'
 
@@ -173,34 +174,32 @@ export class SeaView {
       const y = Math.floor(i / W)
       const has = (a: number, b: number) => planks.has(at(x + a, y + b)) && x + a >= 0 && x + a < W && y + b < H
       const bare = bared(v, i)
-      const white = cold > 0.3 && noise('flake', i) * 0.4 + noise('fall', x >> 1, y >> 1) * 0.6 < (cold - 0.3) * 1.5
       const red = v.sea!.tide ? step(stain(v, i), 5) : 0
       let key: string
-      if (planks.has(i)) key = `p${has(1, 0) ? 1 : 0}${has(-1, 0) ? 1 : 0}${has(0, 1) ? 1 : 0}${has(0, -1) ? 1 : 0}${white ? 'w' : ''}`
-      else key = `${bare ? 'm' : white ? 'i' : `s${noise('rip', x, y) < 0.62 ? (wave + x + y) % 2 : ''}${tint}${red ? `r${red}` : ''}`}${has(0, -1) ? 'u' : ''}`
+      if (planks.has(i)) key = `p${has(1, 0) ? 1 : 0}${has(-1, 0) ? 1 : 0}${has(0, 1) ? 1 : 0}${has(0, -1) ? 1 : 0}`
+      else key = `${bare ? 'm' : `s${noise('rip', x, y) < 0.62 ? (wave + x + y) % 2 : ''}${tint}${red ? `r${red}` : ''}`}${has(0, -1) ? 'u' : ''}`
       if (key === this.keys[i]) continue
       this.keys[i] = key
       const [X, Y] = [x * 16, y * 16]
-      if (key[0] === 'p') { this.plank(g, x, y, has, white); continue }
+      if (key[0] === 'p') { this.plank(g, x, y, has); continue }
       const d = Math.hypot(x - cx, (y - cy) * 1.2)
       const shallow = Math.max(0, Math.min(1, 1.02 - d / 13)) * 0.72 + (y < 5 ? 0.16 : 0) + this.smooth(x, y) * 0.34 + noise('sea2', x, y) * 0.06 - 0.1
       const s = Math.max(0, Math.min(4, shallow * 5 - 0.4))
-      const c = bare ? blend(MUD, s) : white ? [150, 164, 214] : red ? mix(blend(WATER, s), [148, 34, 48], 0.58 * red) : mix(blend(WATER, s), [54, 112, 156], 0.34 * tint)
+      const c = bare ? blend(MUD, s) : red ? mix(blend(WATER, s), [148, 34, 48], 0.58 * red) : mix(blend(WATER, s), [54, 112, 156], 0.34 * tint)
       g.fillStyle = rgb(c)
       g.fillRect(X, Y, 16, 16)
       for (let k = 0; k < 6; k++) { const q = hash('sp', x, y, k); g.fillStyle = rgb(c, k < 4 ? 1.14 : 0.86); g.fillRect(X + (q % 8) * 2, Y + ((q >>> 4) % 8) * 2, 2, 2) }
       // The last age's city, down there.
       const t = this.city.tiles[i]
-      if (t && !(white && !bare)) {
+      if (t) {
         const fade = Math.max(0, Math.min(1, 1.35 - d / 11.5))
         g.fillStyle = rgb((bare ? BARE : SUNK)[t], 1, fade * (bare ? 0.75 : 0.36 - 0.12 * tint))
         g.fillRect(X, Y, 16, 16)
         if (t === 'avenue' || t === 'plaza') { g.fillStyle = `rgba(16,26,66,${0.22 * fade})`; g.fillRect(X, Y + 7, 16, 1); g.fillRect(X + 7, Y, 1, 8); g.fillRect(X + 15, Y + 8, 1, 8) }
       }
-      if (!(white && !bare)) g.drawImage(this.ghosts[bare ? 1 : 0], X, Y, 16, 16, X, Y, 16, 16)
-      if (!bare && !white && noise('rip', x, y) < 0.62) { g.globalAlpha = 0.55; g.drawImage(pic(`A${(wave + x + y) % 2},4`), X, Y); g.globalAlpha = 1 }
+      g.drawImage(this.ghosts[bare ? 1 : 0], X, Y, 16, 16, X, Y, 16, 16)
+      if (!bare && noise('rip', x, y) < 0.62) { g.globalAlpha = 0.55; g.drawImage(pic(`A${(wave + x + y) % 2},4`), X, Y); g.globalAlpha = 1 }
       else if (bare && noise('rip', x, y) < 0.4) g.drawImage(pic(['T1,30@kr', 'T0,29@kr', 'T2,29@kr'][hash('m', x, y) % 3]), X, Y)
-      else if (white && !bare && noise('crack', i) < 0.25) g.drawImage(pic('T4,30@bI'), X, Y)
       if (has(0, -1)) {
         // The shadow and the posts of the planks above.
         g.fillStyle = bare ? 'rgba(20,14,18,.4)' : 'rgba(8,12,40,.55)'
@@ -211,7 +210,7 @@ export class SeaView {
       }
     }
   }
-  private plank(g: CanvasRenderingContext2D, x: number, y: number, has: (a: number, b: number) => boolean, white: boolean) {
+  private plank(g: CanvasRenderingContext2D, x: number, y: number, has: (a: number, b: number) => boolean) {
     const [X, Y] = [x * 16, y * 16]
     for (let k = 0; k < 4; k++) {
       const s = hash('plank', x, y, k)
@@ -221,7 +220,6 @@ export class SeaView {
       g.fillRect(X, Y + k * 4 + 3, 16, 1)
       if (s % 3 === 0) g.fillRect(X + (s % 13) + 1, Y + k * 4, 1, 3)
     }
-    if (white) { g.fillStyle = 'rgb(206,212,236)'; for (let k = 0; k < 20; k++) { const s = hash('white', x, y, k); g.fillRect(X + (s % 6) * 2, Y + ((s >>> 5) % 8) * 2, 6, 2) } }
     g.fillStyle = 'rgb(84,46,46)'
     if (!has(-1, 0)) g.fillRect(X, Y, 1, 16)
     if (!has(1, 0)) g.fillRect(X + 15, Y, 1, 16)
@@ -471,8 +469,10 @@ export class SeaView {
     const put = (name: string, x: number, y: number, z = 16, to = y + z - 1) => queue.push({ y: to, draw: () => { if (name === 'soil') { g.fillStyle = 'rgb(78,50,35)'; g.fillRect(x, y, 16, 16); g.drawImage(pic('T8,29'), x, y) } else g.drawImage(pic(name), Math.round(x), Math.round(y), z, z) } })
     if (progress(v) > 0.5 || v.fell !== null) this.reef(v)
     this.kelp(v, frame)
-    this.floats(v)
+    this.floats(v, false)
     this.show.under(v, t)
+    view.snows.ground(v, now, (i) => (bared(v, i) ? NONE : crew.planks.has(i) || crew.bears(v, i) ? LAND : ICE))
+    this.floats(v, true)
     view.flames.ground(v, dt)
     this.overlay(v)
     // Lilies and bridges lie over the water, and islands over the ends of the bridges.
@@ -484,6 +484,7 @@ export class SeaView {
     for (const h of v.houses) if (!crew.stripped(h.plot)) view.house(v, h, queue, frame, t, starving)
     this.homes(v, queue)
     view.flames.feed(v, queue, t)
+    view.snows.feed(v, queue, t)
     // What lies about on the planks.
     for (const h of v.houses) if (!crew.stripped(h.plot)) v.plots[h.plot].yard.forEach((o, k) => { if (crew.planks.has(at(o.x, o.y)) && v.hour - h.since > (k + 1) * 14 && crew.house(houseKey(h.plot, h.since)) === 1) put(o.what, o.x * 16, o.y * 16) })
     this.hearth(v, queue, put, frame, starving)
@@ -529,11 +530,10 @@ export class SeaView {
       g.drawImage(pic('A0,1'), x * 16, y * 16)
     }
   }
-  /** Gardens on rafts, each a little apart from the planks. */
-  private floats(v: Valley) {
+  /** Gardens on rafts, each a little apart from the planks. Their wooden edges stand out of the snow. */
+  private floats(v: Valley, rims: boolean) {
     const { g } = this.view
     const { crew } = this
-    const cold = snow(v) > 0.5
     v.farms.forEach((f, n) => {
       if (f.opened === null) return
       const down = (k: number) => crew.has(fieldKey(n, k)) && !crew.pulled(at(...f.cells[k]))
@@ -541,17 +541,19 @@ export class SeaView {
       f.cells.forEach(([x, y], k) => {
         if (!down(k)) return
         const [X, Y] = [x * 16, y * 16]
-        g.fillStyle = css('n')
-        const [l, r, u, d] = [has(x - 1, y) ? 0 : 2, has(x + 1, y) ? 0 : 2, has(x, y - 1) ? 0 : 2, has(x, y + 1) ? 0 : 2]
-        g.fillRect(X - l, Y - u, 16 + l + r, 16 + u + d)
-        g.fillStyle = css('O')
-        if (u) for (const o of [0, 6, 12]) g.fillRect(X + o, Y - 2, 2, 2)
-        if (d) { for (const o of [0, 6, 12]) g.fillRect(X + o, Y + 16, 2, 2); g.fillStyle = 'rgba(8,12,40,.5)'; g.fillRect(X - l, Y + 18, 16 + l + r, 3) }
-        g.fillStyle = cold ? 'rgb(196,203,230)' : 'rgb(78,50,35)'
+        if (rims) {
+          g.fillStyle = css('n')
+          const [l, r, u, d] = [has(x - 1, y) ? 0 : 2, has(x + 1, y) ? 0 : 2, has(x, y - 1) ? 0 : 2, has(x, y + 1) ? 0 : 2]
+          if (l) g.fillRect(X - l, Y - u, l, 16 + u + d); if (r) g.fillRect(X + 16, Y - u, r, 16 + u + d); if (u) g.fillRect(X, Y - u, 16, u); if (d) g.fillRect(X, Y + 16, 16, d)
+          g.fillStyle = css('O')
+          if (u) for (const o of [0, 6, 12]) g.fillRect(X + o, Y - 2, 2, 2)
+          if (d) { for (const o of [0, 6, 12]) g.fillRect(X + o, Y + 16, 2, 2); g.fillStyle = 'rgba(8,12,40,.5)'; g.fillRect(X - l, Y + 18, 16 + l + r, 3) }
+          return
+        }
+        g.fillStyle = 'rgb(78,50,35)'
         g.fillRect(X, Y, 16, 16)
-        g.drawImage(pic(cold ? 'T8,29@kiri' : 'T8,29'), X, Y)
+        g.drawImage(pic('T8,29'), X, Y)
         const c = crop(v, f, k)
-        if (cold) return
         const look = c === 'dead' ? 'A0,2@OrYnRr' : c === 'weeds' ? 'A0,1@Gn' : typeof c === 'number' ? (c < 0.07 ? '' : c < 0.35 ? '=seedling' : c < 0.85 ? 'A0,1' : 'A0,2@OY') : ''
         if (look) g.drawImage(pic(v.sea!.dry > 0.5 ? 'A0,1@Gn' : look), X, Y)
       })
@@ -779,6 +781,7 @@ export class SeaView {
       if (w.going) g.drawImage(pic('=sack'), Math.round(x) + 4, Math.round(y) - 8, 11, 11)
     } })
     this.view.flames.person(w, x, y, queue, t)
+    this.view.snows.person(w, x, y, queue, t)
     if (w.ill) queue.push({ y: 990, draw: () => { for (let k = 0; k < 4; k++) { const q = (t * 0.45 + k / 4 + n * 0.21) % 1; g.fillStyle = `rgb(${200 - q * 60},${240 - q * 70},100)`; g.fillRect(Math.round(x + 8 + Math.sin(q * 7 + k) * 5), Math.round(y + 4 - q * 24), k % 2 ? 2 : 3, k % 2 ? 2 : 3) } } })
   }
 

@@ -145,7 +145,7 @@ export function far(v: Valley): Float64Array {
   return out
 }
 /** Hours it takes them to put a wall up. The small one goes up after the big one. */
-const WALLED = 34
+export const WALLED = 34
 /** Is this tile behind a wall that stands? */
 export function behind(v: Valley, i: number): boolean {
   const f = v.wild!.fort

@@ -9,6 +9,7 @@ import { autumn, drowned, frost, level, planOf, poured, yearDay, type Foe } from
 import { FLOWERS, TREES, type GreenPlan } from './green-plan'
 import { GH, GW, LandView, N, PH, PW, cloud, mix, mountains, pack, seg, smooth, type Queue, type RGB } from './land-view'
 import { crop, hunger, progress, type House, type Valley } from './sim'
+import { ICE, LAND, ROUGH } from './snow-view'
 import type { Walker } from './walkers'
 import { BLOW, FLIGHT, PAVILION, PRIES, Wardens, againKey, TURNED, chopKey, fellKey, gapKey, lampKey, mendKey, plantKey, railKey, ridKey, statueKey } from './wardens'
 
@@ -182,6 +183,7 @@ export class GreenView extends LandView<Wardens> {
     })
     for (const h of v.houses) if (crew.house(houseKey(h.plot, h.since)) >= 0) trail(v.paths[h.plot], (k) => pathKey(h.plot, k), String(h.plot))
     v.roads.forEach((r, n) => trail(r, (k) => roadKey(n, k), `r${n}`))
+    // Snow is drawn over all of this. Here it only takes the color out of the tree's ground.
     const cold = Math.round(frost(v, hour) * 10) / 10
     const fall = Math.round(autumn(v, hour) * 6) / 6
     const dry = Math.round(this.dusty * 14) / 14
@@ -358,6 +360,7 @@ export class GreenView extends LandView<Wardens> {
     g.drawImage(this.bits, 0, 0)
     this.range(v, g, now)
     this.roots(v, g, t)
+    view.snows.ground(v, now, (i) => (drowned(v, i % W, Math.floor(i / W)) ? ICE : crew.lost[i] ? ROUGH : LAND))
     view.flames.ground(v, dt)
     const frame = Math.floor(now / 260) % 2
     const starving = hunger(v)
@@ -369,6 +372,7 @@ export class GreenView extends LandView<Wardens> {
     this.vines(v, queue, dt)
     for (const h of v.houses) this.homestead(v, h, queue, frame, t, starving, dt)
     view.flames.feed(v, queue, t)
+    view.snows.feed(v, queue, t)
     this.yards(v, put)
     this.hearth(v, put, frame, starving)
     if (!crew.lost[at(this.plan.store.x, this.plan.store.y + 1)]) view.larder(v, queue)

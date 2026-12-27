@@ -3,6 +3,7 @@ import { Bar } from './bar'
 import { calm } from './perils'
 import { hush } from './polluted'
 import { pace, truce } from './green'
+import { lull } from './winter'
 import { begin, catchUp, clock, early, fromText, join, keep, load, readWorld, remembered, save, steady, toText, type World } from './real'
 import { Side } from './side'
 import { DAY, PHASES, TROUBLE, ageOf, follow, living, newGreenValley, newMagmaValley, newPollutedValley, newSeaValley, newValley, over, progress, stage, step, villageDay, type Age, type Phase, type Valley } from './sim'
@@ -113,7 +114,7 @@ async function start() {
       return
     }
     if (id === 'gone') { for (const p of living(trial!)) trial!.people[trial!.people.indexOf(p)] = null; trial!.people = []; trial!.empty = trial!.hour; trial!.news.push({ hour: trial!.hour, text: 'The houses stand empty', kind: 'sad' }) }
-    else { trial!.cold = trial!.blight = trial!.fever = trial!.storm = trial!.high = null; calm(trial!); if (trial!.magma) trial!.magma.ash = null; if (trial!.polluted) hush(trial!.polluted); if (trial!.wild) truce(trial!.wild); TROUBLE[id](trial!) }
+    else { trial!.winter = null; trial!.cold = trial!.blight = trial!.fever = trial!.storm = trial!.high = null; calm(trial!); if (trial!.magma) trial!.magma.ash = null; if (trial!.polluted) hush(trial!.polluted); if (trial!.wild) truce(trial!.wild); TROUBLE[id](trial!) }
     trial!.nextEvent = Math.max(trial!.nextEvent, trial!.hour + 9 * DAY)
   }
   const speeds = [...document.querySelectorAll<HTMLButtonElement>('[data-speed]')]
@@ -192,7 +193,7 @@ async function start() {
     if (world && early(real, Date.now())) real = fromText(world.text)
     if (there && real.valley.hour !== hour) { hour = real.valley.hour; remember() }
     if (trial) {
-      if (!paused) carry += dt * speed * pace(trial)
+      if (!paused) carry += dt * speed * Math.min(pace(trial), lull(trial))
       for (; carry >= 1; carry--) step(trial)
       if (falling && now > falling) { falling = 0; TROUBLE.fall(trial) }
       if (over(trial)) play(follow(trial))

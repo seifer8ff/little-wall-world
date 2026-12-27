@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { lull } from '../src/city/winter'
 import { Diggers, bridgeKey, dikeKey } from '../src/city/diggers'
 import { bursting, lava, planOf } from '../src/city/magma'
 import { away, layMagma } from '../src/city/magma-plan'
@@ -13,7 +14,7 @@ const town = (seed: number) => { const v = run(newMagmaValley(seed), (o) => o.ho
 /** Runs the valley and its people together, as the page does. */
 const watch = (v: Valley, hours: number, look: (c: Diggers) => void = () => {}, c = new Diggers()) => {
   let part = 0
-  for (let t = 0; t < hours; t += 0.23) { part += 0.23; while (part >= 1) { part--; step(v) } c.exact = v.hour + part; c.update(v, 0.05); look(c) }
+  for (let t = 0; t < hours; t += 0.23 * lull(v)) { part += 0.23 * lull(v); while (part >= 1) { part--; step(v) } c.exact = v.hour + part; c.update(v, 0.05); look(c) }
   return c
 }
 

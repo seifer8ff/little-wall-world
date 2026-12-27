@@ -1,3 +1,4 @@
+import { raging } from './blaze'
 import { hash, noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { rim } from './bubble'
@@ -52,6 +53,7 @@ const WORK: Partial<Record<Sort, [What, number]>> = { O: ['dig', 0.7], w: ['dig'
  * haul to hold on to what's left.
  */
 export class Wardens extends Walkers {
+  protected freezes = true
   private plan!: GreenPlan
   private known: Valley | null = null
   private grasp!: Float64Array
@@ -340,7 +342,7 @@ export class Wardens extends Walkers {
     for (const f of this.bodies.values()) if (!past && this.soft > f.felled! + (f.kind === 'turned' ? 1 : LIES * 0.45)) add('chop', chopKey(f.id), whereabouts(f, this.soft).map(Math.round) as Cell, 1.6)
     const graves = () => v.yard.forEach((_, k) => add('grave', graveKey(k), v.graves[k], 1))
     if (famished(v) && !past) { graves(); return out }
-    if ((v.blaze || harsh(v) > 0.4) && !past) return out
+    if ((raging(v) || harsh(v) > 0.4) && !past) return out
     graves()
     if (!early) v.roads.forEach((r, n) => some(r.map((c, k) => ['road', roadKey(n, k), c, 0.4]), 4))
     for (const h of v.houses) {

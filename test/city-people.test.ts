@@ -31,7 +31,7 @@ describe('the people you see', () => {
           // Unless their clothes were on fire a moment ago.
           if (w.ablaze === undefined && !w.soaked) expect(inLake(w.x, w.y), `seed ${seed} at ${w.x},${w.y}`).toBe(false)
         }
-        if (v.cold && v.hour === v.cold.peak + 40 && snow(v) > 0.9) expect(crew.workers.filter((w) => !w.hidden).length, `seed ${seed}`).toBeLessThan(4)
+        if (v.cold && !v.cold.gentle && v.hour === v.cold.peak + 12 && snow(v) > 0.9) expect(crew.workers.filter((w) => !w.hidden).length, `seed ${seed}`).toBeLessThan(4)
       }
       hand += crew.byHand
       hurried += crew.hurried

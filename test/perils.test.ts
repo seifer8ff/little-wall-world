@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { lull } from '../src/city/winter'
 import { Sailors } from '../src/city/sailors'
 import { front, mist, spoutAt, stain } from '../src/city/perils'
 import { DAY, TROUBLE, living, newSeaValley, step, threat, type Valley } from '../src/city/sim'
@@ -17,7 +18,7 @@ const watch = (v: Valley, hours: number, look: (c: Sailors) => void) => {
   return (id: string) => {
     TROUBLE[id](v)
     let part = 0
-    for (let t = 0; t < hours; t += 0.23) { part += 0.23; while (part >= 1) { part--; step(v) } c.exact = v.hour + part; c.update(v, 0.05); look(c) }
+    for (let t = 0; t < hours; t += 0.23 * lull(v)) { part += 0.23 * lull(v); while (part >= 1) { part--; step(v) } c.exact = v.hour + part; c.update(v, 0.05); look(c) }
     return c
   }
 }

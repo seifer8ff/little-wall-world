@@ -7,7 +7,8 @@ import { PERIL, adrift, calm, mist, perils, rough, spoilt } from './perils'
 import { livable } from './patches'
 import { SETTLES, burst, choking, erupt, fertile, flourish, foulPlay, FOUL, gush, moveIn, newBed, newPolluted, settle, weather, type Polluted } from './polluted'
 import { LONGEST, THORNY, abandon, asleep, atWar, awaken, embattled, fall, finish, homely, newGreen, rebuild, tend, wild, type Wild } from './green'
-import { burn, singed, spark, type Blaze } from './blaze'
+import { burn, raging, singed, spark, type Blaze } from './blaze'
+import { begins, bitten, flurry, season, winter, type Winter } from './winter'
 import { heaps, layGround, newQuarter, rubbleOf, shore, type Ground } from './layout'
 
 /**
@@ -92,7 +93,7 @@ const WORDS: Record<Age, Words> = {
 
 export type Danger = 'cold' | 'hunger' | 'sick' | 'flood' | 'sand' | 'fire' | 'storm' | 'fog' | 'lava' | 'ash' | 'quake' | 'smog' | 'war'
 /** Weather or trouble with a beginning and an end. It takes until `peak` to get bad. */
-export interface Spell { from: number; peak: number; to: number; deadly: boolean }
+export interface Spell { from: number; peak: number; to: number; deadly: boolean; /** Snow that nobody has to hide from. */ gentle?: boolean }
 
 export interface Person {
   id: number
@@ -194,6 +195,9 @@ export interface Valley extends Ground {
   blaze?: Blaze | null
   scorch?: [number, number][]
   shells?: { plot: number; hour: number }[]
+  /** What the people are doing about the snow, while there is any, and the crops it has killed. */
+  winter?: Winter | null
+  nipped?: [number, number][]
   /** Only in the age of water. */
   sea?: Sea
   /** Only in the age of magma. */
@@ -222,7 +226,7 @@ export function blank(seed: number, plan: Ground, hour: number): Valley {
     site, standing, plots, paths, fields, canals, roads, lanes, graves, sphinx, seed, hour, phase: 'grow', since: hour, people: [], houses: [], food: 6,
     farms: fields.map((f, n) => ({ ...f, opened: null, sown: 0, ripens: ROUND, turn: (n * 0.618 + noise(seed, 'turn')) % 1, weeds: false })),
     dug: canals.map(() => 0), height: heights(site), stones: 0, water: 0,
-    fallen: 0.17, falls: Math.round((23 + noise(seed, 'falls') * 20) * LONG * DAY), groaned: null, old: standing[0] ?? null, fell: null, way: noise(seed, 'way') < 0.5 ? -1 : 1, rubble: [], heaps: [], crushed: [], flat: [], quarter: null, rings: 0, buried: 0, yard: [], washed: [], saved: [], lost: [], peak: 0, founded: null, empty: null, again: 0,
+    fallen: 0.17, falls: Math.round((23 + noise(seed, 'falls') * 20) * LONG * DAY), groaned: null, old: standing[0] ?? null, fell: null, way: noise(seed, 'way') < 0.5 ? -1 : 1, rubble: [], heaps: [], crushed: [], flat: [], blaze: null, scorch: [], shells: [], winter: null, nipped: [], quarter: null, rings: 0, buried: 0, yard: [], washed: [], saved: [], lost: [], peak: 0, founded: null, empty: null, again: 0,
     cold: null, blight: null, fever: null, storm: null, high: null, reach: 1.05,
     news: [], nextEvent: 0, seen: [], told: [], born: 0,
   }
@@ -278,14 +282,16 @@ export function stage(v: Valley): Stage {
 }
 const between = (v: Valley, s: Spell | null) => !!s && v.hour >= s.from && v.hour < s.to
 /** How bad a spell is, from 0 to 1: slowly worse, then a while at its worst, then gone. */
-function strength(v: Valley, s: Spell | null): number {
-  if (!s || v.hour < s.from || v.hour >= s.to) return 0
-  if (v.hour < s.peak) return (v.hour - s.from) / (s.peak - s.from)
-  return Math.min(1, (s.to - v.hour) / Math.max(1, (s.to - s.peak) * 0.35))
+function strength(v: Valley, s: Spell | null, hour = v.hour): number {
+  if (!s || hour < s.from || hour >= s.to) return 0
+  if (hour < s.peak) return (hour - s.from) / (s.peak - s.from)
+  return Math.min(1, (s.to - hour) / Math.max(1, (s.to - s.peak) * 0.35))
 }
-export const snow = (v: Valley) => strength(v, v.cold)
-/** Snow, ash or smog, whichever keeps people indoors. */
-export const harsh = (v: Valley) => Math.max(snow(v), ashen(v), choking(v))
+export const snow = (v: Valley, hour = v.hour) => strength(v, v.cold, hour)
+/** Snow that keeps people indoors. */
+export const blizzard = (v: Valley) => (v.cold?.gentle ? 0 : snow(v))
+/** A blizzard, ash or smog, whichever is worst. */
+export const harsh = (v: Valley) => Math.max(blizzard(v), ashen(v), choking(v))
 export const stormy = (v: Valley) => between(v, v.storm)
 /** High water spreads from the lake's own edge. The flood that ends the age goes by how high the ground is. */
 export function wet(v: Valley, i: number): boolean {
@@ -327,14 +333,15 @@ export function threat(v: Valley): { kind: Danger; level: number } | null {
   const ill = living(v).filter((p) => isSick(v, p)).length / n
   const burning = v.houses.filter((h) => h.burning !== undefined).length
   const levels: Record<Danger, number> = {
-    cold: snow(v),
+    cold: blizzard(v),
     hunger: hunger(v),
     sick: ill ? Math.min(1, 0.22 + ill * 1.5) : 0,
     storm: v.polluted?.storm || v.wild?.storm ? 0.5 : v.sea?.wave ? (v.hour < v.sea.wave.hit - 6 ? 0.3 : 0.92) : v.sea?.spout ? 0.7 : blow(v) ? 0.25 + blow(v) * 0.65 : 0,
     fog: mist(v) * 0.5,
     flood: v.wild ? 0 : v.polluted ? (v.polluted.wave ? 0.55 : 0) : v.sea || v.magma ? 0 : v.phase === 'flood' ? Math.min(1, 0.1 + v.water * 1.2) : v.phase === 'after' ? 0.9 : strength(v, v.high) * 0.6,
     sand: stormy(v) ? Math.min(1, 0.3 + drifts(v) * 0.7) : drifts(v) * 0.7,
-    fire: v.blaze || (burning && !v.magma) ? Math.min(1, 0.55 + burning * 0.12) : 0,
+    // A bit of burning grass keeps a few of them busy. A house is everybody's business.
+    fire: v.blaze && !raging(v) ? 0.15 : v.blaze || (burning && !v.magma) ? Math.min(1, 0.55 + burning * 0.12) : 0,
     lava: bursting(v) ? 0.8 : v.polluted?.flows.some((f) => f.stop === null) ? 0.45 : 0,
     ash: v.magma ? (v.phase === 'flood' ? 0.1 + v.magma.gloom * 0.85 : ashen(v) * 0.75) : 0,
     smog: choking(v) * 0.75,
@@ -345,14 +352,14 @@ export function threat(v: Valley): { kind: Danger; level: number } | null {
   return levels[kind] > 0.08 ? { kind, level: levels[kind] } : null
 }
 const apart = (v: Valley, a: House, b: House) => span(v.plots[a.plot].x - v.plots[b.plot].x, v.plots[a.plot].y - v.plots[b.plot].y)
-const troubled = (v: Valley) => !!v.blaze || adrift(v) || foulPlay(v) || embattled(v) || [v.cold, v.blight, v.fever, v.storm, v.high].some((s) => s && v.hour < s.to + 20) || (!!v.magma && (!!bursting(v) || (!!v.magma.ash && v.hour < v.magma.ash.to + 20) || (!!v.magma.rocks && v.hour < v.magma.rocks.from + 40) || (!!v.magma.crack && v.hour < v.magma.crack.hour + 40))) || (!!v.sea?.gale && v.hour < v.sea.gale.to + 20) || v.houses.some((h) => h.burning !== undefined)
+export const troubled = (v: Valley) => raging(v) || adrift(v) || foulPlay(v) || embattled(v) || [v.cold, v.blight, v.fever, v.storm, v.high].some((s) => s && v.hour < s.to + 20) || (!!v.magma && (!!bursting(v) || (!!v.magma.ash && v.hour < v.magma.ash.to + 20) || (!!v.magma.rocks && v.hour < v.magma.rocks.from + 40) || (!!v.magma.crack && v.hour < v.magma.crack.hour + 40))) || (!!v.sea?.gale && v.hour < v.sea.gale.to + 20) || v.houses.some((h) => h.burning !== undefined)
 
 // ---- Fields ---------------------------------------------------------------
 /** From one harvest of a field to the next, how long gathering takes, and how long it rests. */
 const ROUND = 132
 const GATHER = 26
 const REST = 10
-function sow(f: Farm, hour: number) {
+export function sow(f: Farm, hour: number) {
   f.sown = hour
   f.ripens = Math.round(f.turn * ROUND) - (hour % ROUND)
   while (f.ripens < ROUND * 0.45) f.ripens += ROUND
@@ -362,7 +369,7 @@ export function crop(v: Valley, f: Farm, k: number): number | null | 'dead' | 'b
   if (f.opened === null || v.hour - f.opened < k * 3) return null
   if (f.weeds) return 'weeds'
   const [x, y] = f.cells[k]
-  if (singed(v, at(x, y), f.sown) || spoilt(v, at(x, y), f.sown)) return 'bare'
+  if (singed(v, at(x, y), f.sown) || spoilt(v, at(x, y), f.sown) || bitten(v, at(x, y), f.sown)) return 'bare'
   const luck = noise(v.seed, 'crop', x, y)
   if (v.blight && v.hour < v.blight.to) {
     // It starts in one corner of each field and creeps across. Brown stalks first, then nothing.
@@ -502,7 +509,7 @@ function homes(v: Valley) {
     if (v.polluted || v.wild) ruin.mended = v.hour
     if (living(v).every((p) => p.home !== ruin.plot)) living(v).filter((_, k) => k % 4 === 0).slice(0, 4).forEach((p) => { p.home = ruin.plot })
   }
-  if (!ruin && v.hour % 4 === 2 && working(v) && !famished(v) && !v.blaze && v.houses.length < v.plots.length && !harsh(v) && !stormy(v) && !galing(v) && !rough(v) && (v.houses.length === 0 || n > sound(v).length * 3.3 + 0.8)) {
+  if (!ruin && v.hour % 4 === 2 && working(v) && !famished(v) && !raging(v) && v.houses.length < v.plots.length && !harsh(v) && !stormy(v) && !galing(v) && !rough(v) && (v.houses.length === 0 || n > sound(v).length * 3.3 + 0.8)) {
     // The new quarter fills first. Nobody builds on rubble.
     const covered = new Set(v.rubble.slice(cleared(v)).map((c) => at(...c)))
     const dry = v.magma ? buildable(v) : null
@@ -522,11 +529,13 @@ function homes(v: Valley) {
 }
 const crowded = (v: Valley, p: Person) => living(v).filter((o) => o.home === p.home).length > 3
 
+/** No boat gets through the ice. */
+const iced = (v: Valley) => !!v.sea && snow(v) > 0.4
 function haul(v: Valley) {
   const n = living(v).length
   if (v.phase === 'grow' && n >= 40 && v.houses.length >= (v.polluted ? 4 : 9) && !troubled(v)) { enter(v, 'build'); return }
   // Roads to the quarries come first, and then the first stone has to be carried in.
-  if (v.phase !== 'build' || v.hour - v.since < 34 || stormy(v) || galing(v) || rough(v) || harsh(v) > 0.4 || famished(v) || !working(v)) return
+  if (v.phase !== 'build' || v.hour - v.since < 34 || stormy(v) || galing(v) || rough(v) || harsh(v) > 0.4 || iced(v) || famished(v) || !working(v)) return
   const t = threat(v)
   v.stones = Math.min(STONES, v.stones + Math.min(n, 90) * (0.043 / LONG) * (DAY / 13) * (v.fell !== null && cleared(v) < v.rubble.length ? 0.55 : 1) * (t ? Math.max(0.12, 1 - t.level * 1.1) : 1))
   const p = progress(v)
@@ -535,7 +544,7 @@ function haul(v: Valley) {
   for (const [due, id, text] of wordsOf(v).marks) if (p > due && (id !== '40' || v.sphinx)) once(v, id, text, 'gold', v.polluted ? `built:${due}` : undefined)
   if (p >= 1) enter(v, 'gold')
 }
-export const hauling = (v: Valley) => v.phase === 'build' && !famished(v) && !stormy(v) && !galing(v) && !rough(v) && mist(v) < 0.5 && harsh(v) <= 0.4 && living(v).length > 8 && (threat(v)?.level ?? 0) < 0.85
+export const hauling = (v: Valley) => v.phase === 'build' && !famished(v) && !stormy(v) && !galing(v) && !rough(v) && mist(v) < 0.5 && harsh(v) <= 0.4 && !iced(v) && living(v).length > 8 && (threat(v)?.level ?? 0) < 0.85
 
 // ---- Trouble --------------------------------------------------------------
 /** What can come, given how big the valley has grown. The page's buttons use these too. */
@@ -545,9 +554,10 @@ export const TROUBLE: Record<string, (v: Valley) => void> = {
     const n = living(v).length
     // About one first family in three doesn't live through their first winter.
     const deadly = n < 9 && !v.again && noise(v.seed, 'winter') < 0.37
-    v.cold = { from: v.hour, peak: v.hour + 34, to: v.hour + 34 + 46, deadly }
-    say(v, 'It begins to snow', 'sad')
+    // In the sand it seldom comes to more than a white morning.
+    flurry(v, n >= 9 && ageOf(v) === 'land', deadly, n >= 9)
   },
+  snow(v) { flurry(v, true) },
   hunger(v) {
     if (atWar(v)) { THORNY.shy(v); return }
     v.blight = { from: v.hour, peak: v.hour + 30, to: v.hour + 6.2 * DAY, deadly: false }
@@ -618,8 +628,8 @@ function choose(v: Valley) {
   const want: Record<string, number> = n < 9
     ? { cold: seen('cold') ? 0.25 : 9, sick: 0.3, families: 0.6 }
     : n < 30
-      ? { cold: 0.7, hunger: v.farms.some((f) => f.opened !== null) ? 1.6 : 0, fire: 0.8, sand: 0.8, flood: 0.8, sick: 0.4, families: 0.5 }
-      : { hunger: 1, fire: 0.9, sand: 1.3, flood: 0.7, sick: 1.8, cold: 0.3, feast: 0.4 }
+      ? { cold: v.sea ? 0.7 : 1.3, hunger: v.farms.some((f) => f.opened !== null) ? 1.6 : 0, fire: 0.8, sand: 0.8, flood: 0.8, sick: 0.4, families: 0.5 }
+      : { hunger: 1, fire: 0.9, sand: 1.3, flood: 0.7, sick: 1.8, cold: v.sea ? 0.3 : 1, feast: 0.4 }
   if (v.sea) {
     want.sand = want.flood = 0
     want.gale = n < 9 ? 0.4 : 1.3
@@ -658,11 +668,12 @@ function choose(v: Valley) {
 function suffer(v: Valley) {
   const people = living(v)
   if (v.cold) {
-    const { peak, to, deadly } = v.cold
-    if (v.hour === peak) say(v, 'A blizzard snows them in', 'sad')
-    if (v.hour > peak && v.hour < to - 8) {
+    const { from, peak, to, deadly, gentle } = v.cold
+    if (v.hour === from) begins(v)
+    if (v.hour === peak && !gentle) say(v, 'A blizzard!', 'sad')
+    if (v.hour > peak && v.hour < to - 8 && !gentle) {
       if (deadly) {
-        if (v.hour > peak + 14) reap(v, people, people.length * 0.16 + 0.06, 'cold')
+        if (v.hour > peak + 2) reap(v, people, people.length * 0.2 + 0.08, 'cold')
         // Children don't outlast their parents.
         const left = living(v)
         if (left.length && left.every((p) => v.hour - p.born < 9 * LONG * DAY)) for (const p of left) die(v, p)
@@ -837,6 +848,7 @@ export function topple(v: Valley) {
 function enter(v: Valley, phase: Phase) {
   v.phase = phase
   v.since = v.hour
+  if (!v.wild) v.winter = null
   if (v.wild && phase !== 'gold') {
     if (phase === 'build') awaken(v)
     if (phase === 'flood') finish(v)
@@ -879,6 +891,8 @@ export function step(v: Valley) {
   }
   if (v.phase === 'grow' || v.phase === 'build') {
     if (!v.wild) ruin(v)
+    season(v)
+    winter(v)
     burn(v)
     if (v.sea) perils(v)
     if (v.magma) stir(v)
@@ -898,7 +912,7 @@ export function step(v: Valley) {
     families(v)
     const part = days / LONG
     if (v.sea) { bloom(v, part, days); return }
-    if (v.wild) { tend(v, part); burn(v); if (days >= LASTS.gold!) enter(v, 'build'); return }
+    if (v.wild) { tend(v, part); winter(v); burn(v); if (days >= LASTS.gold! && !v.blaze) enter(v, 'build'); return }
     if (v.polluted) { flourish(v, part); if (days >= LASTS.gold!) enter(v, 'flood'); return }
     if (v.magma) { glow(v, part); if (days >= LASTS.gold!) enter(v, 'flood'); return }
     v.rings = Math.max(0, part - 0.1) * 3.1

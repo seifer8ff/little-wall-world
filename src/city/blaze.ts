@@ -2,6 +2,8 @@ import { noise, span } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { lay, planOf } from './sea'
 import { drowned, planOf as greenPlan } from './green'
+import { fortsOf } from './fort'
+import { cover, thawed } from './winter'
 import { lava, planOf as magmaPlan } from './magma'
 import { planOf as pollutedPlan } from './polluted'
 import { struck } from './sea-plan'
@@ -13,7 +15,7 @@ export interface Blaze {
   /** Every tile that has caught: which, when, and when it burns out. */
   tiles: [number, number, number][]
   /** People whose clothes caught, where they ran from, and whether they live. */
-  alight: { id: number; plot: number; hour: number; dies: boolean }[]
+  alight: { id: number; /** -1 for whoever is nearest to the flames. */ plot: number; hour: number; dies: boolean }[]
   /** How many houses have caught. */
   houses: number
   dead: number
@@ -33,17 +35,32 @@ export const lit = (v: Valley, h: House) => h.burning !== undefined && h.burning
 /** Tiles burning at this moment. */
 export const flames = (v: Valley): number[] => (v.blaze ? v.blaze.tiles.filter(([, a, b]) => v.hour >= a && v.hour < b).map((t) => t[0]) : [])
 
+/** A fire big enough for everyone to drop what they're doing. */
+export const raging = (v: Valley) => !!v.blaze && (v.blaze.houses > 0 || flames(v).length > 9)
+const begun = (v: Valley) => (v.blaze ??= { from: v.hour, tiles: [], alight: [], houses: 0, dead: 0 })
+/** How long ground, a wall or a tree burns, in hours. */
+const lasts = (v: Valley, i: number) => 13 + Math.floor(noise(v.seed, 'long', i) * 12)
+/** The most people one fire can kill. */
+const toll = (v: Valley) => { const n = living(v).length; return n < 9 ? 0 : Math.max(1, Math.floor(n * 0.03)) }
+/** A bonfire gets away: the driest ground beside it burns, and from there it's a fire like any other. */
+export function ignite(v: Valley, i: number) {
+  const b = begun(v)
+  const wood = fuel(v)
+  const beside = [1, -1, W, -W, W + 1, W - 1, 1 - W, -1 - W].map((d) => i + d).filter((j) => j >= TOP * W && j < W * H && Math.abs((j % W) - (i % W)) < 2 && wood[j] > 0)
+  if (!beside.length) { if (!b.tiles.length) v.blaze = null; return }
+  for (const j of beside.sort((p, q) => wood[q] - wood[p]).slice(0, 2)) b.tiles.push([j, v.hour, v.hour + lasts(v, j)])
+  say(v, 'A bonfire gets away from them!', 'bad', `burning:${b.tiles[0][0]}`)
+}
 /** A house catches fire. */
 export function kindle(v: Valley, h: House) {
-  const b = (v.blaze ??= { from: v.hour, tiles: [], alight: [], houses: 0, dead: 0 })
+  const b = begun(v)
   h.burning = v.hour + HOUSE
   b.houses++
   const p = v.plots[h.plot]
   const had = new Set(b.tiles.map((t) => t[0]))
   for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (!had.has(at(p.x + x, p.y + y))) b.tiles.push([at(p.x + x, p.y + y), v.hour, v.hour + HOUSE])
   // Some of those inside don't get out in time.
-  const n = living(v).length
-  let most = n < 9 ? 0 : Math.max(1, Math.floor(n * 0.03))
+  const most = toll(v)
   const home = living(v).filter((o) => o.home === h.plot && v.hour - o.born > 5 * LONG * DAY && !b.alight.some((a) => a.id === o.id))
   home.filter((o) => roll(v, 'catch', o.id) < 0.8).slice(0, 3).forEach((o, k) => {
     const dies = b.dead < most && roll(v, 'burnt', o.id) < 0.3
@@ -54,6 +71,35 @@ export function kindle(v: Valley, h: House) {
 
 /** Hours until whatever has been decided on at sea has surely been built. Before that there may be only water there. Nobody builds during a fire, so it's counted from when the fire began. */
 const BUILT = 72
+/** Tiles that never burn: water, stone, lava, and the mountains. */
+export function fireproof(v: Valley): Uint8Array {
+  const out = new Uint8Array(W * H)
+  const stone = (x: number, y: number, begun: boolean) => (begun && ring(v.site, x, y) === 0) || v.standing.some((o) => ring(o, x, y) === 0)
+  if (v.sea) {
+    out.fill(1)
+    for (const [i, hour] of v.sea.planks) if ((v.blaze?.from ?? v.hour) - hour >= BUILT) out[i] = 0
+    for (const f of v.farms) if (f.opened !== null) f.cells.forEach((c, k) => { if ((v.blaze?.from ?? v.hour) - f.opened! - k * 3 >= BUILT) out[at(...c)] = 0 })
+    return out
+  }
+  if (v.wild) {
+    const { garden } = greenPlan(v)
+    for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || 'wOB'.includes(garden[i] ?? '-') || drowned(v, x, y) || (v.stones > 0 && ring(v.site, x, y) === 0)) out[i] = 1 }
+  } else if (v.magma || v.polluted) {
+    const wet = v.magma ? magmaPlan(v).springs.flatMap(([x, y]) => Array.from({ length: 6 }, (_, k): Cell => [x + (k % 3), y + Math.floor(k / 3)])) : pollutedPlan(v).pond
+    for (const c of wet) out[at(...c)] = 1
+    const { hot } = lava(v)
+    for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || hot[i] >= 0 || stone(x, y, !!v.magma)) out[i] = 1 }
+  } else {
+    v.canals.forEach((cells, n) => { for (const c of cells.slice(0, v.dug[n])) out[at(...c)] = 1 })
+    for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || inLake(x, y) || wet(v, i) || stone(x, y, v.stones > 0)) out[i] = 1 }
+  }
+  return out
+}
+/** Tiles of the food store, where the plan has a place for one. */
+const storeOf = (v: Valley): number[] => { const plan = v.sea ? planOf(v) : v.wild ? greenPlan(v) : v.magma ? magmaPlan(v) : v.polluted ? pollutedPlan(v) : null; return plan ? [0, 1, W, W + 1].map((d) => at(plan.store.x, plan.store.y) + d) : [] }
+/** Which stretch of the log wall stands on each tile. */
+const logs = (v: Valley): Map<number, number> => { const f = v.wild?.fort; return new Map(f ? fortsOf(greenPlan(v))[f.ring].wall.flatMap((c, k): [number, number][] => (f.hurt.some((o) => o.k === k) ? [] : [[at(...c), k]])) : []) }
+
 /** How well each tile burns, from 0 to 1. */
 function fuel(v: Valley): Float64Array {
   const out = new Float64Array(W * H)
@@ -73,30 +119,22 @@ function fuel(v: Valley): Float64Array {
     for (const h of v.houses) for (const o of v.plots[h.plot].yard) set([o.x, o.y], 0.8)
   }
   for (const f of v.farms) f.cells.forEach((c, k) => { if (v.sea && (f.opened === null || v.blaze!.from - f.opened - k * 3 < BUILT)) return; const s = crop(v, f, k); if (s !== null) set(c, s === 'dead' || s === 'weeds' ? 0.95 : typeof s === 'number' && s > 0.25 ? 0.85 : 0.12) })
-  if (v.sea) {
-    const { store, pot } = planOf(v)
-    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set([store.x + x, store.y + y], 0)
-    set(pot, 0)
-  } else if (v.wild) {
-    const { store, pot, garden } = greenPlan(v)
-    for (const h of v.houses) for (const c of v.paths[h.plot]) set(c, 0.16)
-    for (let i = 0; i < W * H; i++) if ('wOB'.includes(garden[i] ?? '-') || drowned(v, i % W, Math.floor(i / W)) || (v.stones > 0 && ring(v.site, i % W, Math.floor(i / W)) === 0)) out[i] = 0
-    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set([store.x + x, store.y + y], 0)
-    set(pot, 0)
-  } else if (v.magma || v.polluted) {
-    const { store, pot } = v.magma ? magmaPlan(v) : pollutedPlan(v)
-    const wet = v.magma ? magmaPlan(v).springs.flatMap(([x, y]) => Array.from({ length: 6 }, (_, k): Cell => [x + (k % 3), y + Math.floor(k / 3)])) : pollutedPlan(v).pond
-    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set([store.x + x, store.y + y], 0)
-    set(pot, 0)
-    for (const c of wet) set(c, 0)
-    const { hot } = lava(v)
-    for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || hot[i] >= 0 || (v.magma && ring(v.site, x, y) === 0) || v.standing.some((o) => ring(o, x, y) === 0)) out[i] = 0 }
-  } else {
-    for (const h of v.houses) for (const c of v.paths[h.plot]) set(c, 0.16)
-    for (const c of [...v.roads.flat(), ...v.lanes]) set(c, 0.05)
-    v.canals.forEach((cells, n) => { for (const c of cells.slice(0, v.dug[n])) set(c, 0) })
-    for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || inLake(x, y) || wet(v, i) || (v.stones > 0 && ring(v.site, x, y) === 0) || v.standing.some((o) => ring(o, x, y) === 0)) out[i] = 0 }
+  if (!v.sea && !v.magma && !v.polluted) for (const h of v.houses) for (const c of v.paths[h.plot]) set(c, 0.16)
+  if (!v.sea && !v.magma && !v.polluted && !v.wild) for (const c of [...v.roads.flat(), ...v.lanes]) set(c, 0.05)
+  // Whatever people have put up burns the same way.
+  for (const i of storeOf(v)) out[i] = v.food > 1.5 ? 0.4 : 0
+  for (const i of logs(v).keys()) out[i] = 0.55
+  const pot = v.sea ? planOf(v).pot : v.wild ? greenPlan(v).pot : v.magma ? magmaPlan(v).pot : v.polluted ? pollutedPlan(v).pot : null
+  if (pot) set(pot, 0)
+  if (cover(v) > 0.3) {
+    // Nothing burns under snow. Around a bonfire everything has dried out, and nobody lets snow lie against a house.
+    const porch = new Uint8Array(W * H)
+    for (const h of v.houses) { const p = v.plots[h.plot]; for (let y = Math.max(TOP, p.y - 1); y < Math.min(H, p.y + 3); y++) for (let x = Math.max(0, p.x - 1); x < Math.min(W, p.x + 3); x++) porch[at(x, y)] = 1 }
+    for (let i = TOP * W; i < W * H; i++) if (thawed(v, i)) out[i] = Math.max(out[i], 0.55); else if (!porch[i]) out[i] = 0
+    if (v.winter?.tree != null) out[v.winter.tree] = 1
   }
+  const proof = fireproof(v)
+  for (let i = 0; i < W * H; i++) if (proof[i]) out[i] = 0
   return out
 }
 
@@ -140,9 +178,17 @@ export function burn(v: Valley) {
         } else { had.add(j); next.push(j) }
       }
     }
-    for (const j of next) if (b.tiles.length < MOST) b.tiles.push([j, v.hour, v.hour + 13 + Math.floor(noise(v.seed, 'long', j) * 12)])
+    for (const j of next) if (b.tiles.length < MOST) b.tiles.push([j, v.hour, v.hour + lasts(v, j)])
   }
   function h0(h: House) { return h.burning !== undefined }
+
+  // Whoever is out there fighting it can catch as well.
+  const near = b.tiles.filter((t) => t[1] < v.hour && t[2] > v.hour).length
+  if (damp > 0 && near && living(v).length >= 9 && b.alight.filter((a) => a.plot < 0).length < 2 && roll(v, 'singe') < Math.min(6, near) * 0.012) {
+    const grown = living(v).filter((p) => v.hour - p.born > 5 * LONG * DAY && !b.alight.some((a) => a.id === p.id))
+    const p = grown[Math.floor(roll(v, 'who') * grown.length)]
+    if (p) { const dies = b.dead < toll(v) && roll(v, 'fate') < 0.25; if (dies) b.dead++; b.alight.push({ id: p.id, plot: -1, hour: v.hour + 1, dies }) }
+  }
 
   // People.
   const first = b.alight.filter((a) => a.hour === v.hour)
@@ -161,7 +207,19 @@ export function burn(v: Valley) {
 
   // What has burnt out.
   const out = b.tiles.filter((t) => t[2] === v.hour)
+  const store = storeOf(v)
+  const wall = logs(v)
+  const caught = b.tiles.filter((t) => t[1] === v.hour).map((t) => t[0])
+  const [sack, log] = [caught.find((i) => store.includes(i)), caught.find((i) => wall.has(i))]
+  if (sack !== undefined) once(v, `sacks${b.from}`, 'The food store is on fire!', 'bad', `burning:${sack}`)
+  if (log !== undefined) once(v, `logs${b.from}`, 'The wall is on fire!', 'bad', `burning:${log}`)
+  if (v.winter?.tree != null && caught.includes(v.winter.tree)) once(v, `fir${b.from}`, 'The big tree is on fire!', 'bad', `burning:${v.winter.tree}`)
   if (out.length) {
+    for (const [i] of out) {
+      if (store.includes(i)) v.food = Math.max(Math.min(v.food, 1.2), v.food * 0.8)
+      if (wall.has(i)) v.wild!.fort!.hurt.push({ k: wall.get(i)!, hour: v.hour })
+      if (v.winter?.tree === i) v.winter.tree = null
+    }
     v.scorch = [...(v.scorch ?? []).filter(([i]) => !out.some((t) => t[0] === i)), ...out.map((t): [number, number] => [t[0], v.hour])]
     if (v.sea) { const gone = new Set(out.map((t) => t[0])); v.sea.planks = v.sea.planks.filter(([i]) => !gone.has(i)) }
     const lost = v.farms.reduce((n, f) => n + f.cells.filter((c) => out.some((t) => t[0] === at(...c))).length, 0)

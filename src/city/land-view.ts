@@ -274,6 +274,7 @@ export abstract class LandView<C extends Walkers = Walkers> {
       this.carries(w, x, y)
     } })
     this.view.flames.person(w, x, y, queue, t)
+    this.view.snows.person(w, x, y, queue, t)
     if (w.ill) queue.push({ y: 990, draw: () => { for (let k = 0; k < 4; k++) { const q = (t * 0.45 + k / 4 + n * 0.21) % 1; g.fillStyle = `rgb(${200 - q * 60},${240 - q * 70},100)`; g.fillRect(Math.round(x + 8 + Math.sin(q * 7 + k) * 5), Math.round(y + 4 - q * 24), k % 2 ? 2 : 3, k % 2 ? 2 : 3) } } })
   }
 }

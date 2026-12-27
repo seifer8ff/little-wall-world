@@ -3,7 +3,8 @@ import { H, TOP, W, at } from '../wonders/land'
 import { canvas, css, pic, type Pic } from '../view/art'
 import { BLACK, flames } from './blaze'
 import type { Hand } from './brigade'
-import { DAY, snow, type Valley } from './sim'
+import { DAY, type Valley } from './sim'
+import { cover } from './winter'
 import type { View } from './view'
 
 const PW = W * 16
@@ -22,6 +23,10 @@ export class Flames {
   private n = 0
   constructor(private view: View) {}
 
+  /** Can this tile be seen burning? */
+  shows(i: number) { return (this.high.get(i) ?? 0) > 0.25 }
+  /** A thread of smoke from something small. */
+  wisp(x: number, y: number) { this.add({ x, y, vx: this.wind * 5, vy: -15, last: 3, z: 4, kind: 'smoke' }) }
   begin(v: Valley) {
     this.high.clear()
     for (const i of flames(v)) this.high.set(i, 1)
@@ -75,7 +80,8 @@ export class Flames {
     }
     if (!v.scorch?.length && !this.high.size && !v.shells?.length) return
     if (!this.marks.length) this.marks = this.scorched()
-    const white = snow(v) > 0.45
+    // Snow has covered whatever burnt before it fell.
+    const since = cover(v) > 0.45 ? (v.winter?.from ?? v.hour) : -1
     const planks = v.sea ? this.view.sea.crew.planks : null
     const laid = v.sea ? new Map(v.sea.planks) : null
     const mark = (i: number, days: number) => {
@@ -90,7 +96,7 @@ export class Flames {
       // It glows for the first hours.
       if (days < 0.8) for (let k = 0; k < 4; k++) { const s = hash('coal', i, k); g.fillStyle = `rgba(${k % 2 ? '226,110,40' : '176,52,36'},${(0.8 - days) * (0.8 + 0.2 * Math.sin(this.view.last / 700 + s))})`; g.fillRect((i % W) * 16 + (s % 7) * 2, Math.floor(i / W) * 16 + ((s >>> 4) % 7) * 2, 2, 2) }
     }
-    if (!white) for (const [i, hour] of v.scorch ?? []) if (!laid || (laid.get(i) ?? -1) < hour) mark(i, (v.hour - hour) / DAY)
+    for (const [i, hour] of v.scorch ?? []) if (hour >= since && (!laid || (laid.get(i) ?? -1) < hour)) mark(i, (v.hour - hour) / DAY)
     for (const [i, h] of this.high) if (h > 0.3) mark(i, 0.05)
   }
 

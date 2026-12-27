@@ -2,6 +2,7 @@ import { noise } from '../core/rng'
 import { W, at, type Cell } from '../wonders/land'
 import { flames } from './blaze'
 import { harsh, living, type Valley } from './sim'
+import type { Chore } from './snowfolk'
 
 /** What fighting a fire needs to know about someone, in either age. */
 export interface Hand {
@@ -15,6 +16,8 @@ export interface Hand {
   ill: boolean
   down: boolean
   leaving?: boolean
+  /** What they're doing in the snow. */
+  chore?: Chore
   /** Seconds since their clothes caught fire. */
   ablaze?: number
   /** They've jumped into the water, and haven't climbed out yet. */
@@ -22,7 +25,8 @@ export interface Hand {
   /** Their part in putting the fire out. */
   bucket?: { full: boolean; /** Sand, where there's no water near. */ sand?: boolean; doing: 'walk' | 'dip' | 'throw'; to: number }
 }
-interface Ways<T extends Hand> {
+/** How people get about in one age. Whoever fights fires or clears snow needs to know no more than this. */
+export interface Ways<T extends Hand> {
   hands: () => T[]
   /** Finds a way there. False if there isn't one. */
   walk: (w: T, to: Cell) => boolean
@@ -40,6 +44,16 @@ interface Ways<T extends Hand> {
   /** Brings someone out of the door of a burning house. */
   out: (id: number, plot: number) => T | null
   loose: (w: T) => boolean
+  /** This turns out to be somebody else. */
+  rename: (w: T, id: number) => void
+  /** Water that freezes over in winter. */
+  ice: () => Cell[]
+  /** The doorsteps there are. */
+  doors: () => Cell[]
+  /** How many things are waiting to be built, dug or carried. Far more than there are, if one of them can't wait. */
+  waiting: () => number
+  /** Should this person be indoors now? */
+  rest: (v: Valley, w: T) => boolean
   /** Is there sand underfoot? */
   sandy: boolean
 }
@@ -80,6 +94,18 @@ export class Brigade<T extends Hand> {
       const key = `${a.id}:${a.hour}`
       if (v.hour < a.hour || this.seen.has(key)) continue
       this.seen.add(key)
+      // Someone who was out there with it: whoever is closest to the flames turns out to be them.
+      if (a.plot < 0) {
+        const near = (w: T) => Math.min(99, ...this.burning.map((i) => Math.hypot((i % W) - w.x, Math.floor(i / W) - w.y)))
+        const out = this.ways.hands().filter((o) => !o.hidden && this.ways.loose(o) && o.ablaze === undefined && living(v).some((p) => p.id === o.who || o.who === a.id))
+        const w = out.length ? out.reduce((p, q) => (near(q) < near(p) ? q : p)) : null
+        if (!w) { this.seen.delete(key); continue }
+        const was = this.ways.hands().find((o) => o.who === a.id)
+        if (was && was !== w) this.ways.rename(was, w.who)
+        this.ways.rename(w, a.id)
+        this.start(w)
+        continue
+      }
       // Whoever goes by that name elsewhere turns out to be somebody else: this one was in the house.
       const w = this.ways.hands().find((o) => o.who === a.id)
       if (w) {
@@ -91,13 +117,13 @@ export class Brigade<T extends Hand> {
       if (out) this.start(out)
     }
   }
-  private start(w: T) { this.ways.drop(w); w.hidden = false; w.leaving = false; w.ablaze = 0; w.bucket = undefined; w.busy = 0; this.caught = true }
+  private start(w: T) { this.ways.drop(w); w.chore = undefined; w.hidden = false; w.leaving = false; w.ablaze = 0; w.bucket = undefined; w.busy = 0; this.caught = true }
   private close(cells: Cell[], w: T): Cell | null { return cells.length ? cells.reduce((a, b) => (Math.hypot(b[0] - w.x, b[1] - w.y) < Math.hypot(a[0] - w.x, a[1] - w.y) ? b : a)) : null }
 
   /** True if the fire is all this person has on their mind. */
   act(v: Valley, w: T, dt: number): boolean {
     if (w.ablaze !== undefined) { this.panic(v, w, dt); return true }
-    const useful = v.blaze && this.burning.length && !w.ill && !w.leaving && !w.hidden && harsh(v) < 0.7 && noise('brave', w.who) < 0.85
+    const useful = v.blaze && this.burning.length && !w.ill && !w.leaving && !w.hidden && !w.chore?.glide && harsh(v) < 0.7 && noise('brave', w.who) < Math.min(0.85, 0.3 + this.burning.length * 0.05)
     if (!useful) {
       if (w.bucket) { w.bucket = undefined; w.path = []; w.busy = 0.3; w.working = false }
       return false

@@ -216,7 +216,7 @@ export function weather(v: Valley) {
   // Fields it reaches are lost.
   v.farms.forEach((f, n) => { if (f.opened !== null && !f.weeds && !fertile(v, n)) { f.weeds = true; if (here) once(v, 'spoiled', 'Poison gets into the fields', 'sad') } })
   if (age === 17 * DAY && here) say(v, 'A deer with two heads', 'bad', 'deer')
-  if (!p.rain && v.hour >= p.nextRain && !p.storm && !p.wave && !p.smog) FOUL.rain(v)
+  if (!p.rain && v.hour >= p.nextRain && !v.cold && !p.storm && !p.wave && !p.smog) FOUL.rain(v)
   // The rain burns whatever green isn't under glass, and helps the poison along.
   const wet = raining(v)
   p.burnt = Math.max(0, Math.min(1, (p.burnt ?? 0) + (wet ? 0.2 : -0.04)))

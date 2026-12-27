@@ -9,6 +9,7 @@ import { GH, GW, LandView, N, PH, PW, mix, pack, seg, smooth, type Queue } from 
 import type { Walker } from './walkers'
 import { MOUTH, type Cap, type MagmaPlan } from './magma-plan'
 import { laySea } from './sea-plan'
+import { LAND, ROUGH } from './snow-view'
 import { DAY, crop, hunger, living, progress, snow, type House, type Valley } from './sim'
 import type { View } from './view'
 
@@ -39,7 +40,6 @@ const SLAB = [[32, 30, 40], [46, 43, 55]]
 const SOIL = [[62, 60, 74], [74, 71, 84]]
 const MOSS = [[50, 42, 82], [76, 62, 118]]
 const ASH = [[92, 90, 100], [124, 120, 132]]
-const SNOW = [[196, 203, 230], [214, 219, 240]]
 const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 
 interface Lantern { x: number; y: number; t: number; tint: number; n: number; z: number }
@@ -217,7 +217,6 @@ export class MagmaView extends LandView<Diggers> {
     })
     for (const s of this.spots) { const q = this.grown[s.k]; if (q > 0.3) { const z = Math.round(q * 4) / 4; const [x, y] = [Math.floor(s.c.x), Math.floor(s.c.y)]; moss.push([s.c.x, s.c.y - 0.1, (s.c.size / 21) * z, (s.c.size / 33) * z]); say(x, y, 1, `c${s.k}.${z}`) } }
     const level = dusted(v)
-    const cold = snow(v)
     const bed = Math.max(0.18, days < 6 ? 1.1 - days * 0.08 : 0.62 - (days - 6) * 0.0075)
     const crack: [number, number, number, number][] = []
     if (m.crack) {
@@ -233,15 +232,14 @@ export class MagmaView extends LandView<Diggers> {
       const [x, y] = [i % W, Math.floor(i / W)]
       const sea = smooth('bed', x, y, 5) * 0.75 + noise('bd', x, y) * 0.25 < bed
       const ash = (level > 0 && ashy(v, i, level) && !(m.ash && crew.has(sweepKey(m.ash.from, i)))) || (drift > 0 && ashy(v, i, drift * 1.15))
-      const white = cold > 0.05 && noise('flake', i) * 0.45 + noise('fall', x >> 2, y >> 1) * 0.55 < cold * 1.2
-      const [gritty, frost] = [Math.round(Math.max(m.ash && crew.has(sweepKey(m.ash.from, i)) ? level * 0.12 : level, drift) * 12) / 12, Math.round(cold * 12) / 12]
-      const key = `${sea ? 's' : 'r'}${gritty || ''}w${frost || ''}|${word[i]}${this.husk.length && husks < 26 ? `u${husks}` : ''}`
-      if (key !== this.keys[i]) { this.keys[i] = key; any = true; this.tile(x, y, sea, gritty, frost, flows.get(i) ?? [], soil, steps, moss, crack, husks, dark) }
-      this.mark(v, i, ash, white)
+      const gritty = Math.round(Math.max(m.ash && crew.has(sweepKey(m.ash.from, i)) ? level * 0.12 : level, drift) * 12) / 12
+      const key = `${sea ? 's' : 'r'}${gritty || ''}|${word[i]}${this.husk.length && husks < 26 ? `u${husks}` : ''}`
+      if (key !== this.keys[i]) { this.keys[i] = key; any = true; this.tile(x, y, sea, gritty, flows.get(i) ?? [], soil, steps, moss, crack, husks, dark) }
+      this.mark(v, i, ash)
     }
     if (any) { this.warm = []; for (let k = 0; k < GW * GH; k++) if (this.deep[k] < 0) this.warm.push(k); this.flowed = -9; this.g2.putImageData(this.image, 0, 0) }
   }
-  private tile(tx: number, ty: number, sea: boolean, gritty: number, frost: number, flows: [number, number, number, number, number][], soil: number[][], steps: [number, number, number, number][], moss: number[][], crack: [number, number, number, number][], husks: number, dark: number) {
+  private tile(tx: number, ty: number, sea: boolean, gritty: number, flows: [number, number, number, number, number][], soil: number[][], steps: [number, number, number, number][], moss: number[][], crack: [number, number, number, number][], husks: number, dark: number) {
     const close = (r: number[], far: number) => Math.abs(r[0] - tx - 0.5) < r[2] + far && Math.abs(r[1] - ty - 0.5) < r[3] + far
     const beside = (s: number[]) => Math.min(s[0], s[2]) < tx + 1.6 && Math.max(s[0], s[2]) > tx - 0.6 && Math.min(s[1], s[3]) < ty + 1.6 && Math.max(s[1], s[3]) > ty - 0.6
     const [mySoil, myMoss, mySteps, myCrack] = [soil.filter((r) => close(r, 0.7)), moss.filter((r) => close(r, 0.7)), steps.filter(beside), crack.filter(beside)]
@@ -267,7 +265,6 @@ export class MagmaView extends LandView<Diggers> {
       for (const s of mySteps) if (seg(x, y, ...s) < 0.27 + noise('tr', a >> 1, b >> 1) * 0.12 && l > 0.3) c = [98, 92, 106]
       // Ash and snow lie in drifts with ragged edges.
       if (gritty) { const q = gritty * 1.12 - smooth('ashes', x, y, 1.7) * 0.66 - noise('ash', a >> 1, b >> 1) * 0.34; if (q > 0) c = mix(c, mix(ASH[0], ASH[1], tone), q > 0.12 ? 0.86 : 0.6) }
-      if (frost && frost * 1.15 > smooth('fall', x, y, 2.2) * 0.62 + noise('flake', a >> 1, b >> 1) * 0.38) c = mix(c, mix(SNOW[0], SNOW[1], tone), 0.94)
       const s = hash('sp', a, b) % 40
       if (s < 3) c = mix(c, [255, 235, 225], 0.07); else if (s < 6) c = mix(c, [0, 0, 0], 0.2)
       for (const q of myCrack) { const d = seg(x, y, ...q) + (noise('jag', a >> 1, b >> 1) - 0.5) * 0.3; if (d < 0.15) c = [10, 7, 12]; else if (d < 0.27 && c[0] > 12) c = [74, 66, 82] }
@@ -293,7 +290,7 @@ export class MagmaView extends LandView<Diggers> {
   }
   /** Pebbles, fields and rubble. */
   private bare = new Set<number>()
-  private mark(v: Valley, i: number, ash: boolean, white: boolean) {
+  private mark(v: Valley, i: number, ash: boolean) {
     const { crew } = this
     const [x, y] = [i % W, Math.floor(i / W)]
     let key = ''
@@ -302,15 +299,15 @@ export class MagmaView extends LandView<Diggers> {
     else if (own && crew.has(fieldKey(...own))) {
       const c = crop(v, v.farms[own[0]], own[1])
       const look = c === 'dead' ? 'A0,2@OrYnRr' : c === 'weeds' ? 'A0,1@Gn' : typeof c === 'number' ? (c < 0.07 ? '' : c < 0.35 ? '=seedling@GO' : c < 0.85 ? 'A0,1@GO' : 'A0,2@GOYS') : ''
-      key = `f${white ? 'T8,29@kiri' : `T8,29@rh ${v.phase === 'flood' && v.magma!.gloom > 0.5 ? 'A0,1@GhYg' : look}`}`
-    } else if (!/[LDhgtkc]/.test(this.keys[i].split('|')[1]) && !this.bare.has(i)) { const n = noise('mk', x, y); key = n < 0.1 ? 'pT8,29@rh' : n < 0.2 ? 'pT5,30@rh' : n < 0.24 ? 'pT7,30@Bhba' : ''; if (key) key += ash || white ? '-' : '' }
+      key = `fT8,29@rh ${v.phase === 'flood' && v.magma!.gloom > 0.5 ? 'A0,1@GhYg' : look}`
+    } else if (!/[LDhgtkc]/.test(this.keys[i].split('|')[1]) && !this.bare.has(i)) { const n = noise('mk', x, y); key = n < 0.1 ? 'pT8,29@rh' : n < 0.2 ? 'pT5,30@rh' : n < 0.24 ? 'pT7,30@Bhba' : ''; if (key) key += ash ? '-' : '' }
     if (key === (this.marks[i] ?? '')) return
     this.marks[i] = key
     const g = this.bg
     const [X, Y] = [x * 16, y * 16]
     g.clearRect(X, Y, 16, 16)
     if (key === 'rubble') this.view.wreck(g, i, X, Y)
-    else if (key[0] === 'f') { g.fillStyle = white ? 'rgb(196,203,230)' : ash ? 'rgb(92,88,96)' : 'rgb(50,42,52)'; g.fillRect(X, Y, 16, 16); for (const p of key.slice(1).split(' ')) if (p) g.drawImage(pic(p), X, Y) }
+    else if (key[0] === 'f') { g.fillStyle = ash ? 'rgb(92,88,96)' : 'rgb(50,42,52)'; g.fillRect(X, Y, 16, 16); for (const p of key.slice(1).split(' ')) if (p) g.drawImage(pic(p), X, Y) }
     else if (key) { g.globalAlpha = key.endsWith('-') ? 0.3 : 0.8; g.drawImage(pic(key.slice(1).replace('-', '')), X, Y); g.globalAlpha = 1 }
   }
 
@@ -353,6 +350,7 @@ export class MagmaView extends LandView<Diggers> {
     g.drawImage(this.bits, 0, 0)
     g.drawImage(this.hills, 0, 0)
     for (const k of this.lapping) { const c = this.paint32[k]; g.fillStyle = `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})`; g.fillRect((k % GW) * 2, Math.floor(k / GW) * 2, 2, 2) }
+    view.snows.ground(v, now, (i) => (this.cover.has(i) && !crew.has(clearKey(i)) ? ROUGH : LAND), (k) => this.deep[k] < 9)
     this.pools(v, t, dt)
     view.flames.ground(v, dt)
     const frame = Math.floor(now / 260) % 2
@@ -366,6 +364,7 @@ export class MagmaView extends LandView<Diggers> {
     for (const h of v.houses) if (!crew.stripped(h.plot)) { view.house(v, h, queue, frame, t, starving); this.roofed(v, h, queue, t) }
     this.homes(v, queue)
     view.flames.feed(v, queue, t)
+    view.snows.feed(v, queue, t)
     this.yards(v, put)
     this.hearth(v, put, frame, starving)
     view.larder(v, queue)

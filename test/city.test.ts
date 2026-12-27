@@ -70,7 +70,7 @@ describe('one valley', () => {
   }, 120_000)
 
   it('shows trouble well before it does its worst', () => {
-    const wait: Record<string, Danger> = { cold: 'cold', hunger: 'hunger', sick: 'sick', flood: 'flood' }
+    const wait: Record<string, Danger> = { hunger: 'hunger', sick: 'sick', flood: 'flood' }
     for (const seed of seeds.slice(0, 10)) for (const [id, kind] of Object.entries(wait)) {
       const v = run(newValley(seed), (o) => o.phase === 'build' && o.stones > 200 && !threat(o))
       v.nextEvent = 1e9
@@ -176,7 +176,7 @@ describe('the clock on the wall', () => {
 
 describe('one world for everyone', () => {
   it('is worked out only with arithmetic that every browser does alike', () => {
-    for (const f of ['src/city/sim.ts', 'src/city/layout.ts', 'src/city/sea.ts', 'src/city/sea-plan.ts', 'src/city/blaze.ts', 'src/city/perils.ts', 'src/city/magma.ts', 'src/city/magma-plan.ts', 'src/city/bubble.ts', 'src/city/polluted.ts', 'src/city/green.ts', 'src/city/green-plan.ts', 'src/city/fort.ts', 'src/city/patches.ts', 'src/city/polluted-plan.ts', 'src/wonders/land.ts']) {
+    for (const f of ['src/city/sim.ts', 'src/city/layout.ts', 'src/city/sea.ts', 'src/city/sea-plan.ts', 'src/city/blaze.ts', 'src/city/perils.ts', 'src/city/magma.ts', 'src/city/magma-plan.ts', 'src/city/bubble.ts', 'src/city/polluted.ts', 'src/city/green.ts', 'src/city/green-plan.ts', 'src/city/fort.ts', 'src/city/winter.ts', 'src/city/patches.ts', 'src/city/polluted-plan.ts', 'src/wonders/land.ts']) {
       const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '')
       expect(code.match(/Math\.(?!min|max|floor|ceil|round|abs|sqrt|sign|trunc|imul)\w+|\*\*|\bDate\b|toLocale|\bIntl\b/g), f).toBe(null)
     }

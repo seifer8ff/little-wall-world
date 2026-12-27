@@ -9,9 +9,11 @@ import { MagmaView } from './magma-view'
 import { roofKey } from './glaziers'
 import { PollutedView } from './polluted-view'
 import { Flames } from './flames'
+import { ICE, LAND, ROUGH, SnowView } from './snow-view'
+import { cover } from './winter'
 import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, shrub, storeAt, STORE, storeTiles, type Worker } from './crew'
 import { door, golden, rafts, type Golden } from './layout'
-import { ageOf, DAY, LASTS, LONG, SAND, buried, crop, depth, famished, hauling, hunger, living, night, progress, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
+import { ageOf, DAY, LASTS, LONG, SAND, buried, crop, depth, famished, hauling, hunger, living, night, progress, blizzard, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
 const PW = W * 16
 const PH = H * 16
@@ -22,14 +24,15 @@ const rgb = (c: RGB, m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * 
 const COLORS: Record<string, RGB> = {
   sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], worn: [74, 84, 44], dust: [108, 92, 54], sand: [142, 106, 62], road: [112, 80, 50], lane: [122, 92, 58],
   dune1: [202, 160, 92], dune2: [193, 151, 86], packed: [172, 131, 76], earth: [150, 111, 66],
-  debris: [164, 126, 80], snowheap: [196, 203, 230], soil: [78, 50, 35], dead: [120, 88, 58], bare: [170, 134, 82], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
-  snow1: [206, 212, 236], snow2: [196, 203, 230], ice: [150, 164, 214],
+  debris: [164, 126, 80], soil: [78, 50, 35], dead: [120, 88, 58], bare: [170, 134, 82], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
   plaza: [206, 168, 108], avenue: [228, 192, 126], lawn: [62, 100, 50],
 }
 /** Tiles drawn without loose specks. */
-const SMOOTH = /^(dune|snow|plaza|avenue)/
+const SMOOTH = /^(dune|plaza|avenue)/
 /** The whole of a figure in shades of one color. */
 const GREEN = '@SZWZBZOZYZRzrzbzkz'
+/** Art of things that stand on a tile, rather than lie on it. */
+const UPRIGHT = /^(T[0-8],(18|19|20|21)|T[67],3|T5,5|T8,28|T[45],28)(@|$)/
 const DESERT: Record<string, string> = { 'T4,21': 'T0,18', 'T4,20': 'T6,3', 'T1,18': 'T7,3' }
 const SHAPES = ['T1,2', 'T1,3', 'T1,3', 'T5,5', 'T5,4', 'T1,2', 'T2,3']
 const PAINT: [string, string][] = [['', ''], ['', ''], ['@OBBb', '@RBrb'], ['@OG', '@RG']]
@@ -59,6 +62,8 @@ export class View {
   private land: Pic
   private lg: CanvasRenderingContext2D
   private keys: string[] = []
+  /** Whatever stands up out of the snow: trees, cactus, and what's in the yards. */
+  private tall = new Map<number, string>()
   valley: Valley | null = null
   private fine!: Golden
   private wonders: Standing[] = []
@@ -131,6 +136,7 @@ export class View {
   private begin(v: Valley) {
     this.valley = v
     this.keys = []
+    this.tall.clear()
     this.falling = []
     this.haulers = []
     this.dropped = []
@@ -169,6 +175,7 @@ export class View {
       this.owner[at(...r[0])] = ['quarry', n, 0]
     })
     this.flames.begin(v)
+    this.snows.begin(v)
   }
   private paved = false
   /** The golden city is planned once the graves are known, so it can go around them. */
@@ -184,6 +191,8 @@ export class View {
   readonly polluted = new PollutedView(this)
   readonly green = new GreenView(this)
   readonly flames = new Flames(this)
+  readonly snows = new SnowView(this)
+  smoke(x: number, y: number) { this.flames.wisp(x, y) }
   /** Whoever draws the age this valley is in, if it isn't the first. */
   private age(v: Valley) { const age = ageOf(v); return age === 'land' ? null : age === 'water' ? this.sea : this[age] }
   /** Whoever is at work in this valley. */
@@ -191,9 +200,11 @@ export class View {
 
   /** Can this be seen yet? The message bar holds its news until it can. */
   ready(v: Valley, waits: string): boolean {
+    const [what, n] = waits.split(':')
+    if (what === 'burning') return this.flames.shows(Number(n))
+    if (what === 'bonfire') return this.hands(v).snowfolk.fires.size > 0
     const age = this.age(v)
     if (age) return age.ready(v, waits)
-    const [what, n] = waits.split(':')
     const crew = this.crew.now
     if (what === 'house') { const h = v.houses.find((o) => o.plot === Number(n)); return !!h && crew.house(houseKey(h.plot, h.since)) >= 0 }
     if (what === 'field') return crew.has(fieldKey(Number(n), 0))
@@ -254,7 +265,6 @@ export class View {
     const crew = this.crew.now
     const ripple = `A${(wave + x + y) % 2},4`
     if (inLake(x, y) || wet(v, i)) {
-      if (white && !v.water) return `ice|${n < 0.25 ? 'T4,30@bI' : ''}`
       const deep = inLake(x, y) || v.water - v.height[i] > 0.08
       return `${deep ? 'deep' : 'shallow'}|${n < 0.8 ? ripple : ''}`
     }
@@ -274,20 +284,12 @@ export class View {
     const drift = noise('dune', Math.floor((x + y * 2) / 5), y >> 1) < 0.55 ? '1' : '2'
     const ditch = this.canal.get(i)
     const bridge = own?.[0] === 'road' || own?.[0] === 'lane'
-    if (ditch && crew.has(canalKey(...ditch)) && !buried(v, i)) return white ? 'ice|' : bridge ? 'deep|T4,26' : `deep|${n < 0.5 ? ripple : ''}`
+    if (ditch && crew.has(canalKey(...ditch)) && !buried(v, i)) return bridge ? 'deep|T4,26' : `deep|${n < 0.5 ? ripple : ''}`
     if (own?.[0] !== 'quarry' && buried(v, i)) return `dune1|${n < 0.6 ? 'T2,29@kn' : n < 0.85 ? 'T2,29@kN' : 'T0,29@kn'}`
     const thing = yards.get(i)
     if (this.cover.has(i) && !crew.has(clearKey(i))) {
       // What's left of the old wonder: broken wood and stone, until somebody carries it off.
-      return `${white ? 'snowheap' : 'debris'}|`
-    }
-    if (white) {
-      if (thing) return `snow${drift}|${thing.startsWith('A') || thing.startsWith('=') ? 'T0,29@ki' : dry ? (DESERT[thing] ?? thing) : thing}`
-      if (own?.[0] === 'road' && crew.has(roadKey(own[1], own[2]))) return 'snow2|T8,30@kiri'
-      if (own?.[0] === 'field' && crew.has(fieldKey(own[1], own[2]))) return 'snow2|T8,29@kiri'
-      if (wear > 0.66 && n < 0.5) return `snow2|T1,30@ki`
-      if (this.wood(v, i, n) && near[i] > 2.5) return `snow${drift}|${n < 0.4 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T2,20'}`
-      return `snow${drift}|${n < 0.2 ? 'T2,29@ki' : n < 0.3 ? 'T0,29@ki' : n > 0.95 ? 'T2,20' : ''}`
+      return 'debris|'
     }
     if (own?.[0] === 'quarry' && v.stones > 0) return `stone|${n < 0.6 ? 'T0,30' : 'T3,23'}`
     if (own?.[0] === 'road' && crew.has(roadKey(own[1], own[2]))) return `road|${n < 0.55 ? 'T8,30' : ''}`
@@ -370,7 +372,7 @@ export class View {
           g.fillStyle = rgb(c, 1.08)
           g.fillRect(x + (row ? 1 : 9), y + row + 1, 6, 1)
         }
-      } else if (base === 'debris' || base === 'snowheap') this.wreck(g, i, x, y)
+      } else if (base === 'debris') this.wreck(g, i, x, y)
       else if (!SMOOTH.test(base)) for (let k = 0; k < 7; k++) {
         const s = hash('speck', i, k)
         g.fillStyle = rgb(c, k < 4 ? 1.16 : 0.86)
@@ -381,6 +383,8 @@ export class View {
       // A breath of dust where green gives way to sand, and where a street is laid.
       if ((base.startsWith('dune') && /^(g\d|worn)/.test(was)) || (was && (base === 'avenue' || base === 'plaza') && !was.startsWith(base))) this.puff(x + 8, y + 10, -noise('late', i) * 0.6, i)
       this.keys[i] = key
+      const up = art.split(' ').find((p) => UPRIGHT.test(p))
+      if (up) this.tall.set(i, up); else this.tall.delete(i)
     }
     // The volcano, drawn at double size.
     for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(`T${7 + a},${22 + b}`), 26 * 16 + a * 32, b * 32 + 8, 32, 32)
@@ -405,7 +409,7 @@ export class View {
   private scene(v: Valley, now: number, haste: number, slow: number, clock: number | null) {
     const age = this.age(v)
     if (age) {
-      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; age.begin(v); this.flames.begin(v) }
+      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; age.begin(v); this.flames.begin(v); this.snows.begin(v) }
       this.hour = clock === null ? 12 : clock % DAY
       this.dark += (night(this.hour) - this.dark) * Math.min(1, Math.max(0, now - this.last) / 700)
       this.lamps = []
@@ -431,6 +435,8 @@ export class View {
     this.ground(v, now)
     this.haul(v, dt)
     g.drawImage(this.land, 0, 0)
+    this.snows.ground(v, now, (i) => (this.cover.has(i) && !this.crew.now.has(clearKey(i)) ? ROUGH : inLake(i % W, Math.floor(i / W)) || wet(v, i) || (this.canal.has(i) && this.crew.now.has(canalKey(...this.canal.get(i)!))) ? ICE : LAND))
+    if (cover(v) > 0.05) for (const [i, art] of this.tall) g.drawImage(pic(art), (i % W) * 16, Math.floor(i / W) * 16)
     this.flames.ground(v, dt)
     const built = progress(v)
     const frame = Math.floor(now / 260) % 2
@@ -456,13 +462,14 @@ export class View {
     const starving = hunger(v)
     for (const h of v.houses) this.house(v, h, queue, frame, t, starving)
     this.flames.feed(v, queue, t)
+    this.snows.feed(v, queue, t)
     this.crew.now.workers.forEach((w, n) => {
       if (w.hidden) return
       const beat = (frame + n) % 2
       // Whoever is on the way to a job brings the stone for it.
       if (w.path.length && !w.working && (w.job?.what === 'lay' || w.job?.what === 'raise')) queue.push({ y: w.y * 16 + 13.5, draw: () => g.drawImage(pic('T0,30'), Math.round(w.x * 16) + 3, Math.round(w.y * 16) - 10, 10, 10) })
       const spot = at(Math.max(0, Math.min(W - 1, Math.round(w.x))), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
-      const swim = !w.aloft && (inLake(spot % W, Math.floor(spot / W)) || depth(v, spot) > 0.12)
+      const swim = !w.aloft && !w.chore && (inLake(spot % W, Math.floor(spot / W)) || depth(v, spot) > 0.12)
       const pose = w.down && !swim ? 5 : w.ablaze !== undefined ? 3 + (Math.floor(now / 150 + n) % 2) : w.working && w.bucket ? 3 : w.working && (w.job?.dust || w.job?.what === 'raise') ? 3 + beat : w.path.length ? 1 + beat : w.working && w.job?.what !== 'queue' ? 3 : 1
       const tint = w.ill ? GREEN : ''
       const [x, y] = [w.x * 16, w.y * 16 - 3]
@@ -476,6 +483,7 @@ export class View {
       else if (w.aloft) queue.push({ y: 930 + w.y, draw: () => g.drawImage(pic(art), Math.round(x), Math.round(y)) })
       else put(art, x, y)
       this.flames.person(w, x, y, queue, t)
+      this.snows.person(w, x, y, queue, t)
       if (w.load) queue.push({ y: y + 15.5, draw: () => { for (let k = 0; k < (w.sacks ?? 1); k++) g.drawImage(pic('=sack'), Math.round(x) + 2 + [0, -4, 4][k], Math.round(y) - 9 - (k ? 0 : (w.sacks ?? 1) > 1 ? 6 : 0), 13, 13) } })
       if (w.ill) queue.push({ y: 990, draw: () => {
         for (let k = 0; k < 4; k++) {
@@ -678,8 +686,7 @@ export class View {
     const fresh = Math.min((v.hour - h.since) / DAY, built)
     if (this.ruins.has(h.plot) && !h.worn && crew.has(h.mended ? roofKey(h.plot, h.mended) : patchKey(h.plot, v.again))) this.ruins.delete(h.plot)
     const worn = h.worn || this.ruins.get(h.plot) || 0
-    const cold = snow(v)
-    const white = cold > 0.35 ? '@OWYWGW' : ''
+    const white = cover(v) > 0.35 ? '@OWYWGW' : ''
     const burnt = !still && h.burning !== undefined && (v.magma && !v.blaze ? this.magma.charred(v, h) : v.hour > h.burning - 26)
     const look = burnt ? 'T6,2' : fresh < 0.4 ? (h.plot ? 'T6,28' : 'T2,2') : fresh < 0.9 ? 'T2,2' : worn === 2 ? (h.plot % 2 ? 'T7,2' : 'T6,2') : `${plain}${worn ? '@ORRrBbYO' : ''}${white}`
     const ill = sickHome(v, h)
@@ -707,6 +714,7 @@ export class View {
         g.fillStyle = 'rgb(212,246,110)'
         g.fillRect(x + 11, y + 21, 9, 7)
       }
+      const cold = blizzard(v)
       if (cold > 0.4) {
         g.fillStyle = css('I')
         for (let k = -3; k < 19; k++) {

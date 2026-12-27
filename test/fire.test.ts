@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { lull } from '../src/city/winter'
 import { TOP, W, at, inLake, ring } from '../src/wonders/land'
 import { flames } from '../src/city/blaze'
 import { Crew } from '../src/city/crew'
@@ -55,13 +56,14 @@ describe('a fire', () => {
         let carry = 0
         const seen = new Set<number>()
         for (let n = 0; n < 2200; n++) {
-          for (carry += 0.05 * (v.blaze ? 4.6 : 1.5); carry >= 1; carry--) step(v)
+          for (carry += 0.05 * (v.blaze ? 4.6 : 1.5) * lull(v); carry >= 1; carry--) step(v)
           c.update(v, 0.05, null)
           for (const w of c.workers) if (w.ablaze !== undefined) { seen.add(w.who); expect(w.ablaze).toBeLessThan(9) }
         }
         expect(seen.size, `seed ${seed}`).toBeGreaterThanOrEqual(Math.min(1, b.alight.length))
         ran += seen.size
-        expect(c.workers.some((w) => w.ablaze !== undefined || w.bucket)).toBe(false)
+        // Unless there's another one by now.
+        if (!v.blaze) expect(c.workers.some((w) => w.ablaze !== undefined || w.bucket)).toBe(false)
         if (v.sea) for (const [i] of v.sea.planks) if (b.tiles.some((t) => t[0] === i)) expect((c as Sailors).planks.has(i), `seed ${seed} ${i}`).toBe(true)
       }
       expect(ran).toBeGreaterThan(8)
@@ -83,8 +85,10 @@ describe('a fire', () => {
       const v = grown(newSeaValley(seed))
       const c = new Sailors()
       c.catchUp(v)
-      const run = (hours: number, look: () => void) => { let carry = 0; for (let t = 0; t < hours; t += 0.23) { for (carry += 0.23; carry >= 1; carry--) step(v); c.exact = v.hour + carry; c.update(v, 0.05); look() } }
+      const run = (hours: number, look: () => void) => { let carry = 0; for (let t = 0; t < hours; t += 0.23 * lull(v)) { for (carry += 0.23 * lull(v); carry >= 1; carry--) step(v); c.exact = v.hour + carry; c.update(v, 0.05); look() } }
       run(60, () => {})
+      // A bonfire may have got away by itself.
+      while (v.blaze) run(6, () => {})
       const ground = [...c.planks, ...v.farms.flatMap((f) => f.cells.map((q) => at(...q))), ...v.houses.flatMap((h) => { const p = v.plots[h.plot]; return [at(p.x, p.y), at(p.x + 1, p.y), at(p.x, p.y + 1), at(p.x + 1, p.y + 1)] })].filter((i) => c.bears(v, i))
       TROUBLE.fire(v)
       const b = v.blaze!
