@@ -347,6 +347,7 @@ export class MagmaView extends LandView<Diggers> {
     g.drawImage(this.bits, 0, 0)
     g.drawImage(this.hills, 0, 0)
     for (const k of this.lapping) { const c = this.paint32[k]; g.fillStyle = `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})`; g.fillRect((k % GW) * 2, Math.floor(k / GW) * 2, 2, 2) }
+    view.prints.draw(v, now / 1000)
     view.snows.ground(v, now, (i) => (this.cover.has(i) && !crew.has(clearKey(i)) ? ROUGH : LAND), (k) => this.deep[k] < 9)
     this.pools(v, t, dt)
     view.flames.ground(v, dt)

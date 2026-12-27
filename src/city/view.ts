@@ -10,6 +10,7 @@ import { roofKey } from './glaziers'
 import { PollutedView } from './polluted-view'
 import { Flames } from './flames'
 import { ICE, LAND, ROUGH, SnowView } from './snow-view'
+import { Prints } from './prints'
 import { joined, trailKey } from './trails'
 import { hardy } from './wood'
 import { WoodView } from './wood-view'
@@ -26,7 +27,7 @@ type RGB = [number, number, number]
 const rgb = (c: RGB, m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * m))).join()})`
 const COLORS: Record<string, RGB> = {
   sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], worn: [74, 84, 44], dust: [108, 92, 54], sand: [142, 106, 62], road: [112, 80, 50], lane: [122, 92, 58],
-  dune1: [202, 160, 92], dune2: [193, 151, 86], packed: [156, 114, 68], earth: [128, 91, 58],
+  dune1: [202, 160, 92], dune2: [193, 151, 86], packed: [184, 143, 84], earth: [167, 127, 76],
   debris: [164, 126, 80], soil: [78, 50, 35], dead: [120, 88, 58], bare: [170, 134, 82], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
   plaza: [206, 168, 108], avenue: [228, 192, 126], lawn: [62, 100, 50],
 }
@@ -180,6 +181,7 @@ export class View {
     this.flames.begin(v)
     this.snows.begin(v)
     this.woods.begin()
+    this.prints.begin()
   }
   private paved = false
   /** The golden city is planned once the graves are known, so it can go around them. */
@@ -197,6 +199,7 @@ export class View {
   readonly flames = new Flames(this)
   readonly snows = new SnowView(this)
   readonly woods = new WoodView(this)
+  readonly prints = new Prints(this)
   smoke(x: number, y: number) { this.flames.wisp(x, y) }
   /** Whoever draws the age this valley is in, if it isn't the first. */
   private age(v: Valley) { const age = ageOf(v); return age === 'land' ? null : age === 'water' ? this.sea : this[age] }
@@ -421,7 +424,7 @@ export class View {
   private scene(v: Valley, now: number, haste: number, slow: number, clock: number | null) {
     const age = this.age(v)
     if (age) {
-      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; age.begin(v); this.woods.begin(); this.flames.begin(v); this.snows.begin(v) }
+      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; age.begin(v); this.woods.begin(); this.prints.begin(); this.flames.begin(v); this.snows.begin(v) }
       this.hour = clock === null ? 12 : clock % DAY
       this.dark += (night(this.hour) - this.dark) * Math.min(1, Math.max(0, now - this.last) / 700)
       this.lamps = []
@@ -447,6 +450,7 @@ export class View {
     this.ground(v, now)
     this.haul(v, dt)
     g.drawImage(this.land, 0, 0)
+    this.prints.draw(v, now / 1000)
     this.snows.ground(v, now, (i) => (this.cover.has(i) && !this.crew.now.has(clearKey(i)) ? ROUGH : inLake(i % W, Math.floor(i / W)) || wet(v, i) || (this.canal.has(i) && this.crew.now.has(canalKey(...this.canal.get(i)!))) ? ICE : LAND))
     if (cover(v) > 0.05) for (const [i, art] of this.tall) g.drawImage(pic(art), (i % W) * 16, Math.floor(i / W) * 16)
     this.flames.ground(v, dt)

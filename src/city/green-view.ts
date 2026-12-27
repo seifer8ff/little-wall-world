@@ -352,6 +352,7 @@ export class GreenView extends LandView<Wardens> {
     g.drawImage(this.bits, 0, 0)
     this.range(v, g, now)
     this.roots(v, g, t)
+    view.prints.draw(v, now / 1000)
     view.snows.ground(v, now, (i) => (drowned(v, i % W, Math.floor(i / W)) ? ICE : crew.lost[i] ? ROUGH : LAND))
     view.flames.ground(v, dt)
     const frame = Math.floor(now / 260) % 2

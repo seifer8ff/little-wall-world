@@ -472,6 +472,7 @@ export class SeaView {
     this.kelp(v, frame)
     this.floats(v, false)
     this.show.under(v, t)
+    view.prints.draw(v, now / 1000)
     view.snows.ground(v, now, (i) => (bared(v, i) ? NONE : crew.planks.has(i) || crew.bears(v, i) ? LAND : ICE))
     this.floats(v, true)
     view.flames.ground(v, dt)

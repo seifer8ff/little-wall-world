@@ -218,7 +218,7 @@ The same in every age on land. `trails.ts` decides where they go, and `steps.ts`
 - **By hand, and by foot.** Somebody lays each tile, or it comes from people walking over it. Over the next days it's worn wider and barer. Everyone keeps to it where that isn't much farther.
 - **Bridges.** A path that has to cross a canal gets planks, and so does every sixth tile of a canal. People walk around open water.
 - "Footpaths join the houses" is only said once the first four houses really are joined.
-- **In the snow** everyone leaves footprints. Where many have gone they run together into a trodden trail, and new snow slowly fills them.
+- **Footprints.** Everyone leaves them, on any ground, and they fade within about ten seconds. In snow they last: where many have gone they run together into a trodden trail, and new snow slowly fills them. `prints.ts` draws them.
 
 ## Wood
 

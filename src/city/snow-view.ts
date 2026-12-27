@@ -4,6 +4,7 @@ import { canvas, pic, type Pic } from '../view/art'
 import { flames } from './blaze'
 import type { Hand } from './brigade'
 import { GH, GW, N, PH, PW, mix, pack, smooth, type Queue, type RGB } from './land-view'
+import { shoe } from './prints'
 import type { Valley } from './sim'
 import { LANTERNS, type Kid, type Snowman } from './snowfolk'
 import { WARM, cover } from './winter'
@@ -43,8 +44,6 @@ export class SnowView {
   private etched: Pic
   private eg: CanvasRenderingContext2D
   private skated = 0
-  /** Where each person last left a print, and which foot it was. */
-  private feet = new WeakMap<object, { x: number; y: number; left: boolean }>()
   /** How often each tile has been walked over lately. */
   private tramped = new Float32Array(N)
   private faded = 0
@@ -120,7 +119,6 @@ export class SnowView {
     const g = this.view.g
     g.imageSmoothingEnabled = false
     g.drawImage(this.low, 0, 0, PW, PH)
-    this.prints(v)
     if (this.skated) {
       // Old lines and footprints fill with new snow, slowly.
       if (now - this.faded > 5000 * Math.min(folk.slow, 12)) { this.faded = now; for (let i = 0; i < N; i++) this.tramped[i] *= 0.9; this.eg.globalCompositeOperation = 'destination-out'; this.eg.fillStyle = 'rgba(0,0,0,.07)'; this.eg.fillRect(0, 0, PW, PH); this.eg.globalCompositeOperation = 'source-over' }
@@ -131,33 +129,17 @@ export class SnowView {
       for (const [a, b, w, h, c] of [[-10, 7, 14, 9, 'rgb(250,252,255)'], [-12, 9, 18, 5, 'rgb(250,252,255)'], [-8, 9, 10, 5, 'rgb(28,45,100)'], [-7, 9, 4, 1, 'rgb(48,72,126)'], [-16, 13, 6, 4, rgb(SHADE)], [-16, 12, 6, 2, 'rgb(250,252,255)']] as const) { g.fillStyle = c; g.fillRect(x + a, y + b, w, h) }
     }
   }
-  /** Everyone leaves a trail behind them. Where many have gone, it's trodden down into a path. */
-  private prints(v: Valley) {
-    const crew = this.view.hands(v)
-    const { eg, tramped } = this
-    const walk = (o: { x: number; y: number }, small: boolean) => {
-      const f = this.feet.get(o)
-      if (!f) { this.feet.set(o, { x: o.x, y: o.y, left: false }); return }
-      const [dx, dy] = [o.x - f.x, o.y - f.y]
-      const far = Math.hypot(dx, dy)
-      if (far < (small ? 0.24 : 0.32)) return
-      f.x = o.x
-      f.y = o.y
-      if (far > 1.5 || o.x < 0 || o.x > W - 1 || o.y < TOP || o.y > H - 1) return
-      f.left = !f.left
-      const side = f.left ? 1 : -1
-      // Side by side, whichever way they're walking.
-      const [x, y] = [Math.round(o.x * 16 + 8 + (-dy / far) * side * 2), Math.round(o.y * 16 + 13 + (dx / far) * side * 1.5)]
-      const i = at(Math.min(W - 1, Math.floor(x / 16)), Math.max(TOP, Math.min(H - 1, Math.floor(y / 16))))
-      const kind = this.kinds[i]
-      if (!kind || kind >= ICE || this.paint[(y >> 1) * GW + (x >> 1)] >>> 24 < 255) return
-      const worn = Math.min(1, (tramped[i] += 0.5) / 26)
-      eg.fillStyle = rgb(mix(PRINT[0], PRINT[1], worn))
-      if (Math.abs(dx) > Math.abs(dy)) eg.fillRect(x, y, small ? 2 : 4, 2); else eg.fillRect(x, y, 2, small ? 2 : 4)
-      this.skated++
-    }
-    for (const w of crew.workers) if (!w.hidden && !w.chore?.glide && !('boat' in w && w.boat)) walk(w, false)
-    for (const k of crew.snowfolk.kids) walk(k, true)
+  /** A footprint in the snow, if there's snow there. Where many have gone, it's trodden down into a path. */
+  print(x: number, y: number, dx: number, dy: number, small: boolean): boolean {
+    if (!this.on) return false
+    const i = at(Math.max(0, Math.min(W - 1, Math.floor(x / 16))), Math.max(TOP, Math.min(H - 1, Math.floor(y / 16))))
+    const kind = this.kinds[i]
+    if (kind === ICE) return true
+    if (!kind || this.paint[(y >> 1) * GW + (x >> 1)] >>> 24 < 255) return false
+    this.eg.fillStyle = rgb(mix(PRINT[0], PRINT[1], Math.min(1, (this.tramped[i] += 0.5) / 26)))
+    shoe(this.eg, x, y, dx, dy, small)
+    this.skated++
+    return true
   }
   private near(i: number, hot: (k: number) => boolean) {
     const [x, y] = [i % W, Math.floor(i / W)]

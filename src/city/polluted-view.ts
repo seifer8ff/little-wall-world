@@ -520,6 +520,7 @@ export class PollutedView extends LandView<Glaziers> {
     const { view, crew } = this
     const cold = cover(v, crew.soft)
     if (cold > 0.02) { this.peaks ??= mountains('white'); for (let x = 0; x < W; x += 2) if (noise('peak', x) < cold * 1.1) g.drawImage(this.peaks, x * 16, 0, 32, TOP * 16, x * 16, 0, 32, TOP * 16) }
+    view.prints.draw(v, now / 1000)
     view.snows.ground(v, now, (i) => (crew.pool[i] || crew.roofed(i) ? NONE : this.cover.has(i) && !crew.has(clearKey(i)) ? ROUGH : LAND), (k) => this.deep[k] < 9)
   }
   private peaks: Pic | null = null
