@@ -8,7 +8,6 @@ import { blow } from './sea'
 import type { WonderKind } from '../wonders/land'
 import { choking } from './polluted'
 import { HEIGHT, Seats, WIDTH, type Seat } from './seats'
-import { barkFace } from './green-art'
 import { ashen } from './magma'
 import { mist } from './perils'
 import { DAY, drifts, hunger, isSick, living, progress, snow, stormy, threat, villageDay, years, type Person, type Valley, type Years } from './sim'
@@ -59,17 +58,14 @@ export class Side {
   /** Who is in bed, and how dark it is. */
   private sickly: (id: number) => boolean = () => false
   private sleeps: (id: number) => boolean = () => false
-  /** Who has bark growing on them. */
-  private rooted: (id: number) => boolean = () => false
   constructor() {
     [this.pic, this.g] = canvas(158, 800);
     [this.faces, this.fg] = canvas(WIDTH, HEIGHT)
   }
 
   /** `wonder` is a picture of it as it stands, for one that isn't built stone by stone. */
-  draw(v: Valley, now: number, dark = 0, sleeps: (id: number) => boolean = () => false, wonder: Pic | null = null, sickly: (id: number) => boolean = () => false, rooted: (id: number) => boolean = () => false) {
+  draw(v: Valley, now: number, dark = 0, sleeps: (id: number) => boolean = () => false, wonder: Pic | null = null, sickly: (id: number) => boolean = () => false) {
     this.sickly = sickly
-    this.rooted = rooted
     this.sleeps = sleeps
     this.progress(v, wonder)
     if (now - this.was < 50) return
@@ -157,8 +153,8 @@ export class Side {
     this.seats.update(v)
     if (this.seats.moves !== this.moves) { this.moves = this.seats.moves; this.light = 0 }
     this.light = Math.min(1, this.light + dt * 1.3)
-    const cast = this.seats.seats.filter((s) => s.who).map((s) => ({ seat: s, who: s.who!, bark: this.rooted(s.who!.id), state: this.sickly(s.who!.id) ? ('sick' as State) : stateOf(v, s.who!), shut: this.sleeps(s.who!.id), age: years(v, s.who!) }))
-    const key = `${this.moves}|${cast.map((c) => `${c.who.id}${c.state}${c.age}${c.shut ? 'z' : ''}${c.bark ? 'b' : ''}`).join()}`
+    const cast = this.seats.seats.filter((s) => s.who).map((s) => ({ seat: s, who: s.who!, state: this.sickly(s.who!.id) ? ('sick' as State) : stateOf(v, s.who!), shut: this.sleeps(s.who!.id), age: years(v, s.who!) }))
+    const key = `${this.moves}|${cast.map((c) => `${c.who.id}${c.state}${c.age}${c.shut ? 'z' : ''}`).join()}`
     if (key === this.crowd) return
     this.crowd = key
     this.ill = []
@@ -176,7 +172,7 @@ export class Side {
     }
     for (const c of cast) {
       const [x, y] = this.seats.spot(c.seat)
-      if (c.bark) barkFace(g, x, y, size); else face(g, c.who, c.age, c.state, x, y, size, c.shut)
+      face(g, c.who, c.age, c.state, x, y, size, c.shut)
       if (c.state === 'sick') this.ill.push([x + size / 2, y + 4])
       if (c.state === 'burning') this.ablaze.push([x, y, size])
       if (c.state === 'sooty') this.burnt.push([x + size / 2, y + 2])

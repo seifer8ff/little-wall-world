@@ -1,10 +1,11 @@
 import { hash, noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { rim } from './bubble'
-import { fieldKey, graveKey, houseKey, patchKey, pathKey, roadKey } from './crew'
-import { GRABS, FREED, LIES, PLANTED, asleep, drowned, far, planOf, poured, scarred, whereabouts, type Foe } from './green'
+import { fieldKey, graveKey, houseKey, lookOf, patchKey, pathKey, roadKey } from './crew'
+import { fortsOf, type Fort } from './fort'
+import { GRABS, LIES, PLANTED, asleep, behind, drowned, far, planOf, poured, scarred, whereabouts, type Foe } from './green'
 import { FLOWERS, TREES, type GreenPlan, type Sort } from './green-plan'
-import { DAY, LONG, famished, harsh, living, type Valley } from './sim'
+import { DAY, famished, harsh, living, type Valley } from './sim'
 import { HOUSE, N, SIDES, Walkers, type Task, type Walker, type What } from './walkers'
 
 export const plantKey = (k: number) => `g${k}`
@@ -16,10 +17,11 @@ export const PAVILION = 'pavilion'
 /** A stretch of the old bubble's wall, taken apart for its stone. */
 export const pryKey = (k: number) => `gw${k}`
 export const PRIES = 24
-export const stakeKey = (i: number, hour: number) => `ws${i}:${hour}`
+/** Stretch `k` of a wall: which wall, and when it was begun. */
+export const logKey = (ring: number, since: number, k: number) => `wl${ring}:${since}:${k}`
+export const gapKey = (k: number, hour: number) => `wh${k}:${hour}`
 export const fellKey = (id: number) => `wf${id}`
 export const chopKey = (id: number) => `wc${id}`
-export const freeKey = (id: number, from: number) => `wx${id}:${from}`
 export const podKey = (from: number, k: number) => `wp${from}:${k}`
 export const sproutKey = (from: number, k: number) => `wg${from}:${k}`
 export const ridKey = (plot: number, hour: number) => `wr${plot}:${hour}`
@@ -31,6 +33,10 @@ export interface Shot { foe: Foe; x: number; y: number; to: [number, number]; t:
 export interface Fling { x: number; y: number; t: number }
 /** A seed that was thrown: the tile it lands on, whether that's a house, and for how many seconds now. */
 export interface Pod { i: number; roof: boolean; t: number }
+/** Someone a root has come up under: where, which clothes they have on, and for how many seconds, or less than none while they're still on their way. */
+export interface Turning { who: number; x: number; y: number; look: number; t: number }
+/** Seconds until there's a tree where somebody was. */
+export const TURNED = 1.3
 /** Seconds a blow takes, and somebody's flight. */
 export const BLOW = 1.5
 export const FLIGHT = 0.8
@@ -70,9 +76,8 @@ export class Wardens extends Walkers {
   shoots = new Map<string, number>()
   /** Where each tree that's up can be seen to stand now, and whether it's walking. */
   stands = new Map<number, { x: number; y: number; walks: boolean }>()
-  /** Seconds since vines took hold of whoever they have, and since that person was cut free. */
-  held = -1
-  freed = -1
+  /** Those who are being turned into trees, by the number of the tree. */
+  turning = new Map<number, Turning>()
   private seenAt = -99
   private stepped = 0
   private shots0 = 0
@@ -97,8 +102,8 @@ export class Wardens extends Walkers {
   protected feeds(v: Valley) { return v.phase !== 'flood' && !(v.phase === 'after' && v.wild!.end !== 'fire') }
   protected most(v: Valley): number { return v.phase === 'gold' ? 36 : v.phase === 'build' ? 34 : v.phase === 'after' ? 28 : 26 }
   protected patience = 2.2
-  protected urgent(what?: What) { return what === 'fell' || what === 'help' || what === 'lost' || what === 'raid' }
-  protected eager(what: What) { return what === 'hack' || what === 'rid' || what === 'retake' ? 14 : what === 'stake' ? 8 : what === 'patch' ? 6 : super.eager(what) }
+  protected urgent(what?: What) { return what === 'fell' || what === 'stake' || what === 'lost' || what === 'raid' }
+  protected eager(what: What) { return what === 'hack' || what === 'rid' || what === 'retake' ? 14 : what === 'stake' ? 18 : what === 'patch' ? 6 : super.eager(what) }
   /** Around the lost ground rather than through it. */
   protected toll(i: number) { return this.lost[i] ? 5 : 1 }
   protected festive(v: Valley, id: number) { const w = v.wild!; return !!w.raid?.who.includes(id) || w.caught?.id === id || (v.phase === 'flood' && w.end === 'fire' && id % 2 === 0) }
@@ -113,7 +118,7 @@ export class Wardens extends Walkers {
   wall() { let n = 0; while (n < PRIES && this.done.has(pryKey(n))) n++; return 1 - n / PRIES }
 
   // ---- The map as it is now ------------------------------------------------
-  private takes(v: Valley, i: number) { return v.wild!.hold > 0 && this.grasp[i] < v.wild!.hold && !scarred(v, i) }
+  private takes(v: Valley, i: number) { return v.wild!.hold > 0 && this.grasp[i] < v.wild!.hold && !scarred(v, i) && !behind(v, i) }
   protected settle(v: Valley, jump: boolean) {
     if (!jump) return
     this.charred.clear()
@@ -123,7 +128,7 @@ export class Wardens extends Walkers {
     this.stands.clear()
     this.shots = []
     this.flung.clear()
-    this.held = this.freed = -1
+    this.turning.clear()
     for (let i = TOP * W; i < N; i++) this.lost[i] = this.takes(v, i) && !drowned(v, i % W, Math.floor(i / W)) ? 1 : 0
     for (const [i, hour] of v.wild!.scars) this.charred.set(i, hour)
     this.overrun = this.lost.map((o, i) => (o || (v.wild!.end && this.grasp[i] < WIDEST) ? 1 : 0))
@@ -157,9 +162,23 @@ export class Wardens extends Walkers {
       const [now, soon] = [poured(v, this.soft), poured(v, this.soft + 2.5)]
       plan.root.forEach(([x, y], k) => { const i = at(x, y); if (last - k <= last * now) hot[i] = 1; if (last - k <= last * soon) foot[i] = 0 })
     }
+    // Nobody walks through the walls, but for the gate and wherever they're broken.
+    for (const c of this.logs(v)) if (c.up && !c.broken) foot[at(...c.at)] = 0
     if (plan.pavilion && this.done.has(PAVILION)) for (let a = 0; a < 3; a++) foot[at(plan.pavilion[0] + a, plan.pavilion[1])] = 0
   }
   protected shifted(v: Valley) { return Math.abs(this.soft - this.seenAt) > (v.phase === 'after' || v.phase === 'flood' ? 2 : 3) }
+
+  /** Every stretch of both walls: how much of it there is to see. The one they've lost lies about in splinters. */
+  logs(v: Valley): { at: Cell; ring: number; up: boolean; broken: boolean }[] {
+    const f = v.wild!.fort
+    if (!f) return []
+    return fortsOf(this.plan).flatMap((o: Fort, ring) => o.wall.flatMap((c, k) => {
+      const since = f.since[ring]
+      if (!this.done.has(logKey(ring, since, k)) || this.done.has(`x${logKey(ring, since, k)}`)) return []
+      const hole = f.ring === ring && f.hurt.some((h) => h.k === k && !this.done.has(gapKey(k, h.hour)))
+      return [{ at: c, ring, up: true, broken: ring < f.ring || hole }]
+    }))
+  }
 
   // ---- What goes on without anyone being told to ----------------------------------
   protected drift(v: Valley, dt: number) {
@@ -203,7 +222,7 @@ export class Wardens extends Walkers {
     if (v.phase !== 'build' || asleep(v)) return
     for (const f of w.foes) {
       const s = this.stands.get(f.id)
-      if (!s || this.done.has(fellKey(f.id)) || f.felled !== null && this.soft > f.felled + 6) continue
+      if (!s || !this.awake(f) || this.done.has(fellKey(f.id)) || f.felled !== null && this.soft > f.felled + 6) continue
       const wait = (this.aim.get(f.id) ?? 1) - dt
       this.aim.set(f.id, wait)
       if (wait > 0) continue
@@ -232,42 +251,38 @@ export class Wardens extends Walkers {
       return
     }
   }
-  /** Whoever the vines are after goes there, not knowing. The vines come up when they do. */
+  /** Whoever a root is waiting for goes there, not knowing. When they get there it comes up, and in a moment there's a tree in their clothes. */
   private grab(v: Valley, dt: number) {
     const c = v.wild!.caught
-    if (!c || v.phase !== 'build' || this.freed > 0) for (const o of this.workers) if (o.job?.what === 'help') this.drop(o)
-    if (!c || v.phase !== 'build') { this.held = this.freed = -1; return }
-    const w = this.workers.find((o) => o.who === c.id)
-    const free = this.done.has(freeKey(c.id, c.from))
-    if (!free && this.held >= 0) this.rescue(v, [c.x, c.y])
-    // Whoever got there first cuts, and doesn't wait to be asked.
-    if (!free && c.saved && this.held > (this.slow > 1 ? 60 : 3.4) && this.soft > c.from + FREED - 4 && this.workers.some((o) => o.working && o.job?.what === 'help')) { this.done.add(freeKey(c.id, c.from)); this.byHand++ }
-    if (free) { this.freed = this.freed < 0 ? 0 : this.freed + dt; if (w?.job?.what === 'lost') { this.drop(w); w.busy = 1 } return }
-    if (!w) { this.comes(v, c.id, [c.x, c.y]); return }
-    w.hidden = w.leaving = false
-    if (w.job?.what === 'lost') { if (!w.path.length && this.soft > c.from + GRABS - 1) this.held = this.held < 0 ? 0 : this.held + dt; return }
-    this.drop(w)
-    w.load = undefined
-    if (!this.task(w, 'lost', [c.x, c.y], 9e5, true)) { [w.x, w.y] = [c.x, c.y]; w.job = { key: '', x: c.x, y: c.y, takes: 9e5, what: 'lost', on: true }; w.working = true; w.busy = 9e5 }
-  }
-  /** Whoever is nearest drops everything and runs there. If nobody is about, somebody comes out of a house. */
-  private rescue(v: Valley, to: Cell) {
-    const near = (o: Walker) => Math.hypot(o.x - to[0], o.y - to[1])
-    if (this.workers.filter((o) => o.job?.what === 'help').length >= 3 || this.clock - this.stepped < 0.4) return
-    this.stepped = this.clock
-    const able = this.workers.filter((o) => !o.hidden && !o.ill && !o.going && !o.leaving && !this.flung.has(o.who) && !/lost|help|raid|stunned/.test(o.job?.what ?? '') && near(o) < 10).sort((a, b) => near(a) - near(b))
-    if (!able.length) {
-      const id = living(v).find((p) => v.hour - p.born > 5 * LONG * DAY && !this.workers.some((o) => o.who === p.id))?.id
-      if (id === undefined) return
-      this.comes(v, id, to)
-      able.push(...this.workers.filter((o) => o.who === id))
+    if (c && v.phase === 'build') {
+      const w = this.workers.find((o) => o.who === c.id)
+      if (!w) this.comes(v, c.id, [c.x, c.y])
+      else {
+        w.hidden = w.leaving = false
+        if (w.job?.what !== 'lost') {
+          this.drop(w)
+          w.load = undefined
+          if (!this.task(w, 'lost', [c.x, c.y], 9e5, true)) { [w.x, w.y] = [c.x, c.y]; w.job = { key: '', x: c.x, y: c.y, takes: 9e5, what: 'lost', on: true }; w.working = true; w.busy = 9e5 }
+        }
+      }
     }
-    const [w] = able
-    if (!w) return
-    this.drop(w)
-    w.load = undefined
-    this.around(w, to, 1.4, 'help', 9e5)
+    for (const f of v.wild!.foes) {
+      if (f.kind !== 'turned' || f.who === undefined || this.turning.has(f.id)) continue
+      const w = this.workers.find((o) => o.who === f.who)
+      const [x, y] = [f.cells[0] % W, Math.floor(f.cells[0] / W)]
+      this.turning.set(f.id, { who: f.who, x, y, look: w?.look ?? lookOf(f.who), t: w && v.hour < f.from + 9 ? -30 * Math.max(1, this.slow / 20) : 99 })
+    }
+    for (const [id, o] of this.turning) {
+      if (!v.wild!.foes.some((f) => f.id === id) && !this.bodies.has(id)) { this.turning.delete(id); continue }
+      const w = this.workers.find((q) => q.who === o.who)
+      if (o.t < 0 && (!w || (!w.path.length && Math.hypot(w.x - o.x, w.y - o.y) < 0.6))) o.t = 0
+      o.t += dt
+    }
   }
+  /** They aren't seen to die: a root has them. */
+  protected fate(w: Walker) { for (const o of this.turning.values()) if (o.who === w.who) return o.t < TURNED ? 'stays' : 'gone'; return this.known?.wild?.foes.some((f) => f.who === w.who) ? 'stays' : null }
+  /** Has this one got up yet, as far as anyone can see? */
+  awake(f: Foe) { return f.kind !== 'turned' || (this.turning.get(f.id)?.t ?? 99) >= TURNED }
   /** Someone who was indoors steps out of the door nearest to where they're needed. */
   private comes(v: Valley, id: number, to: Cell) {
     if (!living(v).some((p) => p.id === id)) return
@@ -316,8 +331,6 @@ export class Wardens extends Walkers {
     if (v.phase === 'flood' && !past) return out
     // Whoever needs help comes before anything else.
     if (war || past) {
-      const c = w.caught
-      if (c?.saved && past && this.soft > c.from + FREED) add('free', freeKey(c.id, c.from), [c.x + 1, c.y], 0.8)
       for (const f of w.foes) {
         const [x, y] = whereabouts(f, this.soft).map(Math.round)
         if (f.felled !== null && (past || this.soft >= f.felled)) add('fell', fellKey(f.id), [x, y], 0.7)
@@ -366,6 +379,11 @@ export class Wardens extends Walkers {
     if (due > 0.6 || past) some(plan.rail.map((c, k) => ['fence', railKey(k), c, 0.4]), 2)
     if (v.wild!.sprout !== null && !past) add('watering', `${waterKey}${Math.floor(this.clock / Math.max(5, this.slow / 6))}`, this.beside(plan.heart, 5), 1.6)
   }
+  /** The tile just inside a wall. */
+  private indoors(f: Fort, [x, y]: Cell): Cell {
+    const c: Cell = [x === f.x0 ? x + 1 : x === f.x1 ? x - 1 : x, y === f.y0 ? y + 1 : y === f.y1 ? y - 1 : y]
+    return this.foot[at(...c)] ? c : this.beside(c)
+  }
   /** Somewhere to stand by a tile that may be under water. */
   private beside([x, y]: Cell, r = 3): Cell {
     let best: Cell = [x, y]
@@ -376,7 +394,11 @@ export class Wardens extends Walkers {
   /** Stakes, seeds, graves and houses, and in winter the ground itself, a patch at a time. */
   private defending(v: Valley, past: boolean, add: (what: What, key: string, c: Cell, takes: number, on?: boolean) => boolean, some: (list: [What, string, Cell, number][], most: number) => void) {
     const w = v.wild!
-    some(w.wall.map((s) => ['stake', stakeKey(s.i, s.hour), [s.i % W, Math.floor(s.i / W)], 0.7]), 4)
+    if (w.fort) {
+      const { ring, since, hurt } = w.fort
+      fortsOf(this.plan).forEach((f, n) => { if (n >= ring && v.hour >= since[n] + (past ? 34 : 0)) some(f.wall.map((c, k) => ['stake', logKey(n, since[n], k), this.indoors(f, c), 0.3]), 9) })
+      for (const h of hurt) if (past ? v.hour > h.hour + 30 : true) add('stake', gapKey(h.k, h.hour), this.indoors(fortsOf(this.plan)[ring], fortsOf(this.plan)[ring].wall[h.k]), 1.2)
+    }
     if (past) {
       w.seeds?.lands.forEach((o, k) => { if (v.hour > o.hour + 12) add('hack', podKey(w.seeds!.from, k), [o.i % W, Math.floor(o.i / W)], 0.8) })
       if (w.sprouts && v.hour > w.sprouts.from + 18) for (const k of w.sprouts.graves) add('hack', sproutKey(w.sprouts.from, k), v.graves[k], 0.9)
@@ -399,6 +421,9 @@ export class Wardens extends Walkers {
   private again(v: Valley, past: boolean, add: (what: What, key: string, c: Cell, takes: number, on?: boolean) => boolean) {
     const days = (v.hour - v.since) / DAY
     let open = 0
+    // They take the walls down for their logs, to mend the houses with.
+    const f = v.wild!.fort
+    if (f && days > 0.6) fortsOf(this.plan).forEach((o, ring) => { let n = 0; o.wall.forEach((c, k) => { const key = logKey(ring, f.since[ring], k); if (this.done.has(key) && (past || n < 3) && (!past || days > 5)) { if (add('pry', `x${key}`, this.indoors(o, c), 0.8)) n++ } }) })
     this.plan.patches.forEach((p, k) => {
       if (!/[a-zA-Z]/.test(p.sort) || 'sOwBf'.includes(p.sort) || hash('again', k) % 5 > 1) return
       const [x, y] = p.cells[0]
@@ -429,7 +454,7 @@ export class Wardens extends Walkers {
   protected plant(k: number): Cell { const g = this.plan.growth[k]; return [Math.floor(g.x), Math.min(H - 1, Math.floor(g.y))] }
 
   /** The tree they're after now, if it's nearly time. */
-  prey(v: Valley): Foe[] { return v.wild!.foes.filter((f) => !this.done.has(fellKey(f.id)) && f.due !== null && this.soft > f.due - (this.slow > 1 ? 7 : 16) && this.soft > f.from + 2) }
+  prey(v: Valley): Foe[] { return v.wild!.foes.filter((f) => !this.done.has(fellKey(f.id)) && this.awake(f) && f.due !== null && this.soft > f.due - (this.slow > 1 ? 7 : 16) && this.soft > f.from + 2) }
   protected choose(v: Valley, w: Walker, luck: number) {
     const s = v.wild!
     if (v.phase === 'build' && this.battle(v, w, luck)) return
@@ -494,8 +519,8 @@ export class Wardens extends Walkers {
       if (f && this.around(w, [Math.round(f.x), Math.round(f.y)], luck < 0.2 ? 3 : 1, 'hunt', this.slow > 1 ? 7 + luck * 8 : 2, f.id)) { w.job!.slot = luck < 0.2 ? 2 : 1; return true }
     }
     // In the season, somebody keeps watch at the stakes.
-    const posts = s.wall.filter((o) => this.done.has(stakeKey(o.i, o.hour)))
-    if (posts.length && !asleep(v) && luck > 0.86 && this.dark < 0.6) { const o = posts[Math.floor(luck * 991) % posts.length]; return this.around(w, [o.i % W, Math.floor(o.i / W)], 1, 'warm', 6 + luck * 8) }
+    const posts = s.fort ? fortsOf(this.plan)[s.fort.ring].wall : []
+    if (posts.length && !asleep(v) && luck > 0.86 && this.dark < 0.6) return this.around(w, posts[Math.floor(luck * 991) % posts.length], 1, 'warm', 6 + luck * 8)
     return false
   }
   /** They watch it burn, from a safe way off, or look at what's left of the lake. */

@@ -22,7 +22,7 @@ export interface Walker extends Hand {
 }
 export type What = 'house' | 'patch' | 'path' | 'road' | 'field' | 'grave' | 'dike' | 'fill' | 'sweep' | 'clear' | 'strip' | 'dig' | 'bridge' | 'raise'
   | 'tend' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit' | 'stroll' | 'warm' | 'cut' | 'melt' | 'stack' | 'lantern' | 'open' | 'brick' | 'pane' | 'join' | 'kiln' | 'mend' | 'raft' | 'scrub' | 'plant' | 'draw' | 'water' | 'rest' | 'lost'
-  | 'pave' | 'fence' | 'pry' | 'statue' | 'watering' | 'stake' | 'retake' | 'fell' | 'chop' | 'free' | 'hack' | 'rid' | 'hunt' | 'help' | 'raid' | 'stunned' | 'cheer'
+  | 'pave' | 'fence' | 'pry' | 'statue' | 'watering' | 'stake' | 'retake' | 'fell' | 'chop' | 'hack' | 'rid' | 'hunt' | 'raid' | 'stunned' | 'cheer'
 export interface Task { key: string; x: number; y: number; takes: number; what: What; /** Must they stand on it, or is beside it near enough? */ on: boolean; slot?: number; cap?: number; /** Up a ladder, in pixels on the map. */ perch?: [number, number] }
 
 export const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -116,6 +116,8 @@ export abstract class Walkers {
   protected bars(_i: number, _j: number) { return false }
   /** How much further a step onto this tile counts as, for whoever is choosing a way. */
   protected toll(_i: number) { return 1 }
+  /** What becomes of someone who has died, if they aren't just seen to die. */
+  protected fate(_w: Walker): 'stays' | 'gone' | null { return null }
   /** Is this person too weak to keep up? */
   protected weak(_w: Walker) { return false }
   /** How much sooner this work is taken on, in tiles it's worth walking for it. */
@@ -440,7 +442,7 @@ export abstract class Walkers {
     for (const w of this.workers) {
       if (w.going) continue
       const p = here.get(w.who)
-      if (!p) { this.onLoss(w, 'dies'); gone.add(w); continue }
+      if (!p) { const fate = this.fate(w); if (fate === 'stays') continue; if (!fate) this.onLoss(w, 'dies'); gone.add(w); continue }
       w.ill = isSick(v, p)
       if (years(v, p) === 'old' && w.look !== 10) w.look = 7
     }

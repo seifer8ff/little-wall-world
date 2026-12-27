@@ -83,7 +83,7 @@ export function layGreen(seed: number, before: Before): GreenPlan {
   if (!plan) {
     const roomy = (p: GreenPlan) => Math.min(14, p.plots.length) + Math.min(6, p.fields.length) * 1.5
     plan = planGreen(seed, before)
-    for (let n = 1; n < 8 && roomy(plan) < 20; n++) { const other = planGreen(seed + n * 7919, before); if (roomy(other) > roomy(plan)) plan = other }
+    for (let n = 1; n < 8 && roomy(plan) < 18; n++) { const other = planGreen(seed + n * 7919, before); if (roomy(other) > roomy(plan)) plan = other }
     if (plans.size >= 40) plans.delete(plans.keys().next().value!)
     plans.set(key, plan)
   }
@@ -272,11 +272,19 @@ function planGreen(seed: number, before: Before): GreenPlan {
     }
     return out
   }
+  // The town keeps together, where there's most room beside the garden, so that one wall can go around it.
+  let town: Cell = gate
+  let room = -1
+  for (let y = TOP + 4; y < H - 4; y++) for (let x = 3; x < W - 3; x++) {
+    let n = noise(seed, 'town', x, y) * 6
+    for (let b = y - 7; b <= y + 7; b++) for (let a = x - 5; a <= x + 5; a++) if (free(a, b)) n++
+    if (n > room) { room = n; town = [x, y] }
+  }
   const luck = (x: number, y: number) => noise(seed, 'next', x, y, plots.length) * 3.2
   for (const gap of [3, 2]) while (plots.length < 15) {
     const home = plots[0]
     // Not in line with the others, if there's a choice.
-    const cost = ([x, y]: Cell) => (home ? Math.min(...plots.map((o) => span(o.x - x, o.y - y))) * 0.6 + (plots.some((o) => o.y === y || o.x === x) ? 1.4 : 0) : span(x - gate[0], y - gate[1]) * 0.6) - Math.min(9, span(x - hx, y - hy)) * 0.2 + luck(x, y)
+    const cost = ([x, y]: Cell) => (home ? Math.min(...plots.map((o) => span(o.x - x, o.y - y))) * 0.6 + (plots.some((o) => o.y === y || o.x === x) ? 1.4 : 0) : 0) + span(x - town[0], (y - town[1]) * 0.6) * 0.8 - Math.min(9, span(x - hx, y - hy)) * 0.2 + luck(x, y)
     if (!places(gap).map((c): [Cell, number] => [c, cost(c)]).sort((a, b) => a[1] - b[1]).slice(0, 30).some(([c]) => settle(c))) break
   }
 

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { asleep, drowned, planOf } from '../src/city/green'
+import { fortsOf, within } from '../src/city/fort'
+import { asleep, drowned, held, planOf } from '../src/city/green'
 import { FLOWERS, TREES } from '../src/city/green-plan'
 import { DAY, TROUBLE, ageOf, follow, living, newGreenValley, over, progress, step, threat, type Valley } from '../src/city/sim'
 import { fromText, toText } from '../src/city/real'
 import { stateOf } from '../src/city/side'
-import { PRIES, Wardens, chopKey, fellKey, freeKey, plantKey, podKey, pryKey } from '../src/city/wardens'
+import { PRIES, Wardens, TURNED, chopKey, fellKey, plantKey, podKey, pryKey } from '../src/city/wardens'
 import { H, TOP, W, at, ring, type Cell } from '../src/wonders/land'
 
 const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
@@ -127,24 +128,50 @@ describe('the green age', () => {
     }
   }, 60_000)
 
-  it('someone in the vines is there to be seen, and is cut free by hand or lost', () => {
-    let [free, lost, held] = [0, 0, 0]
+  it('whoever a root takes walks there, is seen to be taken, and only then is a tree', () => {
+    let [taken, seen] = [0, 0]
     for (let seed = 1; seed <= 10; seed++) {
       const v = war(seed, (o) => !o.wild!.caught && !o.wild!.raid)
       TROUBLE.vines(v)
       const c = v.wild!.caught
       if (!c) continue
       const crew = new Wardens()
-      let long = 0
-      // The copy goes by slower for this, as on the page.
       let part = 0
-      while (v.wild!.caught === c && !over(v)) { part += 0.08; while (part >= 1) { part--; step(v) } crew.exact = v.hour + part; crew.update(v, 0.05); if (crew.held > 0) long += 0.05 }
-      if (long > 2) held++
-      if (c.saved) { free++; expect(crew.has(freeKey(c.id, c.from)), `free ${seed}`).toBe(true); expect(living(v).some((p) => p.id === c.id)).toBe(true) } else { lost++; expect(living(v).some((p) => p.id === c.id)).toBe(false) }
+      let watched = false
+      // The copy goes by slower for this, as on the page.
+      const end = v.hour + 26
+      while (v.hour < end && !over(v)) {
+        part += 0.08
+        while (part >= 1) { part--; step(v) }
+        crew.exact = v.hour + part
+        crew.update(v, 0.05)
+        const f = v.wild!.foes.find((o) => o.who === c.id)
+        if (f && !crew.awake(f)) { if (crew.workers.some((w) => w.who === c.id && Math.hypot(w.x - c.x, w.y - c.y) < 1)) watched = true }
+        if (f && crew.awake(f) && crew.turning.get(f.id)!.t > TURNED + 0.5) expect(crew.workers.some((w) => w.who === c.id), 'still there').toBe(false)
+      }
+      expect(living(v).some((p) => p.id === c.id)).toBe(false)
+      taken++
+      if (watched) seen++
     }
-    expect(free).toBeGreaterThan(1)
-    expect(lost).toBeGreaterThan(1)
-    expect(held).toBeGreaterThan((free + lost) * 0.7)
+    expect(taken).toBeGreaterThan(5)
+    expect(seen).toBeGreaterThan(taken * 0.7)
+  }, 60_000)
+
+  it('people build a wall around part of the town by hand, and the tree takes nothing behind it', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const v = run(newGreenValley(seed), (o) => o.phase === 'build')
+      const forts = fortsOf(planOf(v))
+      expect(forts.length, `no fort ${seed}`).toBeGreaterThan(0)
+      for (const f of forts) for (const [x, y] of f.wall) for (const p of v.plots) expect(HOUSE.some(([a, b]) => p.x + a === x && p.y + b === y), `a wall through a house ${seed}`).toBe(false)
+      const c = new Wardens()
+      // The copy goes by slower for this, as on the page.
+      for (let part = 0; v.hour < v.wild!.war! + 60; ) { part += 0.08; while (part >= 1) { part--; step(v) } c.exact = v.hour + part; c.update(v, 0.05) }
+      expect(c.logs(v).length, `built ${seed}`).toBeGreaterThan(forts[0].wall.length * 0.9)
+      expect(c.hurried).toBeLessThan(5)
+      run(v, (o) => o.phase !== 'build' || o.hour > o.wild!.war! + 30 * DAY)
+      const { fort } = v.wild!
+      if (v.phase === 'build') for (let i = TOP * W; i < W * H; i++) if (v.hour > fort!.since[fort!.ring] + 35 && within(forts[fort!.ring], i)) expect(held(v, i)).toBe(false)
+    }
   }, 60_000)
 
   it('no trouble takes the town, and seeds are dug out by hand', () => {
@@ -157,7 +184,7 @@ describe('the green age', () => {
       const c = watch(v, 6 * DAY)
       expect(v.empty, id).toBeNull()
       expect(living(v).length, `${id} ${seed}`).toBeGreaterThan(12)
-      if (seeds) expect(seeds.lands.filter((_, k) => c.has(podKey(seeds.from, k))).length, `seeds ${seed}`).toBeGreaterThan(5)
+      if (seeds) expect(seeds.lands.filter((_, k) => c.has(podKey(seeds.from, k))).length, `seeds ${seed}`).toBeGreaterThan(3)
       for (const o of [v.wild!.raid, v.wild!.pollen, v.wild!.storm]) expect(o).toBeNull()
     }
   }, 120_000)

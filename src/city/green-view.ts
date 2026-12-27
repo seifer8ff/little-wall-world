@@ -3,20 +3,21 @@ import { H, TOP, W, at, type Cell } from '../wonders/land'
 import { canvas, pic, type Pic } from '../view/art'
 import { Shell } from './bubble-view'
 import { fieldKey, houseKey, pathKey, roadKey } from './crew'
-import { arch, along, bed, bier, caught, eyes, foe, gardenView, greatTree, grip, leafy, pod, pollen, portrait, put as stick, rearing, rising, shoot, spikes, stakes, sapling, swing, toppled, type Heart, type Skin } from './green-art'
-import { GRABS, autumn, drowned, frost, level, planOf, poured, type Foe } from './green'
+import { arch, along, bed, bier, burst, caught, eyes, foe, gardenView, greatTree, grip, grove, lintel, logs, leafy, pod, pollen, portrait, put as stick, rearing, rising, shoot, spikes, splinters, sapling, swing, toppled, tower, wear, type Heart, type Skin } from './green-art'
+import { fortsOf, within } from './fort'
+import { autumn, drowned, frost, level, planOf, poured, yearDay, type Foe } from './green'
 import { FLOWERS, TREES, type GreenPlan } from './green-plan'
 import { GH, GW, LandView, N, PH, PW, cloud, mix, mountains, pack, seg, smooth, type Queue, type RGB } from './land-view'
 import { crop, hunger, progress, type House, type Valley } from './sim'
 import type { Walker } from './walkers'
-import { BLOW, FLIGHT, PAVILION, PRIES, Wardens, againKey, chopKey, fellKey, freeKey, lampKey, mendKey, plantKey, railKey, ridKey, stakeKey, statueKey } from './wardens'
+import { BLOW, FLIGHT, PAVILION, PRIES, Wardens, againKey, TURNED, chopKey, fellKey, gapKey, lampKey, mendKey, plantKey, railKey, ridKey, statueKey } from './wardens'
 
 const GRASS: RGB[] = [[74, 104, 58], [104, 138, 72]]
 const FALLEN: RGB = [150, 116, 62]
 const SNOW: RGB[] = [[190, 198, 228], [212, 218, 240]]
 const SAND: RGB[] = [[193, 151, 86], [212, 170, 102]]
-/** Ground the tree has. */
-const LOST: RGB[] = [[36, 44, 42], [54, 46, 66], [104, 40, 62], [66, 32, 52]]
+/** Earth trodden hard, behind the walls. */
+const EARTH: RGB[] = [[126, 98, 72], [150, 120, 88]]
 const BLOOMS: RGB[] = [[244, 212, 110], [246, 246, 250], [236, 130, 156]]
 const DEEP: RGB = [28, 45, 100]
 const SHALLOW: RGB = [40, 62, 118]
@@ -25,7 +26,7 @@ const HEAT = ['rgb(44,28,30)', 'rgb(150,48,28)', 'rgb(236,122,46)', 'rgb(255,214
 /** Which of the pack's trees each letter of the plan is. */
 const TILE = (sort: string, i: number) => (sort === 'P' ? 'T4,20' : sort === 'b' ? 'T1,18' : sort === 'u' ? 'T7,3' : i % 3 ? 'T4,21' : 'T4,19')
 const WOODS = ['T4,19', 'T4,21', 'T4,20', 'T4,21']
-const THORNS = ['T4,19', 'T4,21', 'T4,20', 'T2,18']
+const THORNS = ['T4,19', 'T4,21', 'T4,20', 'T1,18']
 /** Seconds something takes to turn from one thing into another. */
 const TURN = 1.6
 /** Hours a young tree takes to grow. */
@@ -66,6 +67,8 @@ export class GreenView extends LandView<Wardens> {
 
   begin(v: Valley) {
     this.plan = planOf(v)
+    // About one valley in five has a dark one.
+    wear(noise(v.seed, 'grove') < 0.2 ? 'dark' : 'lush')
     this.clear(v)
     this.of = v
     this.keys = []
@@ -134,12 +137,12 @@ export class GreenView extends LandView<Wardens> {
       case 'hunt': return crew.workers.some((o) => o.working && o.job?.what === 'hunt' && o.job.cap === id) || crew.has(fellKey(id))
       case 'fell': return crew.has(fellKey(id))
       case 'seized': return w.seized.some((s) => s.plot === id) ? (this.grown.get(`h${id}`) ?? 0) > 0.3 : true
-      case 'caught': return crew.held > 0.8 || crew.freed >= 0
-      case 'freed': return crew.freed >= 0 || !w.caught
-      case 'turned': return w.foes.some((f) => f.kind === 'turned')
+      case 'turned': return (crew.turning.get(id)?.t ?? 0) > 0.5 || !w.foes.some((f) => f.id === id)
       case 'killed': return true
-      case 'stake': return w.wall.some((s) => crew.has(stakeKey(s.i, s.hour)))
-      case 'march': return w.foes.some((f) => f.plot !== undefined && crew.stands.get(f.id)?.walks)
+      case 'wall': return crew.logs(v).length > 8
+      case 'breach': return crew.logs(v).some((o) => o.broken) || crew.has(gapKey(id, Number(waits.split(':')[2])))
+      case 'falls': return crew.logs(v).some((o) => o.ring === 0 && o.broken)
+      case 'march': return w.foes.some((f) => f.at !== undefined && crew.stands.get(f.id)?.walks)
       case 'foe': return w.foes.some((f) => f.felled === null)
       case 'raid': return crew.workers.some((o) => o.job?.what === 'raid')
       case 'frost': return frost(v, crew.soft) > 0.35
@@ -185,6 +188,10 @@ export class GreenView extends LandView<Wardens> {
     const wave = Math.floor(now / 900) % 2
     const laid = (x: number, y: number) => { const k = x < 0 || x >= W || y < TOP || y >= H ? undefined : crew.pieceAt(at(x, y)); return k !== undefined && crew.planted(k) ? plan.garden[at(x, y)] : null }
     const sunk = Math.round(level(v) * 5) / 5
+    const spring = v.wild!.war !== null && yearDay(v, hour) < 2 && cold < 0.4 ? 1 : 0
+    const fort = v.wild!.fort
+    const inside = fort && v.phase !== 'after' ? fortsOf(plan)[fort.ring] : null
+    const trampled = fort && inside ? Math.max(0, Math.min(4, Math.floor((hour - fort.since[fort.ring]) / 9))) : 0
     let any = false
     for (let i = TOP * W; i < N; i++) {
       const [x, y] = [i % W, Math.floor(i / W)]
@@ -196,16 +203,18 @@ export class GreenView extends LandView<Wardens> {
       const sort = laid(x, y)
       const ditch = sort === 'w' || sort === 'O' || sort === 'B' ? [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => ('wOB'.includes(laid(x + a, y + b) ?? '-') || drowned(v, x + a, y + b) ? 1 : 0)).join('') : ''
       const flood = drowned(v, x, y)
-      let key = `${cold}|${fall}|${dry}|${near}|${sort ?? ''}${ditch}|${soot}|${word[i]}`
+      let key = `${cold}|${fall}|${dry}|${near}|${sort ?? ''}${ditch}|${soot}|${word[i]}|${near.includes('1') ? spring : ''}`
+      const earth = inside && within(inside, i) ? trampled : 0
+      if (earth) key += `e${earth}`
       const lake = plan.lake(x + 0.5, y + 0.5)
       if (lake < 0.8) key += `|l${lake + sunk > -1.4 && lake < 0.8 ? sunk : ''}`
       if (flood) key = `W${[[1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => y + b < TOP || y + b >= H || x + a < 0 || x + a >= W || drowned(v, x + a, y + b)) ? 'd' : 's'}${cold}`
-      if (key !== this.keys[i]) { this.keys[i] = key; any = true; this.tile(v, x, y, flood, { cold, fall, dry, sort, ditch, soot, steps }) }
+      if (key !== this.keys[i]) { this.keys[i] = key; any = true; this.tile(v, x, y, flood, { cold, fall, dry, sort, ditch, soot, earth, spring, steps }) }
       this.mark(v, i, flood, sort, wave, cold, dry)
     }
     if (any) this.g2.putImageData(this.image, 0, 0)
   }
-  private tile(v: Valley, tx: number, ty: number, flood: boolean, o: { cold: number; fall: number; dry: number; sort: string | null; ditch: string; soot: string; steps: number[][] }) {
+  private tile(v: Valley, tx: number, ty: number, flood: boolean, o: { cold: number; fall: number; dry: number; sort: string | null; ditch: string; soot: string; earth: number; spring: number; steps: number[][] }) {
     const { crew, plan } = this
     const key = this.keys[at(tx, ty)]
     const trod = flood ? [] : o.steps.filter((s) => Math.min(s[0], s[2]) < tx + 1.6 && Math.max(s[0], s[2]) > tx - 0.6 && Math.min(s[1], s[3]) < ty + 1.6 && Math.max(s[1], s[3]) > ty - 0.6)
@@ -213,6 +222,7 @@ export class GreenView extends LandView<Wardens> {
     const lost = (x: number, y: number) => (x < 0 || x >= W || y < TOP || y >= H ? crew.lost[at(Math.max(0, Math.min(W - 1, x)), Math.max(TOP, Math.min(H - 1, y)))] : crew.lost[at(x, y)])
     const any = key.split('|')[3]?.includes('1')
     const paved = o.sort === 's'
+    const look = grove()
     const water = o.sort === 'w' || o.sort === 'O'
     for (let b = ty * 8; b < ty * 8 + 8; b++) for (let a = tx * 8; a < tx * 8 + 8; a++) {
       const k = b * GW + a
@@ -241,13 +251,18 @@ export class GreenView extends LandView<Wardens> {
         const [p, q] = [px - i, py - j]
         deep = (lost(i, j) * (1 - p) + lost(i + 1, j) * p) * (1 - q) + (lost(i, j + 1) * (1 - p) + lost(i + 1, j + 1) * p) * q + (smooth('hd', x, y, 0.9) - 0.5) * 0.5 - 0.5
         if (deep > 0) {
-          c = smooth('dk', x, y, 2.2) > 0.52 ? mix(LOST[0], [48, 62, 46], tone) : mix(LOST[1], [62, 44, 66], tone)
+          c = smooth('dk', x, y, 2.2) > 0.52 ? mix(look.ground[0], look.ground[1], tone) : mix(look.ground[2], look.ground[3], tone)
+          // Grass so thick that the blades stand up, and full of flowers in spring.
+          const blade = b + (a % 3)
+          if (noise('bl', a, blade >> 2) > 0.8) c = mix(c, look.ground[4], 0.45 - (blade % 4) * 0.1)
+          if (!o.cold && !o.dry && noise('bm', a, b) < (o.spring ? 0.07 : 0.014) && smooth('bq', x, y, 1.1) > 0.4) c = [look.spring[2], look.spring[1], [250, 226, 120] as RGB][hash('bc', a, b) % 3]
           if (o.cold) c = white && smooth('fall', x, y, 1.6) > 0.5 ? [150, 156, 190] : mix(c, [104, 104, 134], 0.5 * o.cold)
-          if (deep < 0.1) c = LOST[2]; else if (deep < 0.18) c = LOST[3]
+          if (deep < 0.09) c = look.edge[0]; else if (deep < 0.17) c = look.edge[1]
           if (o.dry) c = mix(c, [120, 92, 64], o.dry * 0.8)
         }
       }
       let plain = true
+      if (o.earth && deep <= 0 && smooth('ea', x, y, 1.9) * 0.75 + smooth('eb', x, y, 0.5) * 0.25 < 0.14 + o.earth * 0.125) { c = mix(EARTH[0], EARTH[1], tone); if (white) c = mix(c, SNOW[1], 0.55); plain = false }
       const shore = plan.lake(x, y)
       if (shore < 0.1 && shore + level(v) >= 0 && level(v) > 0.05) { c = smooth('cr', x, y, 0.45) > 0.62 ? MUD[0] : mix(MUD[1], MUD[2], tone); plain = false }
       if (paved || water || o.sort === 'B') {
@@ -360,8 +375,9 @@ export class GreenView extends LandView<Wardens> {
     this.graves(v, put)
     this.heart(v, queue, t)
     this.army(v, queue, t, dt)
+    this.walls(v, queue, t)
     this.seeds(v, queue, dt)
-    this.snare(v, queue, t)
+    this.snare(queue, t)
     crew.workers.forEach((o, n) => this.person(v, o, n, queue, frame, t))
     for (const q of queue.sort((a, b) => a.y - b.y)) q.draw()
     this.blows(g)
@@ -419,7 +435,7 @@ export class GreenView extends LandView<Wardens> {
   private show(id: string, x: number, y: number, want: string, size: number, queue: Queue, dt: number, part = 1) {
     let s = this.shows.get(id)
     if (!s) this.shows.set(id, (s = { look: want, to: want, t: 1 }))
-    const kind = (o: string) => (o ? o.split('|')[0] + (o.includes('thorn') ? '!' : '') : '')
+    const kind = (o: string) => (o ? o.split('|')[0] + (o.split('|')[2] ?? '') : '')
     if (s.to !== want) { if (kind(s.to) === kind(want)) { if (s.look === s.to) s.look = want; s.to = want } else if (s.t >= 1) { s.to = want; s.t = -1 } }
     if (s.t < 1) { s.t = Math.min(1, s.t + (dt / TURN) * 2); if (s.t >= 0 && s.look !== s.to) s.look = s.to }
     const z = Math.round((size * Math.abs(s.t) * part) / 2) * 2
@@ -442,8 +458,9 @@ export class GreenView extends LandView<Wardens> {
     plan.thorns.forEach((o, k) => {
       const i = at(Math.floor(o.x), Math.min(H - 1, Math.floor(o.y)))
       const up = crew.lost[i] && !bald && !v.houses.some((h) => { const p = v.plots[h.plot]; return o.x > p.x - 0.3 && o.x < p.x + 2.3 && o.y > p.y && o.y < p.y + 2.6 })
-      const pal = v.wild!.end === 'drink' || this.blaze > 0.2 ? 'dust' : frost(v, crew.soft) > 0.35 + noise('dress', k) * 0.5 ? 'snow' : ''
-      this.show(`x${k}`, o.x, o.y, up ? (o.look === 3 ? 'T1,20' : `${THORNS[o.look]}|${pal || `thorn${k % 3}`}`) : '', o.size, queue, dt)
+      const turn = noise('dress', k) * 0.5
+      const pal = v.wild!.end === 'drink' || this.blaze > 0.2 ? 'dust' : frost(v, crew.soft) > 0.35 + turn ? 'snow' : autumn(v, crew.soft) > 0.25 + turn && k % 4 ? `fall${k % 3}` : yearDay(v, crew.soft) < 1.6 + turn ? `bloom${k % 3}` : `thorn${k % 3}`
+      this.show(`x${k}`, o.x, o.y, up ? `${THORNS[o.look]}|${pal}|!` : '', o.size, queue, dt)
     })
   }
   /** The great garden: trees and bushes, lanterns and statues, and the pavilion at the end of it. */
@@ -511,7 +528,7 @@ export class GreenView extends LandView<Wardens> {
   // ---- The great tree --------------------------------------------------------------------
   /** How big it is: a sapling at first, and three times the size of a house in the end. */
   private size(v: Valley) { const s = v.wild!.end ? 1000 : v.stones; const z = s < 80 ? 0.3 + (s / 80) * 0.7 : 1 + 2 * Math.pow((s - 80) / 920, 0.62); return Math.round(z * 12) / 12 }
-  private mood(v: Valley): Heart { const w = v.wild!; return w.end === 'fire' ? (v.phase === 'after' ? 'dead' : this.blaze > 0.35 || v.hour - v.since > 40 ? 'burn' : 'war') : w.end === 'drink' ? (w.dry > 0.3 ? 'gold' : 'war') : frost(v, this.crew.soft) > 0.5 ? 'winter' : 'war' }
+  private mood(v: Valley): Heart { const w = v.wild!; return w.end === 'fire' ? (v.phase === 'after' ? 'dead' : this.blaze > 0.35 || v.hour - v.since > 40 ? 'burn' : 'war') : w.end === 'drink' ? (w.dry > 0.3 ? 'gold' : 'war') : frost(v, this.crew.soft) > 0.5 ? 'winter' : v.phase === 'build' && yearDay(v, this.crew.soft) < 2 ? 'spring' : 'war' }
   private heart(v: Valley, queue: Queue, t: number) {
     const w = v.wild!
     if (w.sprout === null || v.stones + (w.end ? 1 : 0) <= 0) return
@@ -596,7 +613,7 @@ export class GreenView extends LandView<Wardens> {
     const cold = frost(v, crew.soft) > 0.5
     for (const f of new Set([...v.wild!.foes, ...crew.bodies.values()])) {
       const s = crew.stands.get(f.id)
-      if (!s || crew.has(chopKey(f.id))) continue
+      if (!s || crew.has(chopKey(f.id)) || !crew.awake(f)) continue
       const [x, y] = [s.x * 16 + 8, s.y * 16 + 15]
       const look = f.who === undefined ? 0 : this.lookOf(f)
       if (crew.has(fellKey(f.id))) {
@@ -614,12 +631,39 @@ export class GreenView extends LandView<Wardens> {
       const p = foe(f.kind, s.walks ? 'walks' : cold ? 'asleep' : 'awake', look)
       const hop = s.walks ? Math.abs(Math.sin(t * 7 + f.id)) * 3 : 0
       const lean = s.walks ? Math.round(Math.sin(t * 7 + f.id) * 1.5) : cold ? 0 : Math.round(Math.sin(t * 1.6 + f.id) * 0.8)
-      const up = this.reach(`f${f.id}`, true, dt, 1)
+      const up = this.reach(`f${f.id}`, true, dt, f.kind === 'turned' ? 5 : 1)
       queue.push({ y, draw: () => { if (up < 1) rising(g, p, x, y, up); else stick(g, p, x + lean, y - hop) } })
       if (!cold && this.view.dark > 0.1) this.view.lamp(x, y - 30, 26, 0.6)
     }
-    // Stakes against them.
-    for (const o of v.wild!.wall) if (crew.has(stakeKey(o.i, o.hour))) { const [x, y] = [(o.i % W) * 16 + 8, Math.floor(o.i / W) * 16 + 14]; const p = stakes(o.i); queue.push({ y, draw: () => stick(g, p, x, y) }) }
+  }
+  /** The walls, as much of them as people have put up, with their towers and gates. */
+  private walls(v: Valley, queue: Queue, t: number) {
+    const { crew, view } = this
+    const g = view.g
+    const f = v.wild!.fort
+    if (!f) return
+    const snowy = frost(v, crew.soft) > 0.5
+    const forts = fortsOf(this.plan)
+    const up = crew.logs(v)
+    for (const { at: [x, y], ring, broken } of up) {
+      const o = forts[ring]
+      const side = (x === o.x0 || x === o.x1) && y !== o.y0 && y !== o.y1
+      const p = broken ? splinters(x + y) : logs(side, x * 3 + y, snowy)
+      queue.push({ y: y * 16 + 14, draw: () => stick(g, p, x * 16 + 8, y * 16 + 15) })
+    }
+    const whole = new Set(up.filter((o) => !o.broken).map((o) => `${o.ring}:${o.at}`))
+    forts.forEach((o, ring) => {
+      if (ring < f.ring) return
+      for (const k of o.towers) {
+        const [x, y] = o.wall[k]
+        if (!whole.has(`${ring}:${o.wall[k]}`)) continue
+        const [X, Y] = [x * 16 + 8, y * 16 + 16]
+        queue.push({ y: Y, draw: () => { stick(g, tower(snowy), X, Y); if (k < 2 || k % 2) g.drawImage(pic(`A${(Math.floor(t * 4) + k) % 2},18`), X - 6, Y - 52, 12, 12) } })
+        if (view.dark > 0.1) view.lamp(X, Y - 40, 58, 0.9)
+      }
+      const [x, y] = o.gate
+      if (o.towers.length > 1 && whole.has(`${ring}:${o.wall[0]}`) && whole.has(`${ring}:${o.wall[1]}`) && (y === o.y0 || y === o.y1)) queue.push({ y: y * 16 + 15, draw: () => stick(g, lintel(), x * 16 + 8, y * 16 + 15) })
+    })
   }
   private lookOf(f: Foe) { return this.looks.get(f.who!) ?? this.keepLook(f.who!) }
   private looks = new Map<number, number>()
@@ -678,35 +722,22 @@ export class GreenView extends LandView<Wardens> {
       if (up) queue.push({ y: gy * 16 + 15, draw: () => rising(g, shoot(n), gx * 16 + 8, gy * 16 + 15, up) })
     }
   }
-  /** Whoever the vines have, and what they've done to them so far. */
-  private snare(v: Valley, queue: Queue, t: number) {
-    const c = v.wild!.caught
-    const { crew } = this
-    if (!c || crew.held < 0) return
+  /** Whoever a root has come up under: it has them, there's a burst of leaves, and then there's a tree. */
+  private snare(queue: Queue, t: number) {
     const g = this.view.g
-    const w = crew.workers.find((o) => o.who === c.id)
-    const [x, y] = [c.x * 16 + 8, c.y * 16 + 13]
-    const free = crew.has(freeKey(c.id, c.from))
-    const step = this.crew.slow > 1 ? 1 : 0
-    // As far along as the hour says, but every step is there long enough to be seen.
-    const hours = crew.soft - c.from - GRABS
-    const k = free ? 3 : crew.held < 1.1 || (step && hours < 0.6) ? 0 : crew.held < 2.4 || (step && hours < 3.5) ? 1 : 2
-    if (free && crew.freed > 14) return
-    const look = w?.look ?? 5
-    const pulse = 0.7 + 0.3 * Math.sin(t * 2.2)
-    queue.push({ y: y + 1, draw: () => {
-      if (!free) for (const [r, a] of [[26, 0.12], [20, 0.18], [14, 0.24]]) { g.fillStyle = `rgba(236,78,150,${a * pulse})`; for (let b = -r; b < r; b += 2) { const h = Math.round(Math.sqrt(r * r - b * b)); g.fillRect(x - h, y - 14 + b, h * 2, 2) } }
-      // What's left of them goes back under when it's over.
-      if (free) rising(g, caught(look, k), x, y, Math.min(1, (14 - crew.freed) / 2))
-      else stick(g, caught(look, k), x + (k ? Math.round(Math.sin(t * 9) * 0.7) : 0), y)
-    } })
+    for (const [id, o] of this.crew.turning) {
+      if (o.t < 0 || o.t > TURNED + 1.2) continue
+      const [x, y] = [o.x * 16 + 8, o.y * 16 + 13]
+      if (o.t < TURNED) queue.push({ y: y + 1, draw: () => rising(g, caught(o.look), x + Math.round(Math.sin(t * 24) * 1.2), y, Math.min(1, o.t / 0.35)) })
+      const q = (o.t - TURNED + 0.25) / 1.45
+      if (q > 0) queue.push({ y: y + 40, draw: () => burst(g, x, y, q, id) })
+    }
   }
 
   // ---- People ------------------------------------------------------------------------------------
   protected person(v: Valley, w: Walker, n: number, queue: Queue, frame: number, t: number) {
-    const c = v.wild!.caught
-    // The vines are drawn with whoever is in them.
-    if (c?.id === w.who && this.crew.held >= 0 && !this.crew.has(freeKey(c.id, c.from))) return
+    // The roots are drawn with whoever is in them.
+    for (const o of this.crew.turning.values()) if (o.who === w.who && o.t >= 0) return
     const f = this.crew.flung.get(w.who)
     if (f && f.t < FLIGHT) {
       if (f.t < 0) { queue.push({ y: f.y * 16 + 13, draw: () => this.figure(`C1,${w.look}`, w, Math.round(f.x * 16), Math.round(f.y * 16 - 3)) }); return }
@@ -723,7 +754,7 @@ export class GreenView extends LandView<Wardens> {
     const v = this.of!
     const j = w.job
     const f = j?.cap !== undefined && (j.what === 'hunt') ? this.crew.stands.get(j.cap) : null
-    const x = f ? f.x : j?.what === 'raid' ? this.plan.heart[0] : j?.what === 'help' ? v.wild!.caught?.x ?? w.x - 1 : j ? j.x : w.x - 1
+    const x = f ? f.x : j?.what === 'raid' ? this.plan.heart[0] : j ? j.x : w.x - 1
     return x > w.x + 0.2 ? 1 : -1
   }
   protected carries(w: Walker, x: number, y: number) {
@@ -734,7 +765,7 @@ export class GreenView extends LandView<Wardens> {
     if (what === 'grave' && w.path.length) { stick(g, bier(), X + 8, Y + 2); return }
     if (what === 'water' && w.working) { g.drawImage(pic('=pail'), X + 9, Y - 2, 10, 10); g.fillStyle = 'rgb(110,154,236)'; for (let k = 0; k < 6; k++) { const q = (t * 1.6 + k / 6) % 1; g.fillRect(X + 16 + Math.round(q * 4), Y + 5 + Math.round(q * q * 10), 2, 2) } return }
     if (what === 'watering') { g.drawImage(pic('=pail'), X + 9, Y - 2, 10, 10); if (w.working) { g.fillStyle = 'rgb(110,154,236)'; for (let k = 0; k < 6; k++) { const q = (t * 1.6 + k / 6) % 1; g.fillRect(X + 16 + Math.round(q * 4), Y + 5 + Math.round(q * q * 10), 2, 2) } } return }
-    if (!what || !/hunt|help|raid|fell|free|hack|rid|retake|stake|chop|pry/.test(what)) return
+    if (!what || !/hunt|raid|fell|hack|rid|retake|stake|chop|pry/.test(what)) return
     const arms = what === 'raid' ? (w.job!.cap === 1 ? 'torch' : 'axe') : what === 'retake' ? (w.who % 2 ? 'torch' : 'axe') : what === 'hunt' && w.job!.slot === 2 ? 'bow' : what === 'stake' && w.path.length ? '' : 'axe'
     if (!arms) return
     const way = this.facing(w)
@@ -836,6 +867,4 @@ export class GreenView extends LandView<Wardens> {
     if (v.stones < 40 && !v.wild!.end) return gardenView(this.crew.share()).pic
     return portrait(progress(v), v.phase === 'after' && v.wild!.end === 'fire' ? 'dead' : mood).pic
   }
-  /** Is this one in the vines, as far as anyone can see? */
-  rooted(v: Valley, id: number) { return v.wild!.caught?.id === id && this.crew.held > 0.5 && this.crew.freed < 0 }
 }

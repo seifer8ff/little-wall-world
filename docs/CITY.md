@@ -122,16 +122,18 @@ It begins where the polluted age's lake drained, inside what's left of the old b
 - **The garden** is different every time: four fenced parts, each planted with something else, around a pool, with stone paths, bridges, a pavilion, statues and lanterns. `green-plan.ts` lays it out in pieces small enough for one person.
 - **Food comes from fighting.** Nothing they sow grows once the war is on, so they go after the trees. A tree that's cut down is food for days. One that's burned is safer to go near, and is no use to anyone.
 - **The trees fight back.** Fruit trees throw fruit, pines shoot needles, round trees swing a branch and send people flying, and bare ones stab roots up through the ground.
-- **Vines** come up under somebody. The ground cracks, the vines take hold, and bark climbs up them. Whoever is nearest runs there with an axe. If they're too late that person is dead, and the tree walks off with what's left. When it's felled, they carry it home and bury it.
+- **It turns people into trees.** A root comes up around somebody, there's a burst of leaves, and a tree stands there in their clothes. That person is dead, and the tree fights like any other. When it's felled, they carry it home and bury it.
+- **The fortress.** As soon as the war starts they wall off as much of the town as they can, from the mountains down, with a gate, watchtowers and torches. Then they build a smaller wall inside the big one. The tree takes no ground behind a wall that stands. Marching trees beat on it and leave gaps, which people mend. Now and then the big wall falls and they hold the small one, until they win the rest back in winter. `fort.ts` places both.
+- **Too much of everything.** The tree's ground is dense and green, with blossom in spring and red leaves in autumn. About one valley in five has a dark purple one.
 - **The year matters.** Everything attacks in spring and summer, slows in autumn, and sleeps under the snow in winter. That's when people chop and burn their way back. Now and then a winter has no snow.
-- **Trouble of its own:** pollen that makes people sick, seeds as big as barrels, graves that sprout, thunderstorms that set the thorns on fire, a march on the log walls, and days when the trees keep away and there's nothing to eat.
+- **Trouble of its own:** pollen that makes people sick, seeds as big as barrels, graves that sprout, thunderstorms that set the thorns on fire, trees that march on the walls, and days when the trees keep away and there's nothing to eat.
 - **It's always decided by a night raid.** On a winter night fourteen of them go for the great tree with torches and axes. It can fail, and then the tree surges.
 - **If people win,** the great tree burns and all its trees come down. They have about two weeks to bury, mend and plant. All that time fire creeps along its dead root toward the mountain, and when it gets there, lava pours back down the same way, and the age of magma begins around the burnt tree.
 - **If the tree wins,** it drinks the lake, its leaves turn gold, and the valley turns to dust. They leave, and the pyramid age begins on the sand, around the dead tree. That happens about two times in three.
 - **It's the deadliest age**, and it always leaves enough people to carry on.
-- **In the sped-up copy** the raid, and anyone caught in the vines, go by slower, or they'd be over in a second or two.
+- **In the sped-up copy** the raid, the building of the wall, and anyone being turned go by slower, or they'd be over in a second or two.
 
-`green.ts` holds the rules that differ, `wardens.ts` the people, and `green-view.ts` the drawing. The vines, torn ground, eyes, legs, flowers in the beds, log walls and weapons are drawn in `green-art.ts`. The trees themselves, and the great tree, are the tileset's own, recolored.
+`green.ts` holds the rules that differ, `wardens.ts` the people, and `green-view.ts` the drawing. The vines, torn ground, eyes, legs, flowers in the beds, walls, towers and weapons are drawn in `green-art.ts`. The trees themselves, and the great tree, are the tileset's own, recolored.
 
 ## Time
 
@@ -203,7 +205,7 @@ Only one comes at a time, and each builds up before it hurts.
 | Flood | The lake climbs over fields and low houses | Takes houses and crops |
 | Sand | A storm from the left buries fields and lanes | Stops work, ruins crops |
 | Acid rain, smog, thunder, the poison wave, magma, a broken pane | Only in the polluted age, described there | Roofs, houses, work and health |
-| Pollen, vines, seeds, marching trees, sprouting graves | Only in the green age, described there | Lives, houses, health and food |
+| Pollen, roots, seeds, marching trees, sprouting graves | Only in the green age, described there | Lives, houses, health and food |
 | Fog, red tide, waterspout, great wave | Only in the age of water, described there | Boats, food, houses and planks |
 | Fire | Houses burn, and sparks jump to the next | Takes houses |
 

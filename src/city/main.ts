@@ -202,7 +202,7 @@ async function start() {
     const hours = !trial ? clock(real, Date.now()) : speed < 1 ? trial.hour + carry : null
     view.draw(v, now, trial ? speed / 5 : 1, trial ? (speed < 1 ? 20 : 1) : 400, hours)
     view.aim(v)
-    side.draw(v, now, view.dark, (id) => view.hands(v).asleep(v, id), v.polluted ? view.polluted.portrait(v) : v.wild ? view.green.portrait(v) : null, (id) => !!v.polluted && view.polluted.crew.poisoned(id) > 0.3, (id) => !!v.wild && view.green.rooted(v, id))
+    side.draw(v, now, view.dark, (id) => view.hands(v).asleep(v, id), v.polluted ? view.polluted.portrait(v) : v.wild ? view.green.portrait(v) : null, (id) => !!v.polluted && view.polluted.crew.poisoned(id) > 0.3)
     bar.update(v, now, (waits) => view.ready(v, waits))
     if (trial) { $('day').textContent = describe(v); suit() }
     const took = performance.now() - began
