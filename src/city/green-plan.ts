@@ -338,7 +338,10 @@ function planGreen(seed: number, before: Before): GreenPlan {
     if (ring(site, x, y) > 0 && apart(thorns, 1.7) && noise(seed, 'thorn', x, y) < 0.42) thorns.push({ x: px, y: py, size: 20 + Math.floor(big * 6) * 2, look, bush: false })
   }
 
-  const root = route(seed, [Math.min(W - 1, site.x + 7), site.y + 5], MOUTH, (x, y) => !inside(x, y), new Set()) ?? [heart, MOUTH]
+  // On dry land and clear of the houses, if it can be: lava comes back down it in the end.
+  const housed = (x: number, y: number) => walls.has(at(x, y)) || walls.has(at(x, Math.max(TOP, y - 1)))
+  const deepest = (shut: (x: number, y: number) => boolean) => route(seed, [Math.min(W - 1, site.x + 7), site.y + 5], MOUTH, (x, y) => !inside(x, y) || shut(x, y), new Set())
+  const root = deepest((x, y) => housed(x, y) || wet(x, y)) ?? deepest(housed) ?? deepest(() => false) ?? [heart, MOUTH]
   const far = plots.map((p) => reach(p.x + 1, p.y + 1)).sort((a, b) => b - a)
   return {
     site, standing: [], plots, paths, fields: plots.length ? fields.sort((a, b) => span(a.cells[0][0] - plots[0].x, a.cells[0][1] - plots[0].y) - span(b.cells[0][0] - plots[0].x, b.cells[0][1] - plots[0].y)) : fields, canals: [], roads: [road], lanes: [], graves, sphinx: null,

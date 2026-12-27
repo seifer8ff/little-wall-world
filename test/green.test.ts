@@ -68,8 +68,8 @@ describe('the green age', () => {
     }
     expect(first).toBeLessThan(20)
     expect(later).toBeLessThan(4)
-    expect(fire).toBeGreaterThan(9)
-    expect(fire).toBeLessThan(27)
+    expect(fire).toBeGreaterThan(6)
+    expect(fire).toBeLessThan(22)
     expect(lasts.sort((a, b) => a - b)[20]).toBeGreaterThan(100)
     expect(lasts[39]).toBeLessThan(180)
   }, 120_000)

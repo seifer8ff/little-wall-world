@@ -2,7 +2,7 @@ import { hash, noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { rim } from './bubble'
 import { fieldKey, graveKey, houseKey, patchKey, pathKey, roadKey } from './crew'
-import { GRABS, FREED, LIES, PLANTED, asleep, drowned, far, planOf, scarred, whereabouts, type Foe } from './green'
+import { GRABS, FREED, LIES, PLANTED, asleep, drowned, far, planOf, poured, scarred, whereabouts, type Foe } from './green'
 import { FLOWERS, TREES, type GreenPlan, type Sort } from './green-plan'
 import { DAY, LONG, famished, harsh, living, type Valley } from './sim'
 import { HOUSE, N, SIDES, Walkers, type Task, type Walker, type What } from './walkers'
@@ -146,12 +146,17 @@ export class Wardens extends Walkers {
       foot[i] = 1
       if (this.takes(v, i)) { if (!this.lost[i]) { this.lost[i] = this.overrun[i] = 1; this.charred.delete(i) } }
       // At the end it lets go by itself.
-      else if (this.lost[i] && dies) { this.lost[i] = 0; if (w.end === 'fire') this.charred.set(i, this.soft + 2 * DAY * noise('embers', i)) }
+      else if (this.lost[i] && dies) { this.lost[i] = 0; if (w.end === 'fire') this.charred.set(i, this.soft) }
       if (scarred(v, i) && this.lost[i]) { this.lost[i] = 0; this.charred.set(i, v.hour) }
     }
     if (w.sprout !== null && v.stones > 5) for (let i = TOP * W; i < N; i++) { const [x, y] = [i % W, Math.floor(i / W)]; const small = v.stones < 250; if (small ? Math.abs(x - plan.heart[0]) < 1 && Math.abs(y - plan.heart[1]) < 1 : ring(v.site, x, y) === 0 && y > v.site.y + 2) foot[i] = 0 }
     const wall = ([x, y]: Cell) => { for (const [a, b] of HOUSE) foot[at(x + a, y + b)] = 0 }
     for (const h of v.houses) if (this.house(houseKey(h.plot, h.since)) === 1) wall([v.plots[h.plot].x, v.plots[h.plot].y])
+    if (w.flows.length) {
+      const last = plan.root.length - 1
+      const [now, soon] = [poured(v, this.soft), poured(v, this.soft + 2.5)]
+      plan.root.forEach(([x, y], k) => { const i = at(x, y); if (last - k <= last * now) hot[i] = 1; if (last - k <= last * soon) foot[i] = 0 })
+    }
     if (plan.pavilion && this.done.has(PAVILION)) for (let a = 0; a < 3; a++) foot[at(plan.pavilion[0] + a, plan.pavilion[1])] = 0
   }
   protected shifted(v: Valley) { return Math.abs(this.soft - this.seenAt) > (v.phase === 'after' || v.phase === 'flood' ? 2 : 3) }

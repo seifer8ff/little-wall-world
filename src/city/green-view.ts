@@ -4,7 +4,7 @@ import { canvas, pic, type Pic } from '../view/art'
 import { Shell } from './bubble-view'
 import { fieldKey, houseKey, pathKey, roadKey } from './crew'
 import { arch, along, bed, bier, caught, eyes, foe, gardenView, greatTree, grip, leafy, pod, pollen, portrait, put as stick, rearing, rising, shoot, spikes, stakes, sapling, swing, toppled, type Heart, type Skin } from './green-art'
-import { GRABS, autumn, drowned, frost, level, planOf, type Foe } from './green'
+import { GRABS, autumn, drowned, frost, level, planOf, poured, type Foe } from './green'
 import { FLOWERS, TREES, type GreenPlan } from './green-plan'
 import { GH, GW, LandView, N, PH, PW, cloud, mix, mountains, pack, seg, smooth, type Queue, type RGB } from './land-view'
 import { crop, hunger, progress, type House, type Valley } from './sim'
@@ -189,21 +189,23 @@ export class GreenView extends LandView<Wardens> {
     for (let i = TOP * W; i < N; i++) {
       const [x, y] = [i % W, Math.floor(i / W)]
       let near = ''
+      let soot = ''
       for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) near += x + a >= 0 && x + a < W && y + b >= TOP && y + b < H && crew.lost[at(x + a, y + b)] ? 1 : 0
+      if (crew.charred.size) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const from = crew.charred.get(at(Math.max(0, Math.min(W - 1, x + a)), Math.max(TOP, Math.min(H - 1, y + b)))); soot += from === undefined ? 0 : Math.max(0, 6 - Math.floor((hour - from) / 18)) }
+      if (!/[1-9]/.test(soot)) soot = ''
       const sort = laid(x, y)
       const ditch = sort === 'w' || sort === 'O' || sort === 'B' ? [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => ('wOB'.includes(laid(x + a, y + b) ?? '-') || drowned(v, x + a, y + b) ? 1 : 0)).join('') : ''
       const flood = drowned(v, x, y)
-      const black = crew.charred.get(i)
-      let key = `${cold}|${fall}|${dry}|${near}|${sort ?? ''}${ditch}|${black === undefined ? '' : Math.min(5, Math.floor((hour - black) / 18))}|${word[i]}`
+      let key = `${cold}|${fall}|${dry}|${near}|${sort ?? ''}${ditch}|${soot}|${word[i]}`
       const lake = plan.lake(x + 0.5, y + 0.5)
       if (lake < 0.8) key += `|l${lake + sunk > -1.4 && lake < 0.8 ? sunk : ''}`
       if (flood) key = `W${[[1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => y + b < TOP || y + b >= H || x + a < 0 || x + a >= W || drowned(v, x + a, y + b)) ? 'd' : 's'}${cold}`
-      if (key !== this.keys[i]) { this.keys[i] = key; any = true; this.tile(v, x, y, flood, { cold, fall, dry, sort, ditch, black: black === undefined ? -1 : Math.min(5, Math.floor((hour - black) / 18)), steps }) }
+      if (key !== this.keys[i]) { this.keys[i] = key; any = true; this.tile(v, x, y, flood, { cold, fall, dry, sort, ditch, soot, steps }) }
       this.mark(v, i, flood, sort, wave, cold, dry)
     }
     if (any) this.g2.putImageData(this.image, 0, 0)
   }
-  private tile(v: Valley, tx: number, ty: number, flood: boolean, o: { cold: number; fall: number; dry: number; sort: string | null; ditch: string; black: number; steps: number[][] }) {
+  private tile(v: Valley, tx: number, ty: number, flood: boolean, o: { cold: number; fall: number; dry: number; sort: string | null; ditch: string; soot: string; steps: number[][] }) {
     const { crew, plan } = this
     const key = this.keys[at(tx, ty)]
     const trod = flood ? [] : o.steps.filter((s) => Math.min(s[0], s[2]) < tx + 1.6 && Math.max(s[0], s[2]) > tx - 0.6 && Math.min(s[1], s[3]) < ty + 1.6 && Math.max(s[1], s[3]) > ty - 0.6)
@@ -263,7 +265,15 @@ export class GreenView extends LandView<Wardens> {
         if (q) { c = q; plain = false }
         if (sandy && !plain && !water) c = mix(c, SAND[1], 0.5)
       } else if (trod.length && deep <= 0 && trod.some((s) => seg(x, y, s[0], s[1], s[2], s[3]) < 0.32 + (noise('tr', a >> 1, b >> 1) - 0.5) * 0.12)) { c = noise('ps', a >> 1, b >> 1) > 0.8 ? [150, 122, 92] : [128, 100, 76]; if (white) c = mix(c, SNOW[0], 0.4); plain = false }
-      if (o.black >= 0 && o.black < 5 && deep <= 0 && noise('bu', a >> 1, b >> 1) > o.black / 5.5) { c = noise('bv', a >> 1, b >> 1) > 0.9 && o.black < 1 ? [196, 84, 40] : o.black > 2 ? [58, 50, 44] : [32, 28, 32]; plain = false }
+      if (o.soot && deep <= 0) {
+        // One black patch with a brown rim, that shrinks as the grass comes back.
+        const [px, py] = [x - 0.5 - tx + 1, y - 0.5 - ty + 1]
+        const [i, j] = [Math.floor(px), Math.floor(py)]
+        const [p, q] = [px - i, py - j]
+        const level = (n: number, m: number) => Number(o.soot[m * 3 + n]) / 6
+        const burnt = (level(i, j) * (1 - p) + level(i + 1, j) * p) * (1 - q) + (level(i, j + 1) * (1 - p) + level(i + 1, j + 1) * p) * q + (smooth('soot', x, y, 1.6) - 0.5) * 0.7 - 0.36
+        if (burnt > 0) { c = burnt < 0.08 ? [82, 66, 48] : burnt < 0.18 ? [58, 47, 42] : mix([38, 33, 36], [47, 41, 42], tone); plain = false }
+      }
       const s = hash('sp', a, b) % 40
       if (s < 3) c = mix(c, [255, 235, 225], 0.08); else if (s < 6) c = mix(c, [0, 0, 0], 0.18)
       if (plain && deep <= 0 && !white && o.dry < 0.2 && o.fall < 0.6 && smooth('fl', x, y, 1.3) > 0.64 && hash('fw', a, b) % 11 === 0) c = BLOOMS[hash('fc', a >> 3, b >> 3) % 3]
@@ -555,19 +565,28 @@ export class GreenView extends LandView<Wardens> {
     if (w.end !== 'fire' || !w.ember) return
     const line = along(this.plan.root.map(([x, y]) => [x * 16 + 8, y * 16 + 8] as [number, number]), 2)
     const far = Math.floor(line.length * w.ember)
-    const whole = w.flows.length > 0
+    /** From here on it's lava, on its way back from the mountain. */
+    const cut = w.flows.length ? Math.floor(line.length * (1 - poured(v, this.crew.soft))) : line.length
     const beat = Math.floor(t * 2)
-    for (let i = 0; i < far; i++) {
+    if (cut < line.length) {
+      const lava = line.slice(cut)
+      // One river, painted crust first and brightest last, with hot patches drifting along it.
+      const wide = (i: number) => 1 + (smooth('lw', (i + cut) / 10, 0, 1) - 0.5) * 0.5
+      const hot = (i: number) => smooth('lh', (i + cut + t * 5) / 9, 0, 1)
+      for (const [z, c] of [[18, 0], [14, 1], [10, 2]]) lava.forEach(([x, y], i) => { const r = Math.round((z * wide(i)) / 4) * 2; g.fillStyle = HEAT[c]; for (let b = -r; b < r; b += 2) { const h = Math.round(Math.sqrt(1 - ((b + 1) / r) ** 2) * r / 2) * 2; g.fillRect(Math.round(x / 2) * 2 - h, Math.round(y / 2) * 2 + b, h * 2, 2) } })
+      g.fillStyle = HEAT[3]
+      lava.forEach(([x, y], i) => { const q = hot(i); if (q > 0.55) { const r = q > 0.68 ? 6 : 4; g.fillRect(Math.round(x / 2) * 2 - r / 2, Math.round(y / 2) * 2 - r / 2, r, r) } })
+    }
+    for (let i = 0; i < Math.min(far, cut); i++) {
       const [x, y] = [Math.round(line[i][0] / 2) * 2 + Math.round((noise('ej', i >> 2) - 0.5) * 3) * 2, Math.round(line[i][1] / 2) * 2]
       const head = i > far - 7
-      if (whole) { for (const [z, c] of [[16, 0], [14, 1], [10, 2], [4, 3]]) { g.fillStyle = HEAT[c]; g.fillRect(x - z / 2, y - z / 2, z, z) } continue }
       if (noise('eb', i >> 2) > 0.8 || this.crew.pool[at(Math.floor(x / 16), Math.floor(y / 16))]) continue
       g.fillStyle = HEAT[0]
       g.fillRect(x - 2, y - 1, 4, 4)
       if (head || noise('ee', i >> 2) < 0.6) { g.fillStyle = HEAT[head ? 3 : (i + beat) % 7 ? 2 : 1]; g.fillRect(x - (head ? 1 : 0), y, head ? 4 : 2, 2) }
     }
-    if (far > 2) { const [x, y] = line[far - 1]; this.view.lamp(x, y, 26, 0.8); if (!whole) this.smoke(g, x, y - 2, t, 0.05, [104, 96, 104], 3) }
-    if (whole) for (let i = 0; i < line.length; i += 20) this.view.lamp(...line[i], 34, 0.8)
+    if (far > 2) { const [x, y] = line[far - 1]; this.view.lamp(x, y, 26, 0.8); if (cut === line.length) this.smoke(g, x, y - 2, t, 0.05, [104, 96, 104], 3) }
+    for (let i = cut; i < line.length; i += 20) this.view.lamp(...line[i], 34, 0.8)
   }
 
   // ---- Its trees ------------------------------------------------------------------------------
@@ -723,8 +742,8 @@ export class GreenView extends LandView<Wardens> {
     if (way > 0) { g.translate(2 * X + 16, 0); g.scale(-1, 1) }
     const line = (a: number, b: number, c: number, d: number, col: string, z = 2) => { const n = Math.max(1, Math.hypot(c - a, d - b)); g.fillStyle = col; for (let i = 0; i <= n; i++) g.fillRect(Math.round(X + a + ((c - a) * i) / n), Math.round(Y + b + ((d - b) * i) / n), z, z) }
     if (arms === 'torch') {
-      line(11, 11, 14, 1, 'rgb(120,78,52)')
-      g.drawImage(pic(`A${(Math.floor(t * 4) + w.who) % 2},18`), X + 7, Y - 11, 15, 15)
+      line(11, 11, 13, 4, 'rgb(120,78,52)')
+      g.drawImage(pic(`A${(Math.floor(t * 4) + w.who) % 2},18`), X + 8, Y - 5, 11, 11)
       this.view.lamp(X + 8, Y - 2, 52, 0.95)
     } else if (arms === 'bow') {
       g.fillStyle = 'rgb(190,140,90)'
@@ -735,14 +754,13 @@ export class GreenView extends LandView<Wardens> {
     } else {
       const beat = w.working && !w.path.length ? (t * 1.7 + w.who * 0.31) % 1 : 0.2
       const up = beat < 0.55
-      const [ax, ay, hx, hy] = up ? [1, -9, 9, 4] : [-8, 3, 5, 8]
-      line(hx, hy, ax, ay, 'rgb(40,26,30)', 3)
-      line(hx, hy - 1, ax, ay, 'rgb(178,124,78)')
-      for (const [a, b, c, d, col] of [[-5, -5, 8, 10, 'rgb(20,18,30)'], [-4, -4, 6, 8, 'rgb(222,230,246)'], [-4, -4, 2, 8, 'rgb(255,255,255)'], [1, -2, 2, 4, 'rgb(138,143,196)']] as [number, number, number, number, string][]) { g.fillStyle = col; g.fillRect(X + ax + a, Y + ay + b, c, d) }
+      const [ax, ay, hx, hy] = up ? [-1, 1, 3, 9] : [-6, 9, 3, 9]
+      line(hx, hy, ax, ay, 'rgb(178,124,78)')
+      for (const [a, b, c, d, col] of (up ? [[-4, -3, 6, 5, 'rgb(20,18,30)'], [-3, -2, 4, 3, 'rgb(222,230,246)'], [-3, -2, 1, 3, 'rgb(255,255,255)']] : [[-2, -3, 5, 6, 'rgb(20,18,30)'], [-1, -2, 3, 4, 'rgb(222,230,246)'], [-1, 1, 3, 1, 'rgb(255,255,255)']]) as [number, number, number, number, string][]) { g.fillStyle = col; g.fillRect(X + ax + a, Y + ay + b, c, d) }
       if (!up) {
         const q = (beat - 0.55) / 0.45
         g.fillStyle = `rgba(255,255,255,${0.5 * (1 - q)})`
-        for (let k = 0; k < 9; k++) { const a = -1.9 - k * 0.17; g.fillRect(Math.round(X + 5 + Math.cos(a) * 17), Math.round(Y + 5 + Math.sin(a) * 15), 2, 2) }
+        for (let k = 0; k < 9; k++) { const a = -1.9 - k * 0.17; g.fillRect(Math.round(X + 5 + Math.cos(a) * 12), Math.round(Y + 8 + Math.sin(a) * 10), 2, 2) }
         for (let k = 0; k < 6; k++) { g.fillStyle = k % 2 ? 'rgb(190,224,96)' : 'rgb(226,180,110)'; g.fillRect(Math.round(X + ax - 6 - noise('ch', w.who, k) * 14 * q), Math.round(Y + ay - 6 + noise('ci', w.who, k) * 14 + q * q * 8), 2, 2) }
       }
     }
@@ -801,7 +819,7 @@ export class GreenView extends LandView<Wardens> {
     }
     g.globalAlpha = 1
     // And fire runs down its face.
-    for (const [a, long] of [[-10, 40], [0, 52], [9, 34]]) for (let k = 0; k < long; k += 2) for (const [z, c] of [[6, 1], [4, 2], [2, 3]]) { g.fillStyle = HEAT[(k + Math.floor(t * 10)) % 14 < 4 && c === 2 ? 3 : c]; g.fillRect(x + a + Math.round(Math.sin(k * 0.3 + a) * 1.5) * 2 + Math.round((a * k) / 40) - z / 2, 14 + k, z, 2) }
+    for (const [z, c] of [[8, 1], [4, 2], [2, 3]]) for (const [a, long] of [[-10, 40], [0, 52], [9, 34]]) for (let k = 0; k < long; k += 2) { if (c === 3 && smooth('lf', (k - t * 14) / 8, a, 1) < 0.5) continue; g.fillStyle = HEAT[c]; g.fillRect(x + a + Math.round(Math.sin(k * 0.3 + a) * 1.5) * 2 + Math.round((a * k) / 40) - z / 2, 14 + k, z, 2) }
     for (let k = 0; k < 60; k++) {
       const q = (t * (0.35 + (k % 4) * 0.06) + noise('ek', k)) % 1
       const a = -Math.PI * (0.14 + noise('ea', k) * 0.72)

@@ -126,8 +126,8 @@ It begins where the polluted age's lake drained, inside what's left of the old b
 - **The year matters.** Everything attacks in spring and summer, slows in autumn, and sleeps under the snow in winter. That's when people chop and burn their way back. Now and then a winter has no snow.
 - **Trouble of its own:** pollen that makes people sick, seeds as big as barrels, graves that sprout, thunderstorms that set the thorns on fire, a march on the log walls, and days when the trees keep away and there's nothing to eat.
 - **It's always decided by a night raid.** On a winter night fourteen of them go for the great tree with torches and axes. It can fail, and then the tree surges.
-- **If people win,** the great tree burns and all its trees come down. They have about two weeks to bury, mend and plant. All that time fire creeps along its dead root toward the mountain, and when it gets there, the age of magma begins around the burnt tree.
-- **If the tree wins,** it drinks the lake, its leaves turn gold, and the valley turns to dust. They leave, and the pyramid age begins on the sand, around the dead tree. That happens a little more than half the time.
+- **If people win,** the great tree burns and all its trees come down. They have about two weeks to bury, mend and plant. All that time fire creeps along its dead root toward the mountain, and when it gets there, lava pours back down the same way, and the age of magma begins around the burnt tree.
+- **If the tree wins,** it drinks the lake, its leaves turn gold, and the valley turns to dust. They leave, and the pyramid age begins on the sand, around the dead tree. That happens about two times in three.
 - **It's the deadliest age**, and it always leaves enough people to carry on.
 - **In the sped-up copy** the raid, and anyone caught in the vines, go by slower, or they'd be over in a second or two.
 

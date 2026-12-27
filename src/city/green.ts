@@ -373,8 +373,8 @@ function plot(v: Valley) {
   const last = progress(v) > 0.82
   if (v.seen.includes(`raid${yearOf(v)}`) || (!last && roll(v, 'dare') > 0.34)) return
   v.seen.push(`raid${yearOf(v)}`)
-  // Burning it down twice in a row is less likely.
-  const odds = 0.2 + Math.min(0.14, winters * 0.03) + Math.min(0.12, living(v).length * 0.0016) + w.failed * 0.05 - (v.last === 'fire' ? 0.14 : 0)
+  // The tree wins about two times in three. Burning it down twice in a row is less likely.
+  const odds = 0.07 + Math.min(0.14, winters * 0.03) + Math.min(0.12, living(v).length * 0.0016) + w.failed * 0.05 - (v.last === 'fire' ? 0.14 : 0)
   const who = strong.sort((a, b) => noise(v.hour, 'bold', a.id) - noise(v.hour, 'bold', b.id)).slice(0, Math.min(14, Math.ceil(strong.length * 0.55))).map((p) => p.id)
   const d = far(v)
   const ok = openly(v)
@@ -444,6 +444,8 @@ export const embattled = (v: Valley) => { const w = v.wild; return !!w && (!!w.r
 /** All of it stops at once. */
 /** How much slower a sped-up copy goes by just now, so that the hours that matter can be watched. */
 export const pace = (v: Valley) => (v.wild?.raid ? 0.14 : v.wild?.caught ? 0.35 : 1)
+/** How far lava has come back down the dead root from the mountain, from 0 to 1. */
+export const poured = (v: Valley, hour = v.hour) => { const [f] = v.wild!.flows; return f ? Math.max(0, Math.min(1, (hour - f.from) / 30)) : 0 }
 export function truce(w: Wild) { w.pollen = w.storm = w.seeds = w.sprouts = w.shy = w.caught = w.struck = w.raid = null }
 export const THORNY: Record<string, (v: Valley) => void> = {
   pollen(v) {
