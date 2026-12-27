@@ -128,13 +128,38 @@ export function tread(v: Valley) {
 }
 /** Is there a path to this house, as far as `has` knows? */
 export const joined = (v: Valley, plot: number, has: (key: string) => boolean) => !!v.trails?.some((t) => t.to === `h${plot}` && t.cells.every((_, k) => has(trailKey(t.to, k))))
-/** Every tile of path that has been laid, for whoever is choosing a way. */
-export function trodden(v: Valley, has: (key: string) => boolean, out: Uint8Array) {
-  out.fill(0)
-  for (const t of v.trails ?? []) t.cells.forEach((c, k) => { if (has(trailKey(t.to, k))) out[at(...c)] = 1 })
-}
 /** Every bit of path that ought to be there by now, as `[key, tile]`. The one to a house waits until there's a house. */
 export function laying(v: Valley, has: (key: string) => boolean): [string, Cell][] {
   const built = (to: string) => { const h = to[0] === 'h' ? v.houses.find((o) => `h${o.plot}` === to) : undefined; return !h || has(houseKey(h.plot, h.since)) }
-  return (v.trails ?? []).flatMap((t) => (built(t.to) ? t.cells.map((c, k): [string, Cell] => [trailKey(t.to, k), c]) : []))
+  // From door to door first, and then to everything else.
+  const doors = (t: Trail, k: number) => (t.to[0] === 'h' && k ? 0 : 1)
+  const all = v.trails ?? []
+  return [...all.filter((t, k) => !doors(t, k)), ...all.filter(doors)].flatMap((t) => (built(t.to) ? t.cells.map((c, k): [string, Cell] => [trailKey(t.to, k), c]) : []))
+}
+
+/**
+ * Where there's a path underfoot, or is going to be, for whoever is choosing a
+ * way. Feet make a path as well as hands do: a bit that's still to be made is
+ * in `due`, and it's there as soon as somebody has walked over it.
+ */
+export class Footing {
+  readonly trod = new Uint8Array(N)
+  private due = new Map<number, string[]>()
+  look(v: Valley, has: (key: string) => boolean) {
+    this.trod.fill(0)
+    this.due.clear()
+    for (const [key, c] of laying(v, has)) {
+      const i = at(...c)
+      this.trod[i] = 1
+      if (!has(key)) this.due.set(i, [...(this.due.get(i) ?? []), key])
+    }
+  }
+  /** What somebody has just made by standing here. */
+  under(w: { x: number; y: number; hidden: boolean }): string[] {
+    if (!this.due.size || w.hidden) return []
+    const i = at(Math.round(w.x), Math.round(w.y))
+    const keys = this.due.get(i) ?? []
+    this.due.delete(i)
+    return keys
+  }
 }

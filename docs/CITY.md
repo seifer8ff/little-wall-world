@@ -215,7 +215,7 @@ The children, snowmen, shovels, heaps, lanterns and ice are drawn here. The tree
 The same in every age on land. `trails.ts` decides where they go, and `steps.ts` finds the way for anyone on foot.
 
 - **One network.** Every house, field, quarry, store, woodpile, graveyard and warm spring gets a path to the nearest path there is already. It grows with the town, and there are never two pieces of it.
-- **By hand, and by foot.** Somebody lays each tile. Over the next days it's worn wider and barer. Everyone keeps to it where that isn't much farther.
+- **By hand, and by foot.** Somebody lays each tile, or it comes from people walking over it. Over the next days it's worn wider and barer. Everyone keeps to it where that isn't much farther.
 - **Bridges.** A path that has to cross a canal gets planks, and so does every sixth tile of a canal. People walk around open water.
 - "Footpaths join the houses" is only said once the first four houses really are joined.
 - **In the snow** everyone leaves footprints. Where many have gone they run together into a trodden trail, and new snow slowly fills them.

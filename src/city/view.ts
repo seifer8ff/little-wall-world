@@ -26,7 +26,7 @@ type RGB = [number, number, number]
 const rgb = (c: RGB, m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * m))).join()})`
 const COLORS: Record<string, RGB> = {
   sky: [10, 9, 16], g1: [23, 37, 20], g2: [36, 58, 30], g3: [50, 78, 40], worn: [74, 84, 44], dust: [108, 92, 54], sand: [142, 106, 62], road: [112, 80, 50], lane: [122, 92, 58],
-  dune1: [202, 160, 92], dune2: [193, 151, 86], packed: [172, 131, 76], earth: [150, 111, 66],
+  dune1: [202, 160, 92], dune2: [193, 151, 86], packed: [156, 114, 68], earth: [128, 91, 58],
   debris: [164, 126, 80], soil: [78, 50, 35], dead: [120, 88, 58], bare: [170, 134, 82], stone: [70, 62, 84], deep: [28, 45, 100], shallow: [48, 72, 126],
   plaza: [206, 168, 108], avenue: [228, 192, 126], lawn: [62, 100, 50],
 }
@@ -358,7 +358,7 @@ export class View {
     }
     for (const i of storeTiles(v)) yards.delete(i)
     // Grass at first, then dirt, and after some days hard bare earth.
-    for (const o of v.trails ?? []) { const age = Math.min(1, (v.hour - o.since) / (5 * DAY)); o.cells.forEach((c, k) => { if (crew.has(trailKey(o.to, k))) tread(...c, 1.12, 0.92 + age * 0.3) }) }
+    for (const o of v.trails ?? []) { const age = Math.min(1, (v.hour - o.since) / (5 * DAY)); o.cells.forEach((c, k) => { if (crew.has(trailKey(o.to, k))) tread(...c, 1.12, 1.02 + age * 0.25) }) }
     for (const c of v.lanes) if (crew.has(laneKey(at(...c)))) tread(...c, 1.5, 0.55)
     // The work itself tramples the ground beside the wonder.
     if (v.stones > 0) {

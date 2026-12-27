@@ -9,7 +9,7 @@ import { raging } from './blaze'
 import { Brigade, type Hand, type Ways } from './brigade'
 import { Snowfolk } from './snowfolk'
 import { OPEN as GROUND, PATH, way } from './steps'
-import { laying, trodden } from './trails'
+import { Footing, laying } from './trails'
 import { Woodfolk } from './woodfolk'
 import { DAY, LONG, buried, cleared, crop, depth, famished, harsh, hunger, isSick, living, stormy, wet, years, type Valley } from './sim'
 
@@ -174,7 +174,7 @@ export class Crew {
   /** What has been decided on that nobody has done yet. Things in a line are done in order. `past` is for what was done long ago. */
   private wanted(v: Valley, past = false): Job[] {
     // Nothing new is laid on ground that rubble still covers.
-    const under = new Set(v.fell === null ? [] : v.rubble.map((c) => at(...c)).filter((i) => !this.done.has(clearKey(i))))
+    const under = (this.covered = new Set(v.fell === null ? [] : v.rubble.map((c) => at(...c)).filter((i) => !this.done.has(clearKey(i)))))
     const out: Job[] = []
     const add = (what: What, key: string, [x, y]: Cell, takes: number) => {
       if (this.done.has(key)) return false
@@ -239,8 +239,10 @@ export class Crew {
   /** Canals, moats and pools that have been dug, which people walk around, and canals with nothing over them yet. */
   private water = new Set<number>()
   private ditch = new Set<number>()
+  /** Ground that rubble still lies on. */
+  private covered = new Set<number>()
   /** Where there's a path underfoot. */
-  private trod = new Uint8Array(W * H)
+  private footing = new Footing()
   /** Where planks go over a canal: wherever a path or a road crosses it, and here and there besides, so that it's never much out of anyone's way. */
   private spans(v: Valley): Map<number, [number, number]> {
     const out = new Map<number, [number, number]>()
@@ -250,7 +252,7 @@ export class Crew {
     return out
   }
   private survey(v: Valley) {
-    trodden(v, (key) => this.done.has(key), this.trod)
+    this.footing.look(v, (key) => this.done.has(key))
     for (const i of this.ditch) this.water.delete(i)
     this.ditch.clear()
     v.canals.forEach((c, n) => c.forEach((t, k) => { if (k < v.dug[n] && this.done.has(canalKey(n, k)) && !this.done.has(spanKey(at(...t))) && !this.laid.has(at(...t))) { this.ditch.add(at(...t)); this.water.add(at(...t)) } }))
@@ -351,7 +353,7 @@ export class Crew {
       if (inLake(x, y) || (hot && hot[i]) || v.standing.some((o) => ring(o, x, y) === 0) || (v.stones > 0 && ring(v.site, x, y) === 0) || (!swim && deep(v, x, y))) return 0
       // Through a ditch only where there's no other way at all.
       if (!swim && this.water.has(i)) return this.ditch.has(i) ? 200 : 0
-      return this.trod[i] ? PATH : GROUND
+      return this.footing.trod[i] ? PATH : GROUND
     })
     w.path = path ?? []
     return !!path || (!!v.blaze && !!hot && this.walk(v, w, to, swim, true))
@@ -465,6 +467,8 @@ export class Crew {
       this.match(v, lively)
     }
     for (const w of this.workers) if (drowning(v)) this.flee(v, w, dt); else this.act(v, w, dt * (v.phase === 'gold' ? 1.35 : 1), golden)
+    // Not in a ditch, and not under rubble.
+    for (const w of this.workers) if (!drowning(v) && !this.water.has(at(Math.round(w.x), Math.round(w.y))) && !this.covered.has(at(Math.round(w.x), Math.round(w.y)))) for (const key of this.footing.under(w)) this.done.add(key)
     this.workers = this.workers.filter((w) => !gone.has(w))
     gone.clear()
   }

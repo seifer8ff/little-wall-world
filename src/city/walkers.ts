@@ -3,7 +3,7 @@ import { H, TOP, W, at, type Cell } from '../wonders/land'
 import { Brigade, type Hand, type Ways } from './brigade'
 import { Snowfolk } from './snowfolk'
 import { OPEN as GROUND, PATH, way } from './steps'
-import { trodden } from './trails'
+import { Footing } from './trails'
 import { Woodfolk } from './woodfolk'
 import { PACE, PATIENCE, STORE, abed, houseKey, lookOf, stores } from './crew'
 import { DAY, LONG, crop, harsh, hunger, isSick, living, years, type Valley } from './sim'
@@ -61,7 +61,7 @@ export abstract class Walkers {
   readonly woodfolk: Woodfolk<Walker> = new Woodfolk<Walker>(this.ways)
   readonly snowfolk: Snowfolk<Walker> = new Snowfolk<Walker>(this.ways, this.woodfolk)
   /** Where there's a path underfoot. */
-  private trod = new Uint8Array(N)
+  private footing = new Footing()
   /** Does the water here freeze over? */
   protected freezes = false
   protected now: Valley | null = null
@@ -208,7 +208,7 @@ export abstract class Walkers {
     const heat = this.brigade.hot
     const near = (i: number) => i === goal || (!on && Math.abs((i % W) - gx) + Math.abs(Math.floor(i / W) - gy) === 1)
     const start = at(clampX(Math.round(w.x)), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
-    const { foot, hot, trod } = this
+    const { foot, hot, footing: { trod } } = this
     const path = way(start, [gx, gy], (i) => near(i) && (foot[i] === 1 || i === start), (i, j) => {
       if (this.bars(i, j) || !(foot[j] || (!foot[i] && !hot[j])) || (!through && heat[j] && j !== goal && !heat[start])) return 0
       return (trod[j] ? PATH : GROUND) + this.toll(j)
@@ -365,7 +365,7 @@ export abstract class Walkers {
       if (this.shifted(v) || this.changed || v.blaze || this.sank !== v.fell) { this.survey(v); this.changed = false }
       if (v.fell !== null && this.sank !== v.fell) { this.sank = v.fell; this.crush(v) }
       this.jobs = lively ? this.wanted(v) : []
-      trodden(v, (key) => this.done.has(key), this.trod)
+      this.footing.look(v, (key) => this.done.has(key))
       if (hunger(v) > 0.15) this.lean = v.hour
       else for (const k of this.picked) if (v.hour - this.lean > 20 + noise('regrow', k) * 4 * DAY) { this.picked.delete(k); this.regrown = true }
       if (harsh(v) < 0.5 && this.dark < 0.5) for (const j of this.jobs) {
@@ -377,6 +377,7 @@ export abstract class Walkers {
     }
     this.drift(v, dt)
     for (const w of this.workers) this.act(v, w, dt * (v.phase === 'gold' ? (this.slow > 1 ? 1.35 : 1.6) : 1))
+    for (const w of this.workers) for (const key of this.footing.under(w)) { this.done.add(key); this.changed = true }
     this.workers = this.workers.filter((w) => { if (!gone.has(w)) return true; this.drop(w); return false })
     gone.clear()
   }

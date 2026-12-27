@@ -298,13 +298,14 @@ export class Glaziers extends Walkers {
   /** Everything that has been made, and is out where it can get dirty. */
   private made(v: Valley): string[] {
     const out: string[] = []
-    const trails = (v.trails ?? []).filter((t) => t.cells.length)
+    // Only what leads to a house is worth keeping clean.
+    const trails = (v.trails ?? []).filter((t) => t.cells.length && t.to[0] === 'h')
     for (const t of trails.slice(this.paced)) this.stretch(`p${t.to}`, t.cells)
     this.paced = trails.length
     for (const h of v.houses) if (this.done.has(houseKey(h.plot, h.since))) {
       out.push(`h${h.plot}`)
     }
-    for (const t of v.trails ?? []) for (let k = 0; k < t.cells.length; k += SWEEP) if (this.done.has(trailKey(t.to, k))) out.push(`p${t.to}.${k}`)
+    for (const t of trails) for (let k = 0; k < t.cells.length; k += SWEEP) if (this.done.has(trailKey(t.to, k))) out.push(`p${t.to}.${k}`)
     v.roads.forEach((r, n) => { for (let k = 0; k < r.length; k += SWEEP) if (this.done.has(roadKey(n, k))) out.push(`r${n}.${k}`) })
     v.farms.forEach((f, n) => { if (f.opened !== null) out.push(`f${n}`) })
     if (v.yard.length) out.push('y')

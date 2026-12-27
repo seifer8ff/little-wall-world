@@ -20,7 +20,7 @@ export const ICE: Surface = 2
 const WHITE: RGB[] = [[200, 208, 236], [226, 231, 248], [250, 252, 255]]
 const SHADE: RGB = [160, 170, 212]
 /** A footprint in fresh snow, and in snow that everyone has walked over. */
-const PRINT: RGB[] = [[168, 180, 218], [132, 142, 190]]
+const PRINT: RGB[] = [[134, 146, 196], [104, 112, 168]]
 const INK = 'rgb(44,34,66)'
 const FROZEN: RGB[] = [[140, 156, 212], [168, 182, 228]]
 /** Coats for children and scarves for snowmen, and the lanterns on the tree. */
@@ -153,7 +153,7 @@ export class SnowView {
       if (!kind || kind >= ICE || this.paint[(y >> 1) * GW + (x >> 1)] >>> 24 < 255) return
       const worn = Math.min(1, (tramped[i] += 0.5) / 26)
       eg.fillStyle = rgb(mix(PRINT[0], PRINT[1], worn))
-      if (Math.abs(dx) > Math.abs(dy)) eg.fillRect(x, y, small ? 2 : 3, small ? 1 : 2); else eg.fillRect(x, y, small ? 1 : 2, small ? 2 : 3)
+      if (Math.abs(dx) > Math.abs(dy)) eg.fillRect(x, y, small ? 2 : 4, 2); else eg.fillRect(x, y, 2, small ? 2 : 4)
       this.skated++
     }
     for (const w of crew.workers) if (!w.hidden && !w.chore?.glide && !('boat' in w && w.boat)) walk(w, false)
