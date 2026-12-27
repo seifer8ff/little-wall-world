@@ -2,7 +2,7 @@ import { hash, noise } from '../core/rng'
 import { H, TOP, W, at, type Cell } from '../wonders/land'
 import { canvas, pic, type Pic } from '../view/art'
 import { Shell } from './bubble-view'
-import { fieldKey, houseKey, pathKey, roadKey } from './crew'
+import { fieldKey, houseKey } from './crew'
 import { arch, along, bed, bier, burst, caught, eyes, foe, gardenView, greatTree, grip, grove, lintel, logs, leafy, pod, pollen, portrait, put as stick, rearing, rising, shoot, spikes, splinters, sapling, swing, toppled, tower, wear, type Heart, type Skin } from './green-art'
 import { fortsOf, within } from './fort'
 import { autumn, drowned, frost, level, planOf, poured, yearDay, type Foe } from './green'
@@ -174,15 +174,7 @@ export class GreenView extends LandView<Wardens> {
     const { crew, plan } = this
     const hour = crew.soft
     const word: string[] = new Array(N).fill('')
-    const steps: number[][] = []
-    const trail = (cells: Cell[], key: (k: number) => string, id: string) => cells.forEach(([x, y], k) => {
-      if (!crew.has(key(k))) return
-      const j = k + 1 < cells.length && crew.has(key(k + 1)) ? k + 1 : k
-      steps.push([x + 0.5, y + 0.5, cells[j][0] + 0.5, cells[j][1] + 0.5])
-      for (let b = Math.max(TOP, y - 1); b <= Math.min(H - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(W - 1, x + 1); a++) word[at(a, b)] += `t${id}.${k}${j > k}`
-    })
-    for (const h of v.houses) if (crew.house(houseKey(h.plot, h.since)) >= 0) trail(v.paths[h.plot], (k) => pathKey(h.plot, k), String(h.plot))
-    v.roads.forEach((r, n) => trail(r, (k) => roadKey(n, k), `r${n}`))
+    const steps = this.trod(v, (x, y, r, s) => { for (let b = Math.max(TOP, y - r); b <= Math.min(H - 1, y + r); b++) for (let a = Math.max(0, x - r); a <= Math.min(W - 1, x + r); a++) word[at(a, b)] += s })
     // Snow is drawn over all of this. Here it only takes the color out of the tree's ground.
     const cold = Math.round(frost(v, hour) * 10) / 10
     const fall = Math.round(autumn(v, hour) * 6) / 6
@@ -281,7 +273,7 @@ export class GreenView extends LandView<Wardens> {
         else if (white && !water) q = noise('ws', a >> 1, b >> 1) < o.cold * 0.5 ? null : mix(q, SNOW[1], 0.3 * o.cold)
         if (q) { c = q; plain = false }
         if (sandy && !plain && !water) c = mix(c, SAND[1], 0.5)
-      } else if (trod.length && deep <= 0 && trod.some((s) => seg(x, y, s[0], s[1], s[2], s[3]) < 0.32 + (noise('tr', a >> 1, b >> 1) - 0.5) * 0.12)) { c = noise('ps', a >> 1, b >> 1) > 0.8 ? [150, 122, 92] : [128, 100, 76]; if (white) c = mix(c, SNOW[0], 0.4); plain = false }
+      } else if (trod.length && deep <= 0 && trod.some((s) => seg(x, y, s[0], s[1], s[2], s[3]) < s[4] + 0.02 + (noise('tr', a >> 1, b >> 1) - 0.5) * 0.12)) { c = noise('ps', a >> 1, b >> 1) > 0.8 ? [150, 122, 92] : [128, 100, 76]; if (white) c = mix(c, SNOW[0], 0.4); plain = false }
       if (o.soot && deep <= 0) {
         // One black patch with a brown rim, that shrinks as the grass comes back.
         const [px, py] = [x - 0.5 - tx + 1, y - 0.5 - ty + 1]
@@ -373,6 +365,7 @@ export class GreenView extends LandView<Wardens> {
     for (const h of v.houses) this.homestead(v, h, queue, frame, t, starving, dt)
     view.flames.feed(v, queue, t)
     view.snows.feed(v, queue, t)
+    view.woods.feed(v, queue, t, dt)
     this.yards(v, put)
     this.hearth(v, put, frame, starving)
     if (!crew.lost[at(this.plan.store.x, this.plan.store.y + 1)]) view.larder(v, queue)
@@ -436,17 +429,18 @@ export class GreenView extends LandView<Wardens> {
     return pal
   }
   /** Something that grows. It shrinks away and comes up as something else when what's there changes, but only turns with the seasons. */
-  private show(id: string, x: number, y: number, want: string, size: number, queue: Queue, dt: number, part = 1) {
+  private show(id: string, x: number, y: number, want: string, size: number, queue: Queue, dt: number, part = 1, tree = -1) {
     let s = this.shows.get(id)
     if (!s) this.shows.set(id, (s = { look: want, to: want, t: 1 }))
     const kind = (o: string) => (o ? o.split('|')[0] + (o.split('|')[2] ?? '') : '')
     if (s.to !== want) { if (kind(s.to) === kind(want)) { if (s.look === s.to) s.look = want; s.to = want } else if (s.t >= 1) { s.to = want; s.t = -1 } }
     if (s.t < 1) { s.t = Math.min(1, s.t + (dt / TURN) * 2); if (s.t >= 0 && s.look !== s.to) s.look = s.to }
     const z = Math.round((size * Math.abs(s.t) * part) / 2) * 2
-    if (!s.look || z < 4) return
+    if (!s.look || z < 4) { this.view.woods.hide(tree); return }
     const [tile, pal] = s.look.split('|')
     const g = this.view.g
     const p = pal ? leafy(tile, pal) : pic(tile)
+    if (tree >= 0 && this.view.woods.takes(this.of!, tree, p, x * 16, y * 16, z)) return
     queue.push({ y: y * 16, draw: () => { g.fillStyle = 'rgba(12,8,26,.34)'; g.fillRect(Math.round(x * 16 - z * 0.34), Math.round(y * 16) - 2, Math.round(z * 0.68), 3); g.drawImage(p, Math.round(x * 16 - z / 2), Math.round(y * 16 - z) + 1, z, z) } })
   }
   private growths(v: Valley, queue: Queue, dt: number) {
@@ -456,7 +450,7 @@ export class GreenView extends LandView<Wardens> {
       const i = at(Math.floor(o.x), Math.min(H - 1, Math.floor(o.y)))
       const gone = !crew.stood(k) && !(crew.picked.has(k) && !crew.lost[i])
       const own = this.fieldAt.get(i)
-      this.show(`w${k}`, o.x, o.y, gone || (own && crew.has(fieldKey(...own))) ? '' : o.bush ? (crew.picked.has(k) ? 'A0,1' : `T1,18|${this.dress(v, 'u', k)}`) : `${WOODS[o.look]}|${this.dress(v, o.look === 2 ? 'P' : 'T', k)}`, o.bush ? 18 : o.size, queue, dt)
+      this.show(`w${k}`, o.x, o.y, gone || (own && crew.has(fieldKey(...own))) ? '' : o.bush ? (crew.picked.has(k) ? 'A0,1' : `T1,18|${this.dress(v, 'u', k)}`) : `${WOODS[o.look]}|${this.dress(v, o.look === 2 ? 'P' : 'T', k)}`, o.bush ? 18 : o.size, queue, dt, 1, o.bush ? -1 : i)
     })
     // Thorns, wherever it has the ground.
     plan.thorns.forEach((o, k) => {

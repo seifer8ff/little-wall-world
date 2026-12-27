@@ -3,7 +3,7 @@ import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { DRAWN, canvas, css, pic, type Pic } from '../view/art'
 import { rim } from './bubble'
 import { Shell, portrait, shattered, type Gap } from './bubble-view'
-import { clearKey, fieldKey, houseKey, pathKey, roadKey } from './crew'
+import { clearKey, fieldKey, houseKey } from './crew'
 import { Glaziers, KILN, WALL, bedKey, homeKey, lampKey, mendKey, plankKey, plantKey, raftKey, roofKey, runKey } from './glaziers'
 import { Giant, geyser } from './jets'
 import { GH, GW, LandView, N, PH, PW, cloud, mix, mountains, pack, seg, smooth, type Queue, type RGB } from './land-view'
@@ -294,10 +294,8 @@ export class PollutedView extends LandView<Glaziers> {
     const hour = crew.soft
     const word: string[] = new Array(N).fill('')
     const say = (x: number, y: number, r: number, s: string) => { for (let b = Math.max(TOP, y - r); b <= Math.min(H - 1, y + r); b++) for (let a = Math.max(0, x - r); a <= Math.min(W - 1, x + r); a++) word[at(a, b)] += s }
-    const steps: number[][] = []
-    const trail = (cells: Cell[], key: (k: number) => string, id: string) => cells.forEach(([x, y], k) => { if (!crew.has(key(k))) return; const j = k + 1 < cells.length && crew.has(key(k + 1)) ? k + 1 : k; const dirty = this.dirt(at(x, y)); steps.push([x + 0.5, y + 0.5, cells[j][0] + 0.5, cells[j][1] + 0.5, dirty]); say(x, y, 1, `t${id}.${k}${j > k}${dirty}`) })
-    for (const h of v.houses) if (crew.house(houseKey(h.plot, h.since)) >= 0) trail(v.paths[h.plot], (k) => pathKey(h.plot, k), String(h.plot))
-    v.roads.forEach((r, n) => trail(r, (k) => roadKey(n, k), `r${n}`))
+    // What's out in the poison gets dirty, a stretch at a time.
+    const steps = this.trod(v, say).map((s) => { const dirty = this.dirt(s[5]); say(s[5] % W, Math.floor(s[5] / W), 1, `y${dirty}`); return [s[0], s[1], s[2], s[3], dirty, s[4]] })
     // Poison runs out of the furnace, and lava out of the ground, a tile at a time.
     const flows: number[][] = []
     const line = (cells: Cell[], shown: number, half: number, kind: number, id: string) => cells.forEach(([x, y], k) => {
@@ -366,7 +364,7 @@ export class PollutedView extends LandView<Glaziers> {
       }
       let foul = sure ? dirty : poison(v, x, y, hour, this.arrives[k]) > 0
       if (hole && !foul && Math.hypot(x - p.hole!.x, (y - l.y - 0.8) * 1.5) + (smooth('spill', x, y, 0.8) - 0.5) * 0.9 < 2.5 * hole) foul = true
-      const trod = mySteps.find((s) => seg(x, y, s[0], s[1], s[2], s[3]) < 0.3 + (noise('tr', a >> 1, b >> 1) - 0.5) * 0.12)
+      const trod = mySteps.find((s) => seg(x, y, s[0], s[1], s[2], s[3]) < s[5] + (noise('tr', a >> 1, b >> 1) - 0.5) * 0.12)
       if (foul) {
         const e = Math.abs(((((smooth('rg', x, y, 2.4) * 4.6 + hash('rgx', tx >> 2) % 1) % 1) + 1) % 1) - 0.5) * 2
         c = trod ? (smooth('gp', x, y, 0.7) * 0.7 + noise('gq', a >> 1, b >> 1) * 0.3 < trod[4] / 8 ? toxic.color([104, 88, 74], toxic.where(x, y)) : noise('ps', a >> 1, b >> 1) > 0.8 ? [168, 136, 100] : [146, 114, 84]) : toxic.color(mix([44, 50, 44], [62, 72, 58], tone * 0.5 + (e > 0.5 ? 0.5 : 0)), Math.min(1, toxic.where(x, y) + (e > 0.5 ? 0.3 : 0)))
@@ -490,6 +488,7 @@ export class PollutedView extends LandView<Glaziers> {
     this.rooms(v, queue)
     view.flames.feed(v, queue, t)
     view.snows.feed(v, queue, t)
+    view.woods.feed(v, queue, t, dt)
     this.yards(v, put)
     if (!pooled(v, ...plan.pot)) this.hearth(v, put, frame, starving)
     if (!pooled(v, plan.store.x, plan.store.y)) view.larder(v, queue)
@@ -555,8 +554,10 @@ export class PollutedView extends LandView<Glaziers> {
       if (s.to !== want && s.t >= 1) { s.to = want; s.t = -1 }
       if (s.t < 1) { s.t = Math.min(1, s.t + (dt / TURN) * 2); if (s.t >= 0 && s.look !== s.to) s.look = s.to }
       const z = Math.round((size * (s.look === '=shroom' && size > 30 ? 1.8 : 1) * Math.abs(s.t)) / 2) * 2
-      if (!s.look || z < 4) return
+      const tree = at(Math.floor(x), Math.min(H - 1, Math.floor(y)))
+      if (!s.look || z < 4) { this.view.woods.hide(tree); return }
       const p = this.alive(s.look, x, y)
+      if (k < 1000 && this.view.woods.takes(v, tree, p, x * 16, y * 16, z)) return
       queue.push({ y: y * 16, draw: () => { g.fillStyle = 'rgba(12,8,26,.34)'; g.fillRect(Math.round(x * 16 - z * 0.3), Math.round(y * 16) - 2, Math.round(z * 0.6), 3); g.drawImage(p, Math.round(x * 16 - z / 2), Math.round(y * 16 - z), z, z) } })
     }
     plan.growth.forEach((o, k) => {

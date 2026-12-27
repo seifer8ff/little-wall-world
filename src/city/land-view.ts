@@ -2,8 +2,9 @@ import { hash, noise } from '../core/rng'
 import { H, SIZE, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { ART, Standing } from '../wonders/view'
 import { canvas, pic, type Pic } from '../view/art'
-import { clearKey, fieldKey, graveKey, houseKey, pathKey } from './crew'
+import { clearKey, fieldKey, graveKey, houseKey, roadKey } from './crew'
 import { DAY, crop, living, type Valley } from './sim'
+import { joined, trailKey } from './trails'
 import type { View } from './view'
 import type { Walker, Walkers } from './walkers'
 
@@ -51,7 +52,7 @@ export type Queue = { y: number; draw: () => void }[]
 
 /** What people hold up while they carry it, and what they bring along to each kind of work. */
 const LOADS: Record<string, string> = { pail: '=pail', stone: 'T0,30@BgbhIW', sand: '=sack@NSnN', glass: 'T0,30@BIbB' }
-const BRING: Record<string, string> = { brick: 'T0,30', kiln: 'T0,30', raft: 'T8,28', pane: 'T0,30@BIbB', mend: 'T0,30@BIbB', lantern: '=sack', dike: 'T0,30', fill: 'T0,30', bridge: 'T0,30', house: 'T8,28', raise: 'T8,28', patch: 'T8,28', field: '=sack', scrub: '=pail', plant: '=sack' }
+const BRING: Record<string, string> = { brick: 'T0,30', kiln: 'T0,30', raft: 'T8,28', pane: 'T0,30@BIbB', mend: 'T0,30@BIbB', lantern: '=sack', dike: 'T0,30', fill: 'T0,30', bridge: 'T8,28', stake: 'T8,28', house: 'T8,28', raise: 'T8,28', patch: 'T8,28', field: '=sack', scrub: '=pail', plant: '=sack' }
 
 /** What the ages on foot have in common to draw: ground made of blocks, whatever flows over it, the old wonder coming down, and the people. */
 export abstract class LandView<C extends Walkers = Walkers> {
@@ -119,7 +120,7 @@ export abstract class LandView<C extends Walkers = Walkers> {
     const { crew } = this
     if (what === 'house') { const h = v.houses.find((o) => o.plot === Number(n)); return !!h && crew.house(houseKey(h.plot, h.since)) >= 0 }
     if (what === 'field') return crew.has(fieldKey(Number(n), 0))
-    if (what === 'path') return crew.has(pathKey(Number(n), 0))
+    if (what === 'joined') return v.houses.slice(0, 4).every((h) => joined(v, h.plot, (key) => crew.has(key)))
     if (what === 'quarry') return crew.workers.some((w) => (w.job?.what === 'cut' && w.working) || w.load === 'stone')
     if (what === 'store') return crew.stock === 0
     if (what === 'picked') return crew.picked.size > 3
@@ -159,6 +160,23 @@ export abstract class LandView<C extends Walkers = Walkers> {
     this.g2.putImageData(this.image, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
   }
 
+  /**
+   * Every bit of path and road there is, as lines from tile to tile: both ends,
+   * how wide it is, and which tile it's on. Feet wear a path wider over the days.
+   */
+  protected trod(v: Valley, say: (x: number, y: number, r: number, word: string) => void): number[][] {
+    const { crew } = this
+    const out: number[][] = []
+    const line = (cells: Cell[], key: (k: number) => string, id: string, age: number) => cells.forEach(([x, y], k) => {
+      if (!crew.has(key(k))) return
+      const j = k + 1 < cells.length && crew.has(key(k + 1)) ? k + 1 : k
+      out.push([x + 0.5, y + 0.5, cells[j][0] + 0.5, cells[j][1] + 0.5, 0.2 + age * 0.035, at(x, y)])
+      say(x, y, 1, `t${id}.${k}${j > k}${age}`)
+    })
+    for (const o of v.trails ?? []) line(o.cells, (k) => trailKey(o.to, k), o.to, Math.min(4, Math.floor((v.hour - o.since) / DAY)))
+    v.roads.forEach((r, n) => line(r, (k) => roadKey(n, k), `r${n}`, 3))
+    return out
+  }
   /** Bright rim, and four shades of crust, for the block at this place. */
   protected abstract molten(k: number): readonly number[]
   protected fieldAt = new Map<number, [number, number]>()
@@ -267,7 +285,7 @@ export abstract class LandView<C extends Walkers = Walkers> {
     const [x, y] = [w.x * 16, w.y * 16 - 3]
     queue.push({ y: y + 16, draw: () => {
       this.figure(`C${pose},${w.look}${w.ill ? '@SZWZBZOZYZRzrzbzkz' : ''}`, w, Math.round(x), Math.round(y))
-      const bring = w.load && LOADS[w.load] ? LOADS[w.load] : walking && !w.working && what && w.load !== what ? BRING[what] : ''
+      const bring = w.load && LOADS[w.load] ? LOADS[w.load] : walking && !w.working && what && w.load !== what && !this.crew.woodfolk.empty(w) ? BRING[what] : ''
       if (bring) g.drawImage(pic(bring), Math.round(x) + 3, Math.round(y) - 7, 10, 10)
       if (w.load === 'in' || w.load === 'home') for (let k = 0; k < (w.sacks ?? 1); k++) g.drawImage(pic(w.load === 'in' ? '=crate' : '=sack'), Math.round(x) + 2 + [0, -4, 4][k], Math.round(y) - 9, 12, 12)
       if (w.going) g.drawImage(pic('=sack'), Math.round(x) + 4, Math.round(y) - 8, 11, 11)
@@ -275,6 +293,7 @@ export abstract class LandView<C extends Walkers = Walkers> {
     } })
     this.view.flames.person(w, x, y, queue, t)
     this.view.snows.person(w, x, y, queue, t)
+    this.view.woods.person(_v, w, x, y, queue, t)
     if (w.ill) queue.push({ y: 990, draw: () => { for (let k = 0; k < 4; k++) { const q = (t * 0.45 + k / 4 + n * 0.21) % 1; g.fillStyle = `rgb(${200 - q * 60},${240 - q * 70},100)`; g.fillRect(Math.round(x + 8 + Math.sin(q * 7 + k) * 5), Math.round(y + 4 - q * 24), k % 2 ? 2 : 3, k % 2 ? 2 : 3) } } })
   }
 }

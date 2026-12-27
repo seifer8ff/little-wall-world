@@ -107,6 +107,7 @@ export class SeaView {
     this.crew.onLoss = (w, how) => this.view.losses.push({ x: w.x * 16, y: w.y * 16 - 3, t: 0, look: `C5,${w.look}`, big: 1, how: how === 'swept' || w.swims || w.boat ? 'swept' : 'dies' })
     this.crew.onTear = (x, y) => this.show.tear(v, x, y)
     this.crew.onSwept = (id, x, y) => this.view.losses.push({ x: x * 16, y: y * 16, t: 0, look: `C3,${lookOf(id)}`, big: 1, how: 'swept' })
+    this.crew.onSplash = (x, y, big) => { for (let k = 0; k < (big ? 3 : 1); k++) this.view.splashes.push({ x: Math.round(x * 16 + 8 + (k - 1) * 5 * +big), y: Math.round(y * 16 + 13), t: -k * 0.06 }) }
     this.crew.catchUp(v)
     this.pads = this.lilies(v)
   }
@@ -485,6 +486,14 @@ export class SeaView {
     this.homes(v, queue)
     view.flames.feed(v, queue, t)
     view.snows.feed(v, queue, t)
+    view.woods.feed(v, queue, t, dt)
+    // A trunk going by, low in the water.
+    for (const o of crew.drifts) queue.push({ y: o.y * 16 + 10, draw: () => {
+      const [x, y] = [Math.round(o.x * 16), Math.round(o.y * 16 + Math.sin(t * 1.1 + o.id) * 1.2)]
+      g.fillStyle = 'rgba(8,12,40,.45)'; g.fillRect(x - 1, y + 11, 18, 3)
+      g.drawImage(pic('T8,28'), 0, 0, 16, 12, x, y, 16, 12)
+      g.fillStyle = 'rgba(249,245,239,.6)'; g.fillRect(x - 1 + (Math.floor(t * 1.5) % 2), y + 12, 17, 1)
+    } })
     // What lies about on the planks.
     for (const h of v.houses) if (!crew.stripped(h.plot)) v.plots[h.plot].yard.forEach((o, k) => { if (crew.planks.has(at(o.x, o.y)) && v.hour - h.since > (k + 1) * 14 && crew.house(houseKey(h.plot, h.since)) === 1) put(o.what, o.x * 16, o.y * 16) })
     this.hearth(v, queue, put, frame, starving)
@@ -744,6 +753,7 @@ export class SeaView {
         g.drawImage(pic(`C${bend},${w.look}${w.ill ? '@SZWZBZOZYZRzrzbzkz' : ''}`), 0, 0, 16, 11, at0, -2, 16, 11)
       }
       g.drawImage(pic('=boat'), 0, 0)
+      if (w?.load === 'log') g.drawImage(pic('T8,28'), 5, 2, 11, 11)
       if (w?.load === 'stone') { g.drawImage(pic('T0,30'), 1, 1, 10, 10); g.drawImage(pic('T0,30'), 7, 2, 9, 9) }
       if (w?.load === 'in' || w?.load === 'home') g.drawImage(pic(w.load === 'in' ? '=crate' : '=sack'), 4, -1, 12, 12)
       g.restore()
@@ -771,17 +781,27 @@ export class SeaView {
         g.restore()
         return
       }
+      if (w.swims && w.job?.what === 'swim' && w.working && (w.who + (w.dips ?? 0)) % 2) {
+        // Floating on their back, going nowhere.
+        const bob = Math.round(Math.sin(t * 1.4 + n))
+        g.fillStyle = 'rgba(249,245,239,.7)'
+        g.fillRect(Math.round(x), Math.round(y) + 13 + bob, 16, 1)
+        g.drawImage(pic(`C5,${w.look}`), 0, 6, 16, 9, Math.round(x), Math.round(y) + 5 + bob, 16, 9)
+        return
+      }
       if (w.swims) { g.drawImage(pic(art), 0, 0, 16, 9, Math.round(x), Math.round(y + 6), 16, 9); g.fillStyle = 'rgba(249,245,239,.8)'; g.fillRect(Math.round(x) + 1 + beat, Math.round(y) + 15, 13, 1); return }
       g.drawImage(pic(art), Math.round(x), Math.round(y))
       // Whoever is on the way to a job brings what it takes.
       const what = walking && !w.working ? w.job?.what : undefined
       const bring = what === 'plank' || what === 'beacon' || what === 'weave' || what === 'span' || what === 'house' || what === 'raise' || what === 'boat' ? 'T8,28' : what === 'soil' || what === 'field' ? '=sack' : what === 'plant' ? '=seedling' : ''
-      if (bring) g.drawImage(pic(bring), Math.round(x) + 3, Math.round(y) - 8, 11, 11)
+      if (bring && !this.crew.woodfolk.empty(w)) g.drawImage(pic(bring), Math.round(x) + 3, Math.round(y) - 8, 11, 11)
+      if (w.load === 'log') g.drawImage(pic('T8,28'), Math.round(x) + 2, Math.round(y) - 8, 13, 13)
       if (w.load === 'in' || w.load === 'home') for (let k = 0; k < (w.sacks ?? 1); k++) g.drawImage(pic(w.load === 'in' ? '=crate' : '=sack'), Math.round(x) + 2 + [0, -4, 4][k], Math.round(y) - 9, 12, 12)
       if (w.going) g.drawImage(pic('=sack'), Math.round(x) + 4, Math.round(y) - 8, 11, 11)
     } })
     this.view.flames.person(w, x, y, queue, t)
     this.view.snows.person(w, x, y, queue, t)
+    this.view.woods.person(v, w, x, y, queue, t)
     if (w.ill) queue.push({ y: 990, draw: () => { for (let k = 0; k < 4; k++) { const q = (t * 0.45 + k / 4 + n * 0.21) % 1; g.fillStyle = `rgb(${200 - q * 60},${240 - q * 70},100)`; g.fillRect(Math.round(x + 8 + Math.sin(q * 7 + k) * 5), Math.round(y + 4 - q * 24), k % 2 ? 2 : 3, k % 2 ? 2 : 3) } } })
   }
 

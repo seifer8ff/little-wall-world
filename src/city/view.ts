@@ -10,8 +10,11 @@ import { roofKey } from './glaziers'
 import { PollutedView } from './polluted-view'
 import { Flames } from './flames'
 import { ICE, LAND, ROUGH, SnowView } from './snow-view'
+import { joined, trailKey } from './trails'
+import { hardy } from './wood'
+import { WoodView } from './wood-view'
 import { cover } from './winter'
-import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, pathKey, potAt, raiseKey, roadKey, shrub, storeAt, STORE, storeTiles, type Worker } from './crew'
+import { Crew, canalKey, clearKey, fieldKey, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, potAt, raiseKey, roadKey, shrub, spanKey, storeAt, STORE, storeTiles, type Worker } from './crew'
 import { door, golden, rafts, type Golden } from './layout'
 import { ageOf, DAY, LASTS, LONG, SAND, buried, crop, depth, famished, hauling, hunger, living, night, progress, blizzard, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
@@ -176,6 +179,7 @@ export class View {
     })
     this.flames.begin(v)
     this.snows.begin(v)
+    this.woods.begin()
   }
   private paved = false
   /** The golden city is planned once the graves are known, so it can go around them. */
@@ -192,6 +196,7 @@ export class View {
   readonly green = new GreenView(this)
   readonly flames = new Flames(this)
   readonly snows = new SnowView(this)
+  readonly woods = new WoodView(this)
   smoke(x: number, y: number) { this.flames.wisp(x, y) }
   /** Whoever draws the age this valley is in, if it isn't the first. */
   private age(v: Valley) { const age = ageOf(v); return age === 'land' ? null : age === 'water' ? this.sea : this[age] }
@@ -208,7 +213,7 @@ export class View {
     const crew = this.crew.now
     if (what === 'house') { const h = v.houses.find((o) => o.plot === Number(n)); return !!h && crew.house(houseKey(h.plot, h.since)) >= 0 }
     if (what === 'field') return crew.has(fieldKey(Number(n), 0))
-    if (what === 'path') return crew.has(pathKey(Number(n), 0))
+    if (what === 'joined') return v.houses.slice(0, 4).every((h) => joined(v, h.plot, (key) => crew.has(key)))
     if (what === 'quarry') return v.roads.some((r, k) => crew.has(roadKey(k, r.length - 1)))
     if (what === 'climb') return crew.climbed
     if (what === 'alight') return crew.brigade.caught
@@ -250,7 +255,7 @@ export class View {
     }
   }
 
-  private tile(v: Valley, i: number, wave: number, yards: Map<number, string>, worn: Float32Array, near: Float32Array, cold: number): string {
+  private tile(v: Valley, i: number, wave: number, yards: Map<number, string>, worn: Float32Array, cold: number): string {
     const x = i % W
     const y = Math.floor(i / W)
     const n = noise(v.seed, 'look', i)
@@ -277,14 +282,15 @@ export class View {
       return `${t}|${t === 'lawn' ? (n < 0.4 ? 'A0,1' : '') : ''}`
     }
     const own = this.owner[i]
+    const lush = noise(v.seed, 'shade', x >> 2, y >> 1) + (n - 0.5) * 0.12
+    const shade = lush < 0.4 ? 'g3' : lush < 0.86 ? 'g2' : 'g1'
     const days = v.hour / DAY
     // Grass wears away only where people walk. Nothing is cleared in a square.
     const wear = worn[i] ? worn[i] + (noise('wear', i) - 0.5) * 0.36 + (noise('patch', x >> 1, y >> 1) - 0.5) * 0.2 : 0
     const ground = dry ? (wear > 0.86 ? 'earth' : wear > 0.62 ? 'packed' : wear > 0.36 ? 'dune2' : '') : wear > 0.86 ? 'sand' : wear > 0.62 ? 'dust' : wear > 0.36 ? 'worn' : ''
     const drift = noise('dune', Math.floor((x + y * 2) / 5), y >> 1) < 0.55 ? '1' : '2'
     const ditch = this.canal.get(i)
-    const bridge = own?.[0] === 'road' || own?.[0] === 'lane'
-    if (ditch && crew.has(canalKey(...ditch)) && !buried(v, i)) return bridge ? 'deep|T4,26' : `deep|${n < 0.5 ? ripple : ''}`
+    if (ditch && crew.has(canalKey(...ditch)) && !buried(v, i)) return crew.has(spanKey(i)) ? 'deep|T4,26' : `deep|${n < 0.5 ? ripple : ''}`
     if (own?.[0] !== 'quarry' && buried(v, i)) return `dune1|${n < 0.6 ? 'T2,29@kn' : n < 0.85 ? 'T2,29@kN' : 'T0,29@kn'}`
     const thing = yards.get(i)
     if (this.cover.has(i) && !crew.has(clearKey(i))) {
@@ -294,6 +300,7 @@ export class View {
     if (own?.[0] === 'quarry' && v.stones > 0) return `stone|${n < 0.6 ? 'T0,30' : 'T3,23'}`
     if (own?.[0] === 'road' && crew.has(roadKey(own[1], own[2]))) return `road|${n < 0.55 ? 'T8,30' : ''}`
     if (own?.[0] === 'lane' && crew.has(laneKey(i))) return `lane|${n < 0.2 ? 'T6,30' : ''}`
+    if (!buried(v, i) && this.wooded.has(i)) { const tree = this.wood(v, i, dry); if (tree) return `${ground || (dry ? `dune${drift}` : shade)}|${tree}` }
     // Even the gardens are eaten, down to the roots.
     if (thing && crew.picked.has(i)) return `${ground || 'bare'}|T1,30@kr`
     if (thing) return `${ground || (dry ? 'dune1' : 'g3')}|${dry ? (DESERT[thing] ?? thing) : thing}`
@@ -311,25 +318,30 @@ export class View {
       if (crew.picked.has(i) && !ground) return lakeside(i) || bank ? `bare|${n < 0.45 ? 'T1,30@kr' : n < 0.8 ? 'T0,29@kr' : ''}` : `dune${drift}|T1,30@kn`
       if ((bank && !own && ground !== 'earth') || (lakeside(i) && !ground)) return `g3|${n < 0.24 ? 'T0,18' : n < 0.6 ? 'A0,1' : n < 0.78 ? 'T1,18' : ''}`
       if (ground) return `${ground}|${n > 0.8 ? 'T1,29@kn' : n > 0.5 ? 'T0,29@kn' : ''}`
-      if (this.wood(v, i, n) && near[i] > 2.5 && noise('tree', i) < 0.42 * Math.max(0.2, 1 - days / 40 / LONG)) return `dune${drift}|${n < 0.4 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T4,18'}`
       const plant = shrub(v, i) ? noise(v.seed, 'plant', i) : 1
       const band = noise('band', Math.floor((x - y) / 3), (x + y) >> 3)
       const mark = band < 0.42 ? (n < 0.55 ? 'T2,29@kn' : n < 0.8 ? 'T2,29@kN' : 'T1,30@kn') : n < 0.4 ? 'T0,29@kn' : n < 0.5 ? 'T1,29@kN' : n < 0.62 ? 'T1,30@kn' : ''
       return `dune${drift}|${plant < 0.035 ? 'T6,3' : plant < 0.06 ? 'T7,3' : mark}`
     }
     if (ground) return `${ground}|${ground === 'worn' && n < 0.3 ? 'A0,1' : ''}`
-    const deep = noise(v.seed, 'shade', x >> 2, y >> 1) + (n - 0.5) * 0.12
-    const shade = deep < 0.4 ? 'g3' : deep < 0.86 ? 'g2' : 'g1'
-    if (this.wood(v, i, n)) return `${shade}|T4,${19 + (hash(i) % 3)}`
     return `${shade}|${n < 0.24 ? 'A0,1' : n < 0.3 ? 'T1,18' : ''}`
   }
-  private wood(v: Valley, i: number, _n: number) { return noise(v.seed, 'wood', (i % W) >> 2, Math.floor(i / W) >> 1) < 0.6 && noise('tree', i) < 0.5 }
+  /** The tree on this tile, if there's one standing: green, or gray and bare once the sand has come. */
+  private wood(v: Valley, i: number, dry: boolean): string {
+    if (dry && !hardy(i)) { this.woods.hide(i); return '' }
+    const n = noise(v.seed, 'look', i)
+    const name = dry ? (n < 0.4 ? 'T1,20' : n < 0.75 ? 'T0,20' : 'T4,18') : `T4,${19 + (hash(i) % 3)}`
+    this.woods.look(i, pic(name), (i % W) * 16 + 8, Math.floor(i / W) * 16 + 16, 16)
+    return this.woods.standing(v, i) === 1 ? name : ''
+  }
 
+  /** Every tile where there's a tree, or was one. */
+  private wooded = new Set<number>()
   private ground(v: Valley, now: number) {
+    if (this.wooded.size !== (v.wood?.trees.length ?? 0)) this.wooded = new Set(v.wood?.trees.map((t) => t.i))
     const wave = Math.floor(now / 900) % 2
     const yards = new Map<number, string>()
     const worn = new Float32Array(W * H)
-    const near = new Float32Array(W * H).fill(99)
     const tread = (cx: number, cy: number, reach: number, strength: number) => {
       for (let y = Math.max(TOP, Math.floor(cy - reach)); y <= Math.min(H - 1, cy + reach); y++) for (let x = Math.max(0, Math.floor(cx - reach)); x <= Math.min(W - 1, cx + reach); x++) {
         const d = Math.hypot(x - cx, y - cy) / reach
@@ -343,10 +355,10 @@ export class View {
       const lived = Math.min(1, (v.hour - h.since) / (2 * DAY))
       tread(p.x + 0.5, p.y + 1.6, 2.2, 0.4 + 0.28 * lived)
       p.yard.forEach((o, n) => { if (lived > (n + 1) / (p.yard.length + 1)) yards.set(at(o.x, o.y), o.what) })
-      v.paths[h.plot].forEach((c, k) => { if (crew.has(pathKey(h.plot, k))) tread(...c, 1.05, 0.86) })
-      for (let y = Math.max(TOP, p.y - 3); y < Math.min(H, p.y + 5); y++) for (let x = Math.max(0, p.x - 3); x < Math.min(W, p.x + 5); x++) near[at(x, y)] = Math.min(near[at(x, y)], Math.hypot(x - p.x - 0.5, y - p.y - 0.5))
     }
     for (const i of storeTiles(v)) yards.delete(i)
+    // Grass at first, then dirt, and after some days hard bare earth.
+    for (const o of v.trails ?? []) { const age = Math.min(1, (v.hour - o.since) / (5 * DAY)); o.cells.forEach((c, k) => { if (crew.has(trailKey(o.to, k))) tread(...c, 1.12, 0.92 + age * 0.3) }) }
     for (const c of v.lanes) if (crew.has(laneKey(at(...c)))) tread(...c, 1.5, 0.55)
     // The work itself tramples the ground beside the wonder.
     if (v.stones > 0) {
@@ -356,7 +368,7 @@ export class View {
     const cold = snow(v)
     const g = this.lg
     for (let i = 0; i < W * H; i++) {
-      const key = this.tile(v, i, wave, yards, worn, near, cold)
+      const key = this.tile(v, i, wave, yards, worn, cold)
       if (key === this.keys[i]) continue
       const [base, art] = key.split('|')
       const x = (i % W) * 16
@@ -409,7 +421,7 @@ export class View {
   private scene(v: Valley, now: number, haste: number, slow: number, clock: number | null) {
     const age = this.age(v)
     if (age) {
-      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; age.begin(v); this.flames.begin(v); this.snows.begin(v) }
+      if (v !== this.valley) { this.valley = v; this.falling = []; this.puffs = []; this.losses = []; this.billows = []; this.splashes = []; this.washed = this.flat = v.hour; this.ruins.clear(); this.crows = 0; this.mist.dataset.on = ''; this.thick.fill(0); this.clouds = this.gloom = this.gold = 0; age.begin(v); this.woods.begin(); this.flames.begin(v); this.snows.begin(v) }
       this.hour = clock === null ? 12 : clock % DAY
       this.dark += (night(this.hour) - this.dark) * Math.min(1, Math.max(0, now - this.last) / 700)
       this.lamps = []
@@ -463,6 +475,7 @@ export class View {
     for (const h of v.houses) this.house(v, h, queue, frame, t, starving)
     this.flames.feed(v, queue, t)
     this.snows.feed(v, queue, t)
+    this.woods.feed(v, queue, t, dt)
     this.crew.now.workers.forEach((w, n) => {
       if (w.hidden) return
       const beat = (frame + n) % 2
@@ -484,6 +497,8 @@ export class View {
       else put(art, x, y)
       this.flames.person(w, x, y, queue, t)
       this.snows.person(w, x, y, queue, t)
+      this.woods.person(v, w, x, y, queue, t)
+      if (w.path.length && !w.working && w.job && /^(house|patch|bridge)$/.test(w.job.what) && !this.crew.now.woodfolk.empty(w)) queue.push({ y: y + 15.5, draw: () => g.drawImage(pic('T8,28'), Math.round(x) + 3, Math.round(y) - 7, 11, 11) })
       if (w.load) queue.push({ y: y + 15.5, draw: () => { for (let k = 0; k < (w.sacks ?? 1); k++) g.drawImage(pic('=sack'), Math.round(x) + 2 + [0, -4, 4][k], Math.round(y) - 9 - (k ? 0 : (w.sacks ?? 1) > 1 ? 6 : 0), 13, 13) } })
       if (w.ill) queue.push({ y: 990, draw: () => {
         for (let k = 0; k < 4; k++) {

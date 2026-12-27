@@ -2,7 +2,7 @@ import { hash, noise } from '../core/rng'
 import { H, TOP, W, at, type Cell } from '../wonders/land'
 import { Standing, building } from '../wonders/view'
 import { COLOR, DRAWN, canvas, css, pic, type Pic } from '../view/art'
-import { clearKey, fieldKey, houseKey, pathKey, roadKey } from './crew'
+import { clearKey, fieldKey, houseKey } from './crew'
 import { Diggers, bridgeKey, digKey, dikeKey, fillKey, raiseKey, sweepKey } from './diggers'
 import { ashen, ashy, capAt, dusted, planOf } from './magma'
 import { GH, GW, LandView, N, PH, PW, mix, pack, seg, smooth, type Queue } from './land-view'
@@ -203,10 +203,7 @@ export class MagmaView extends LandView<Diggers> {
     const soil: [number, number, number, number][] = []
     for (const h of built) { const p = v.plots[h.plot]; soil.push([p.x + 1, p.y + 1.4, 2.1, 1.35]); say(p.x, p.y, 3, `h${h.plot}`) }
     plan.homes.forEach(([x, y], k) => { if (crew.house(raiseKey(k)) >= 0) { soil.push([x + 1, y + 1.4, 2, 1.25]); say(Math.floor(x), Math.floor(y), 3, `g${k}`) } })
-    const steps: [number, number, number, number][] = []
-    const trail = (cells: Cell[], key: (k: number) => string, id: string) => cells.forEach(([x, y], k) => { if (!crew.has(key(k))) return; const j = k + 1 < cells.length && crew.has(key(k + 1)) ? k + 1 : k; steps.push([x + 0.5, y + 0.5, cells[j][0] + 0.5, cells[j][1] + 0.5]); say(x, y, 1, `t${id}.${k}${j > k}`) })
-    for (const h of built) trail(v.paths[h.plot], (k) => pathKey(h.plot, k), String(h.plot))
-    v.roads.forEach((r, n) => trail(r, (k) => roadKey(n, k), `r${n}`))
+    const steps = this.trod(v, say)
     const moss: [number, number, number, number][] = []
     plan.springs.forEach(([x, y], k) => {
       const o = m.open[k]
@@ -239,7 +236,7 @@ export class MagmaView extends LandView<Diggers> {
     }
     if (any) { this.warm = []; for (let k = 0; k < GW * GH; k++) if (this.deep[k] < 0) this.warm.push(k); this.flowed = -9; this.g2.putImageData(this.image, 0, 0) }
   }
-  private tile(tx: number, ty: number, sea: boolean, gritty: number, flows: [number, number, number, number, number][], soil: number[][], steps: [number, number, number, number][], moss: number[][], crack: [number, number, number, number][], husks: number, dark: number) {
+  private tile(tx: number, ty: number, sea: boolean, gritty: number, flows: [number, number, number, number, number][], soil: number[][], steps: number[][], moss: number[][], crack: [number, number, number, number][], husks: number, dark: number) {
     const close = (r: number[], far: number) => Math.abs(r[0] - tx - 0.5) < r[2] + far && Math.abs(r[1] - ty - 0.5) < r[3] + far
     const beside = (s: number[]) => Math.min(s[0], s[2]) < tx + 1.6 && Math.max(s[0], s[2]) > tx - 0.6 && Math.min(s[1], s[3]) < ty + 1.6 && Math.max(s[1], s[3]) > ty - 0.6
     const [mySoil, myMoss, mySteps, myCrack] = [soil.filter((r) => close(r, 0.7)), moss.filter((r) => close(r, 0.7)), steps.filter(beside), crack.filter(beside)]
@@ -262,7 +259,7 @@ export class MagmaView extends LandView<Diggers> {
       }
       for (const [cx, cy, rx, ry] of mySoil) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + (noise('so', a >> 1, b >> 1) - 0.5) * 0.35 < 1 && l > 0.45) c = mix(SOIL[0], SOIL[1], tone)
       for (const [cx, cy, rx, ry] of myMoss) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + (noise('mo', a >> 1, b >> 1) - 0.5) * 0.5 < 1 && l > 0.42) { c = mix(MOSS[0], MOSS[1], noise('mg', a >> 1, b >> 1) * 0.6 + tone * 0.4); if (dark) c = mix(c, [66, 64, 76], dark) }
-      for (const s of mySteps) if (seg(x, y, ...s) < 0.27 + noise('tr', a >> 1, b >> 1) * 0.12 && l > 0.3) c = [98, 92, 106]
+      for (const s of mySteps) if (seg(x, y, s[0], s[1], s[2], s[3]) < s[4] + noise('tr', a >> 1, b >> 1) * 0.12 && l > 0.3) c = [98, 92, 106]
       // Ash and snow lie in drifts with ragged edges.
       if (gritty) { const q = gritty * 1.12 - smooth('ashes', x, y, 1.7) * 0.66 - noise('ash', a >> 1, b >> 1) * 0.34; if (q > 0) c = mix(c, mix(ASH[0], ASH[1], tone), q > 0.12 ? 0.86 : 0.6) }
       const s = hash('sp', a, b) % 40
@@ -365,6 +362,7 @@ export class MagmaView extends LandView<Diggers> {
     this.homes(v, queue)
     view.flames.feed(v, queue, t)
     view.snows.feed(v, queue, t)
+    view.woods.feed(v, queue, t, dt)
     this.yards(v, put)
     this.hearth(v, put, frame, starving)
     view.larder(v, queue)

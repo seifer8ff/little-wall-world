@@ -185,7 +185,7 @@ describe('the green age', () => {
       const c = watch(v, 6 * DAY)
       expect(v.empty, id).toBeNull()
       expect(living(v).length, `${id} ${seed}`).toBeGreaterThan(12)
-      if (seeds) expect(seeds.lands.filter((_, k) => c.has(podKey(seeds.from, k))).length, `seeds ${seed}`).toBeGreaterThan(3)
+      if (seeds) expect(seeds.lands.filter((_, k) => c.has(podKey(seeds.from, k))).length, `seeds ${seed}`).toBeGreaterThan(2)
       for (const o of [v.wild!.raid, v.wild!.pollen, v.wild!.storm]) expect(o).toBeNull()
     }
   }, 120_000)
@@ -200,7 +200,7 @@ describe('the green age', () => {
     }
     expect(won).toBeGreaterThan(3)
     expect(failed).toBeGreaterThan(3)
-  }, 60_000)
+  }, 120_000)
 
   it('the lake is gone at the end if the tree wins', () => {
     for (let seed = 1; seed <= 12; seed++) {

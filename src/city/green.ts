@@ -456,7 +456,7 @@ export function wild(v: Valley): Phase | null {
 /** Anything on the go that shouldn't be made worse? */
 export const embattled = (v: Valley) => { const w = v.wild; return !!w && (!!w.raid || !!w.pollen || !!w.storm || !!w.seeds || !!w.sprouts || up(v).some((f) => f.at !== undefined)) }
 /** How much slower a sped-up copy goes by just now, so that the hours that matter can be watched. */
-export const pace = (v: Valley) => (v.wild?.raid ? 0.14 : v.wild?.fort && v.hour < v.wild.fort.since[v.wild.fort.ring] + WALLED ? 0.35 : v.wild && (v.wild.caught || v.wild.foes.some((f) => f.kind === 'turned' && v.hour < f.from + 5)) ? 0.35 : 1)
+export const pace = (v: Valley) => (v.wild?.raid ? 0.14 : v.wild?.fort && v.hour < v.wild.fort.since[v.wild.fort.ring] + WALLED ? 0.35 : v.wild && (v.wild.caught || v.wild.foes.some((f) => f.kind === 'turned' && v.hour < f.from + 5)) ? 0.35 : v.sea && v.phase === 'gold' ? 0.4 : 1)
 /** How far lava has come back down the dead root from the mountain, from 0 to 1. */
 export const poured = (v: Valley, hour = v.hour) => { const [f] = v.wild!.flows; return f ? Math.max(0, Math.min(1, (hour - f.from) / 30)) : 0 }
 /** All of it stops at once. */

@@ -1,10 +1,11 @@
 import { raging } from './blaze'
 import { noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
-import { clearKey, fieldKey, graveKey, houseKey, patchKey, pathKey, roadKey } from './crew'
+import { clearKey, fieldKey, graveKey, houseKey, patchKey, roadKey } from './crew'
 import { FESTIVAL, LETS, ashen, ashy, capAt, lava, planOf } from './magma'
 import type { MagmaPlan } from './magma-plan'
 import { DAY, cleared, famished, harsh, hauling, living, type Valley } from './sim'
+import { laying } from './trails'
 import { HOUSE, N, Walkers, type Task, type Walker, type What } from './walkers'
 
 export const dikeKey = (from: number, i: number) => `k${from}:${i}`
@@ -118,8 +119,8 @@ export class Diggers extends Walkers {
       if (golden && this.stripped(h.plot)) continue
       add('house', houseKey(h.plot, h.since), door, 3, true)
       if (!h.worn && v.again) add('patch', patchKey(h.plot, v.again), door, 2, true)
-      if (this.done.has(houseKey(h.plot, h.since)) || past) some(v.paths[h.plot].map((c, k) => ['path', pathKey(h.plot, k), c, 0.3]), 3)
     }
+    some(laying(v, (key) => past || this.done.has(key)).map(([key, c]) => ['path', key, c, 0.3]), 5)
     v.farms.forEach((f, n) => { if (f.opened !== null) some(f.cells.slice(0, Math.floor((v.hour - f.opened) / 3) + 1).map((c, k) => ['field', fieldKey(n, k), c, 0.8]), 2) })
     graves()
     if (!golden) return out

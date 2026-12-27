@@ -10,7 +10,7 @@
     "build": "npm run gen && npm run check && vite build && vite build --config vite.rules.ts",
     "preview": "vite preview --host",
     "check": "tsc -p tsconfig.sim.json && tsc -p tsconfig.json",
-    "test": "npm run gen && vitest run city water magma polluted green fire wonders --maxWorkers=100%",
+    "test": "npm run gen && vitest run city water magma polluted green fire winter wonders --maxWorkers=100%",
     "test:all": "npm run gen && vitest run --maxWorkers=100%",
     "sim": "npm run gen --silent && tsx tools/sim.ts",
     "deploy": "npm run build && node tools/deploy.mjs",

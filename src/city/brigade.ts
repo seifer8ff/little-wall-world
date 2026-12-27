@@ -3,6 +3,7 @@ import { W, at, type Cell } from '../wonders/land'
 import { flames } from './blaze'
 import { harsh, living, type Valley } from './sim'
 import type { Chore } from './snowfolk'
+import type { Timber } from './woodfolk'
 
 /** What fighting a fire needs to know about someone, in either age. */
 export interface Hand {
@@ -10,6 +11,8 @@ export interface Hand {
   x: number
   y: number
   path: Cell[]
+  /** How each step of it is made, where that isn't always on foot. */
+  how?: string[]
   busy: number
   working: boolean
   hidden: boolean
@@ -18,6 +21,8 @@ export interface Hand {
   leaving?: boolean
   /** What they're doing in the snow. */
   chore?: Chore
+  /** What they're doing with wood. */
+  timber?: Timber
   /** Seconds since their clothes caught fire. */
   ablaze?: number
   /** They've jumped into the water, and haven't climbed out yet. */
@@ -117,7 +122,7 @@ export class Brigade<T extends Hand> {
       if (out) this.start(out)
     }
   }
-  private start(w: T) { this.ways.drop(w); w.chore = undefined; w.hidden = false; w.leaving = false; w.ablaze = 0; w.bucket = undefined; w.busy = 0; this.caught = true }
+  private start(w: T) { this.ways.drop(w); w.chore = w.timber = undefined; w.hidden = false; w.leaving = false; w.ablaze = 0; w.bucket = undefined; w.busy = 0; this.caught = true }
   private close(cells: Cell[], w: T): Cell | null { return cells.length ? cells.reduce((a, b) => (Math.hypot(b[0] - w.x, b[1] - w.y) < Math.hypot(a[0] - w.x, a[1] - w.y) ? b : a)) : null }
 
   /** True if the fire is all this person has on their mind. */

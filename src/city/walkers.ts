@@ -2,6 +2,9 @@ import { noise } from '../core/rng'
 import { H, TOP, W, at, type Cell } from '../wonders/land'
 import { Brigade, type Hand, type Ways } from './brigade'
 import { Snowfolk } from './snowfolk'
+import { OPEN as GROUND, PATH, way } from './steps'
+import { trodden } from './trails'
+import { Woodfolk } from './woodfolk'
 import { PACE, PATIENCE, STORE, abed, houseKey, lookOf, stores } from './crew'
 import { DAY, LONG, crop, harsh, hunger, isSick, living, years, type Valley } from './sim'
 
@@ -31,7 +34,7 @@ const TALL = [[0, 1], [0, -1], [1, 0], [-1, 0]]
 export const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 export const N = W * H
 /** How much sooner some work is taken on, in tiles it's worth walking for it. */
-const FIRST: Partial<Record<What, number>> = { house: 5, raise: 5, open: 5, strip: 3, bridge: 3, kiln: 5 }
+const FIRST: Partial<Record<What, number>> = { house: 5, raise: 5, path: 3, open: 5, strip: 3, bridge: 3, kiln: 5 }
 const clampX = (x: number) => Math.max(0, Math.min(W - 1, x))
 
 export abstract class Walkers {
@@ -55,7 +58,10 @@ export abstract class Walkers {
     sandy: true,
   }
   readonly brigade: Brigade<Walker> = new Brigade<Walker>(this.ways)
-  readonly snowfolk: Snowfolk<Walker> = new Snowfolk<Walker>(this.ways)
+  readonly woodfolk: Woodfolk<Walker> = new Woodfolk<Walker>(this.ways)
+  readonly snowfolk: Snowfolk<Walker> = new Snowfolk<Walker>(this.ways, this.woodfolk)
+  /** Where there's a path underfoot. */
+  private trod = new Uint8Array(N)
   /** Does the water here freeze over? */
   protected freezes = false
   protected now: Valley | null = null
@@ -125,8 +131,8 @@ export abstract class Walkers {
   protected finished(_v: Valley, _w: Walker, _j: Task) {}
   /** Is there a wall between these two tiles? */
   protected bars(_i: number, _j: number) { return false }
-  /** How much further a step onto this tile counts as, for whoever is choosing a way. */
-  protected toll(_i: number) { return 1 }
+  /** How much harder a step onto this tile is, for whoever is choosing a way. */
+  protected toll(_i: number) { return 0 }
   /** What becomes of someone who has died, if they aren't just seen to die. */
   protected fate(_w: Walker): 'stays' | 'gone' | null { return null }
   /** Is this person too weak to keep up? */
@@ -185,13 +191,13 @@ export abstract class Walkers {
     }
     this.settle(v, jump)
     this.survey(v)
-    if (jump && this.skipped) { this.skipped = false; this.snowfolk.skip(v) }
+    if (jump && this.skipped) { this.skipped = false; this.snowfolk.skip(v); this.woodfolk.skip(v) }
     this.waiting.clear()
     this.taken.clear()
     this.begun.clear()
     this.rested.clear()
     this.jobs = []
-    for (const w of this.workers) { w.chore = undefined; w.job = null; w.working = false; w.busy = 0; w.path = [] }
+    for (const w of this.workers) { w.chore = w.timber = undefined; w.job = null; w.working = false; w.busy = 0; w.path = [] }
     if (jump && this.workers.some((w) => !w.hidden && !this.foot[at(Math.round(Math.max(0, Math.min(W - 1, w.x))), Math.round(w.y))])) this.workers = []
   }
 
@@ -202,39 +208,17 @@ export abstract class Walkers {
     const heat = this.brigade.hot
     const near = (i: number) => i === goal || (!on && Math.abs((i % W) - gx) + Math.abs(Math.floor(i / W) - gy) === 1)
     const start = at(clampX(Math.round(w.x)), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
-    BACK.fill(-2)
-    BACK[start] = -1
-    COST.fill(9e4)
-    COST[start] = 0
-    const rows: number[][] = [[start]]
-    let found = -1
-    // The cheapest way comes first: tiles are looked at in order of how far they are, tolls included.
-    for (let far = 0, n = 0; far < rows.length; n++) {
-      const row = rows[far]
-      if (!row || n >= row.length) { far++; n = -1; continue }
-      const i = row[n]
-      if (COST[i] < far) continue
-      if (near(i) && (this.foot[i] || i === start)) { found = i; break }
-      const x = i % W
-      const y = Math.floor(i / W)
-      for (const [dx, dy] of Math.abs(gx - x) > Math.abs(gy - y) ? SIDES : TALL) {
-        const [a, b] = [x + dx, y + dy]
-        if (a < 0 || a >= W || b < TOP || b >= H) continue
-        const j = at(a, b)
-        const cost = far + this.toll(j)
-        if (COST[j] <= cost || this.bars(i, j) || !(this.foot[j] || (!this.foot[i] && !this.hot[j])) || (!through && heat[j] && j !== goal && !heat[start])) continue
-        BACK[j] = i
-        COST[j] = cost;
-        (rows[cost] ??= []).push(j)
-      }
-    }
-    if (found < 0) return !through && !!this.now?.blaze && this.go(w, [gx, gy], on, true)
-    w.path = []
-    for (let s = found; s !== start; s = BACK[s]) w.path.unshift([s % W, Math.floor(s / W)])
+    const { foot, hot, trod } = this
+    const path = way(start, [gx, gy], (i) => near(i) && (foot[i] === 1 || i === start), (i, j) => {
+      if (this.bars(i, j) || !(foot[j] || (!foot[i] && !hot[j])) || (!through && heat[j] && j !== goal && !heat[start])) return 0
+      return (trod[j] ? PATH : GROUND) + this.toll(j)
+    })
+    if (!path) return !through && !!this.now?.blaze && this.go(w, [gx, gy], on, true)
+    w.path = path
     return true
   }
   protected drop(w: Walker) {
-    w.chore = undefined
+    w.chore = w.timber = undefined
     if (w.job) {
       const from = this.begun.get(w.job.key)
       if (from !== undefined) { this.rested.set(w.job.key, Math.min(1, (this.clock - from) / (3 * this.slow))); this.begun.delete(w.job.key) }
@@ -332,13 +316,14 @@ export abstract class Walkers {
   }
   /** Takes on whatever is nearest and has waited longest. */
   protected work(w: Walker): boolean {
-    const mine = w.ill ? [] : this.jobs.filter((j) => !this.taken.has(j.key) && !this.done.has(j.key))
+    const mine = w.ill ? [] : this.jobs.filter((j) => !this.taken.has(j.key) && !this.done.has(j.key) && this.woodfolk.ready(this.now!, j.what))
     const cost = (j: Task) => Math.hypot(j.x - w.x, j.y - w.y) - (this.waiting.get(j.key) ?? 0) * 1.2 - (this.urgent(j.what) ? 60 : this.eager(j.what))
     mine.sort((a, b) => cost(a) - cost(b))
     for (const job of mine.slice(0, 4)) {
-      if (!this.go(w, [job.x, job.y], job.on)) continue
+      if (!this.woodfolk.by(this.now!, w, job.what, () => this.go(w, [job.x, job.y], job.on))) continue
       this.taken.add(job.key)
       w.job = job
+      this.woodfolk.sets(w, job)
       return true
     }
     return false
@@ -371,6 +356,8 @@ export abstract class Walkers {
     this.brigade.look(v, dt)
     this.snowfolk.slow = this.slow
     this.snowfolk.look(v, dt, this.soft, this.dark)
+    this.woodfolk.slow = this.slow
+    this.woodfolk.look(v, dt, this.soft, this.dark)
     const lively = v.empty === null && !this.idle(v)
     if (this.clock - this.looked > 0.3) {
       const passed = this.clock - Math.max(0, this.looked)
@@ -378,6 +365,7 @@ export abstract class Walkers {
       if (this.shifted(v) || this.changed || v.blaze || this.sank !== v.fell) { this.survey(v); this.changed = false }
       if (v.fell !== null && this.sank !== v.fell) { this.sank = v.fell; this.crush(v) }
       this.jobs = lively ? this.wanted(v) : []
+      trodden(v, (key) => this.done.has(key), this.trod)
       if (hunger(v) > 0.15) this.lean = v.hour
       else for (const k of this.picked) if (v.hour - this.lean > 20 + noise('regrow', k) * 4 * DAY) { this.picked.delete(k); this.regrown = true }
       if (harsh(v) < 0.5 && this.dark < 0.5) for (const j of this.jobs) {
@@ -458,7 +446,7 @@ export abstract class Walkers {
     for (const w of this.workers) {
       if (w.going) continue
       const p = here.get(w.who)
-      if (!p) { const fate = this.fate(w); w.chore = undefined; if (fate === 'stays') continue; if (!fate) this.onLoss(w, 'dies'); gone.add(w); continue }
+      if (!p) { const fate = this.fate(w); w.chore = w.timber = undefined; if (fate === 'stays') continue; if (!fate) this.onLoss(w, 'dies'); gone.add(w); continue }
       w.ill = isSick(v, p)
       if (years(v, p) === 'old' && w.look !== 10) w.look = 7
     }
@@ -502,6 +490,7 @@ export abstract class Walkers {
     const tile = at(clampX(Math.round(w.x)), Math.max(TOP, Math.min(H - 1, Math.round(w.y))))
     if ((v.blaze || w.ablaze !== undefined || w.bucket) && !w.going && this.brigade.act(v, w, dt)) return
     if (w.chore && !w.going && this.snowfolk.act(v, w, dt)) return
+    if (w.timber && !w.going && this.woodfolk.act(v, w, dt)) return
     const pace = PACE
     // Lava is on its way here.
     if (!w.hidden && !this.foot[tile] && w.x >= 0 && w.x <= W - 1 && w.y <= H - 1 && !w.going) {
@@ -576,7 +565,7 @@ export abstract class Walkers {
     }
     if (this.idle(v)) { w.busy = 3 + noise('wait', w.who, this.clock) * 5; return }
     if (w.leaving) return
-    if (!w.load && this.snowfolk.take(v, w)) return
+    if (!w.load && (this.snowfolk.take(v, w) || this.woodfolk.take(v, w))) return
     if (!this.larder(v, w)) this.choose(v, w, noise('stroll', this.clock, w.who, w.x, w.y))
   }
   private start(w: Walker) {
@@ -589,5 +578,4 @@ export abstract class Walkers {
 }
 const BACK = new Int16Array(N)
 const OPEN = new Int16Array(N)
-const COST = new Int32Array(N)
 const gone = new Set<Walker>()

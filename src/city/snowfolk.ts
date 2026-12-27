@@ -4,6 +4,7 @@ import { raging } from './blaze'
 import type { Hand, Ways } from './brigade'
 import { blizzard, isSick, living, years, type Valley } from './sim'
 import { cover, warmth } from './winter'
+import type { Woodfolk } from './woodfolk'
 
 /** What somebody is doing about the snow, or because of it. */
 export interface Chore {
@@ -21,6 +22,8 @@ export interface Snowman { x: number; y: number; id: number; /** From nothing to
 export interface Snowball { x: number; y: number; tx: number; ty: number; t: number }
 
 const N = W * H
+/** Where the woods and the stacked logs are. */
+const stocked = (v: Valley) => [...(v.wood?.trees ?? []).map((t) => t.i), ...(v.wood?.pile ? [at(...v.wood.pile), at(...v.wood.pile) + 1] : [])]
 const clampX = (x: number) => Math.max(0, Math.min(W - 1, Math.round(x)))
 const clampY = (y: number) => Math.max(TOP, Math.min(H - 1, Math.round(y)))
 const spot = (w: { x: number; y: number }) => at(clampX(w.x), clampY(w.y))
@@ -57,7 +60,7 @@ export class Snowfolk<T extends Hand> {
   /** Skates leave a line. */
   onSkate: (x: number, y: number, u: number, w: number) => void = () => {}
   onDig: (x: number, y: number) => void = () => {}
-  constructor(private ways: Ways<T>) {}
+  constructor(private ways: Ways<T>, private woodfolk: Woodfolk<T>) {}
 
   /** Nothing left of last winter? */
   get idle() { return this.white < 0.02 && !this.men.length && !this.kids.length && !this.piles.size && !this.fir }
@@ -92,16 +95,17 @@ export class Snowfolk<T extends Hand> {
     const want = new Set<number>()
     const add = (x: number, y: number) => { if (x >= 0 && x < W && y >= TOP && y < H && this.ways.stands(at(x, y))) want.add(at(x, y)) }
     for (const [x, y] of this.ways.doors()) { add(x, y); add(x + 1, y) }
-    for (const h of v.houses) for (const c of v.paths[h.plot]) add(...c)
+    for (const t of v.trails ?? []) for (const c of t.cells) add(...c)
+    if (v.sea) for (const h of v.houses) for (const c of v.paths[h.plot]) add(...c)
     this.ice.fill(0)
     for (const c of this.ways.ice()) this.ice[at(...c)] = 1
     this.shore = []
     for (let i = TOP * W; i < N; i++) if (this.ways.stands(i) && this.around(i).some((j) => this.ice[j])) this.shore.push([i % W, Math.floor(i / W)])
     const order = (i: number) => noise(v.winter?.from ?? 0, 'dig', i)
-    this.plan = [...want].filter((i) => warmth(v, i % W, Math.floor(i / W)) < 0).sort((a, b) => order(a) - order(b)).slice(0, 90)
+    this.plan = [...want].filter((i) => warmth(v, i % W, Math.floor(i / W)) < 0).sort((a, b) => order(a) - order(b)).slice(0, 120)
     if (this.heaps.length || !this.plan.length) return
     // Somewhere beside the paths that's in nobody's way, well apart from each other.
-    const shut = new Set([...want, ...v.farms.flatMap((f) => f.cells.map((c) => at(...c))), ...v.graves.map((c) => at(...c)), v.winter?.tree ?? -1])
+    const shut = new Set([...want, ...v.farms.flatMap((f) => f.cells.map((c) => at(...c))), ...v.graves.map((c) => at(...c)), v.winter?.tree ?? -1, ...stocked(v)])
     const open: [number, number][] = []
     for (let i = (TOP + 1) * W; i < N; i++) if (!shut.has(i) && this.ways.stands(i) && this.around(i).every((j) => this.ways.stands(j) || this.ice[j]) && warmth(v, i % W, Math.floor(i / W)) < -0.6) open.push([i, this.plan.reduce((m, p) => m + Math.hypot((p % W) - (i % W), Math.floor(p / W) - Math.floor(i / W)), 0) / this.plan.length + noise('heap', v.winter?.from ?? 0, i) * 5])
     for (const [i] of open.sort((a, b) => a[1] - b[1])) if (this.heaps.length < Math.min(3, 1 + Math.floor(v.houses.length / 5)) && this.heaps.every((o) => Math.hypot((o % W) - (i % W), Math.floor(o / W) - Math.floor(i / W)) > 6)) this.heaps.push(i)
@@ -136,12 +140,14 @@ export class Snowfolk<T extends Hand> {
   /** Gives somebody something to do. False if there's nothing, or enough people are at it. */
   take(v: Valley, w: T): boolean {
     const busy = this.ways.hands().filter((o) => o.chore)
-    if (this.idle || w.ill || this.dark > 0.75 || blizzard(v) > 0.5) return false
+    if (this.idle || w.ill || !this.ways.stands(spot(w)) || this.dark > 0.75 || blizzard(v) > 0.5) return false
     this.claimed = new Set(busy.filter((o) => o.chore!.what !== 'warm').map((o) => o.chore!.i))
     const give = (what: Chore['what'], i: number, left: number, to: Cell = [i % W, Math.floor(i / W)]) => {
       if (this.claimed.has(i) && what !== 'warm') return false
-      if (Math.hypot(to[0] - w.x, to[1] - w.y) > 0.4 && !this.ways.walk(w, to)) return false
+      const go = () => this.ways.walk(w, to)
+      if (Math.hypot(to[0] - w.x, to[1] - w.y) > 0.4 && !(what === 'light' ? this.woodfolk.by(v, w, what, go) : go())) return false
       w.chore = { what, i, left, there: false }
+      this.woodfolk.sets(w, w.chore)
       w.working = false
       return true
     }
@@ -295,7 +301,7 @@ export class Snowfolk<T extends Hand> {
   private site(v: Valley, plot: number): number {
     const p = v.plots[plot]
     if (!p) return -1
-    const shut = new Set([...this.plan, ...v.farms.flatMap((f) => f.cells.map((c) => at(...c))), ...v.graves.map((c) => at(...c)), ...this.heaps, v.winter?.tree ?? -1, ...v.houses.flatMap((h) => v.plots[h.plot].yard.map((o) => at(o.x, o.y)))])
+    const shut = new Set([...this.plan, ...v.farms.flatMap((f) => f.cells.map((c) => at(...c))), ...v.graves.map((c) => at(...c)), ...this.heaps, v.winter?.tree ?? -1, ...stocked(v), ...v.houses.flatMap((h) => v.plots[h.plot].yard.map((o) => at(o.x, o.y)))])
     let best = -1
     let top = Infinity
     for (let y = Math.max(TOP, p.y - 3); y < Math.min(H, p.y + 6); y++) for (let x = Math.max(1, p.x - 4); x < Math.min(W - 1, p.x + 6); x++) {

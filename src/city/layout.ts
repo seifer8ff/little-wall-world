@@ -56,7 +56,11 @@ function planGround(seed: number, tree = findSite(seed + 202, 'tree', [], [])): 
   const wall = (x: number, y: number) => inLake(x, y) || ring(site, x, y) === 0 || standing.some((o) => ring(o, x, y) === 0)
 
   // The first cabin stands near the water, and the rest gather around it.
-  const left = city.quarters.flatMap((q) => q.plots)
+  // Every front door has to open onto ground that the rest can be reached from.
+  const doors = city.quarters.flatMap((q) => q.plots)
+  const bodies = new Set(doors.flatMap((p) => [at(p.x, p.y), at(p.x + 1, p.y), at(p.x, p.y + 1), at(p.x + 1, p.y + 1)]))
+  const reach = doors.map((p) => spread(door(p), (x, y) => wall(x, y) || bodies.has(at(x, y)))).reduce((a, b) => (b.size > a.size ? b : a), new Set<number>())
+  const left = doors.filter((p) => reach.has(at(...door(p))))
   const water: Cell = [6, 12]
   const plots: Plot[] = []
   while (left.length) {
@@ -99,6 +103,13 @@ function planGround(seed: number, tree = findSite(seed + 202, 'tree', [], [])): 
   }
 }
 
+/** Everywhere that can be walked to from here. */
+function spread(from: Cell, wall: (x: number, y: number) => boolean): Set<number> {
+  const out = new Set(wall(...from) ? [] : [at(...from)])
+  for (const i of out) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const [x, y] = [(i % W) + a, Math.floor(i / W) + b]; if (inside(x, y) && !wall(x, y)) out.add(at(x, y)) }
+  return out
+}
+
 // ---- The golden city ------------------------------------------------------
 /** Where the old wonder's rubble comes down: on its own ground, all around it, and farther on the side it falls to. */
 export function rubbleOf(old: Wonder, way: 1 | -1, site: Wonder): Cell[] {
@@ -129,11 +140,11 @@ export function heaps(rubble: Cell[], old: Wonder): Cell[][] {
 }
 
 /** A new quarter for ground that has come free: houses with room to breathe, a lane through the middle, and paths to the rest. */
-export function newQuarter(seed: number, g: Ground, ground: Cell[], old: Wonder): { plots: Plot[]; paths: Cell[][]; lanes: Cell[] } {
+export function newQuarter(seed: number, g: Ground, ground: Cell[], old: Wonder, trails: Cell[] = []): { plots: Plot[]; paths: Cell[][]; lanes: Cell[] } {
   const free = new Set(ground.map((c) => at(...c)))
   const taken = new Set([
     ...g.plots.flatMap((p) => [[p.x, p.y], [p.x + 1, p.y], [p.x, p.y + 1], [p.x + 1, p.y + 1], ...p.yard.map((o) => [o.x, o.y])]),
-    ...g.fields.flatMap((f) => f.cells), ...g.canals.flat(), ...g.roads.flat(), ...g.lanes, ...g.graves,
+    ...g.fields.flatMap((f) => f.cells), ...g.canals.flat(), ...g.roads.flat(), ...g.lanes, ...g.graves, ...trails,
   ].map(([x, y]) => at(x, y)))
   const wall = (x: number, y: number) => inLake(x, y) || ring(g.site, x, y) === 0
   // The lane runs through where the old wonder stood, and joins the nearest road at each end.

@@ -1,4 +1,6 @@
 import { hash, noise, span } from '../core/rng'
+import { tread, type Trail } from './trails'
+import { fell, timber, type Wood } from './wood'
 import { H, TOP, W, at, heights, type Cell, type Field, type Plot } from '../wonders/land'
 import { BRISK, blow, castaways, deck, gale, galing, leave, newSea, parting, regarden, storm, trials, wreck, type Sea } from './sea'
 import { struck } from './sea-plan'
@@ -198,6 +200,9 @@ export interface Valley extends Ground {
   /** What the people are doing about the snow, while there is any, and the crops it has killed. */
   winter?: Winter | null
   nipped?: [number, number][]
+  /** The footpaths there are, and the trees there were, in the ages on land. */
+  trails?: Trail[]
+  wood?: Wood
   /** Only in the age of water. */
   sea?: Sea
   /** Only in the age of magma. */
@@ -525,7 +530,7 @@ function homes(v: Valley) {
       else living(v).filter((p) => crowded(v, p)).slice(0, 4).forEach((p) => { p.home = plot })
       if (v.quarter !== null && plot >= v.quarter) once(v, 'quarter', 'A new quarter where it stood', 'good', `house:${plot}`)
       if (v.houses.length === 1) once(v, 'cabin', 'They build a cabin', 'good', `house:${plot}`)
-      if (v.houses.length === 4) once(v, 'hamlet', wordsOf(v).hamlet, 'good', `path:${plot}`)
+      if (v.houses.length === 4) once(v, 'hamlet', wordsOf(v).hamlet, 'good', v.sea ? `path:${plot}` : 'joined')
     }
   }
 }
@@ -803,7 +808,7 @@ function ruin(v: Valley) {
   const since = v.hour - v.fell
   // The ground it stood on is laid out again once the rubble has been cleared.
   if (v.quarter === null && !v.magma && !v.polluted && cleared(v) >= v.rubble.length) {
-    const q = newQuarter(v.seed, v, v.rubble, v.old!)
+    const q = newQuarter(v.seed, v, v.rubble, v.old!, v.trails?.flatMap((t) => t.cells))
     v.quarter = v.plots.length
     v.plots = [...v.plots, ...q.plots]
     v.paths = [...v.paths, ...q.paths]
@@ -823,6 +828,7 @@ export function topple(v: Valley) {
   v.fallen = 1
   v.heaps = v.sea ? [] : heaps(v.magma || v.polluted ? shards(v) : rubbleOf(old, v.way, v.site), old)
   v.rubble = v.heaps.flat()
+  for (const c of v.rubble) fell(v, at(...c), true)
   v.standing = []
   const { falls, kills: [deadly, share] } = wordsOf(v)
   say(v, falls, 'bad')
@@ -881,6 +887,12 @@ function enter(v: Valley, phase: Phase) {
   if (phase === 'after') say(v, 'The pyramid is an island', 'water')
 }
 
+/** Paths to whatever is new, and wood for what comes next. */
+function works(v: Valley) {
+  tread(v)
+  timber(v)
+}
+
 /** Moves the world on by one hour. */
 export function step(v: Valley) {
   v.hour++
@@ -903,6 +915,7 @@ export function step(v: Valley) {
     families(v)
     eat(v)
     homes(v)
+    works(v)
     suffer(v)
     if (v.empty !== null) return
     if (v.hour >= v.nextEvent && !troubled(v) && progress(v) < 0.95 && !(v.sea && v.groaned !== null && v.fell === null)) choose(v)
@@ -912,6 +925,7 @@ export function step(v: Valley) {
   }
   if (v.phase === 'gold') {
     families(v)
+    if (v.magma || v.polluted || v.wild) works(v)
     const part = days / LONG
     if (v.sea) { bloom(v, part, days); return }
     if (v.wild) { tend(v, part); winter(v); burn(v); if (days >= LASTS.gold! && !v.blaze) enter(v, 'build'); return }
@@ -924,7 +938,7 @@ export function step(v: Valley) {
     if (days > LASTS.gold! - 0.8) once(v, 'clouds', 'Dark clouds in the west', 'water')
   }
   if (v.wild) {
-    if (v.phase === 'flood') { const long = v.wild.end === 'fire' ? 4 : 4.5; fall(v, days / long); if (days >= long) enter(v, 'after') } else if (v.wild.end === 'fire') { v.food = Math.max(v.food, 3); families(v); homes(v); rebuild(v, days) } else abandon(v, days)
+    if (v.phase === 'flood') { const long = v.wild.end === 'fire' ? 4 : 4.5; fall(v, days / long); if (days >= long) enter(v, 'after') } else if (v.wild.end === 'fire') { v.food = Math.max(v.food, 3); families(v); homes(v); works(v); rebuild(v, days) } else abandon(v, days)
     return
   }
   if (v.polluted) {

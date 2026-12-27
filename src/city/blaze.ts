@@ -119,7 +119,7 @@ function fuel(v: Valley): Float64Array {
     for (const h of v.houses) for (const o of v.plots[h.plot].yard) set([o.x, o.y], 0.8)
   }
   for (const f of v.farms) f.cells.forEach((c, k) => { if (v.sea && (f.opened === null || v.blaze!.from - f.opened - k * 3 < BUILT)) return; const s = crop(v, f, k); if (s !== null) set(c, s === 'dead' || s === 'weeds' ? 0.95 : typeof s === 'number' && s > 0.25 ? 0.85 : 0.12) })
-  if (!v.sea && !v.magma && !v.polluted) for (const h of v.houses) for (const c of v.paths[h.plot]) set(c, 0.16)
+  if (!v.sea && !v.magma && !v.polluted) for (const t of v.trails ?? []) for (const c of t.cells) set(c, 0.16)
   if (!v.sea && !v.magma && !v.polluted && !v.wild) for (const c of [...v.roads.flat(), ...v.lanes]) set(c, 0.05)
   // Whatever people have put up burns the same way.
   for (const i of storeOf(v)) out[i] = v.food > 1.5 ? 0.4 : 0

@@ -8,7 +8,7 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 |---|---|---|
 | Two people | The first morning | They walk into a green valley, make a fire, and build a cabin before dark |
 | The dust | Day 3 | Sand blows in from the left and the jungle dries around them |
-| Hamlet | 3 houses | Footpaths between doors, the first fields |
+| Hamlet | 3 houses | Footpaths that join the doors, the first fields |
 | Village | 8 houses | Lanes, canals, more fields |
 | The wonder | About 45 people | Quarries and stone roads. Building slows or stops when people suffer |
 | Golden age | The last stone | Stone comes in from the quarries, and people relay the city by hand from the wonder outward, into avenues, pools and gardens |
@@ -38,12 +38,14 @@ It begins with the people the flood left on the pyramid, with the same faces, an
 | Golden age | The last stone | The town is taken up plank by plank, newest house first, and a garden island is woven wherever there's room. Bridges join them |
 | The end | 19 days later | The sea runs out, the gardens wither, the boats lie on the sand, the mountain smokes, and they leave |
 
-- **Boats are real.** Each stays where it was left, and whoever needs one walks to it. If there's none, people swim, but only a little way. A boat shut in by new planks is dragged over them.
+- **Boats are real.** Each stays where it was left, and whoever needs one walks to it. If there's none, they build one where they are. One boat too many is taken apart for its wood. A boat shut in by new planks is dragged over them.
 - **Storms** take the place of sand and high water. A pier breaks, sometimes a house is carried off, and they mend the pier afterward.
 - **Fog** rolls in and nobody goes fishing. Two or three boats are lost in it, with only their lanterns showing, and people light beacons at the ends of the planks. Most find their way home when it lifts. Now and then one never does.
 - **The red tide** starts at one edge and stains the whole sea. The fish float up dead and the kelp dies, so it does the work of a famine.
 - **A waterspout** crosses the map, right through the town. It tears up planks and gardens, takes up to three houses, throws boats, and carries off anyone too slow. They're dropped in the sea, and swim home. It kills nobody.
 - **The great wave** comes at most once an age, and only to a village that can live through it. First the sea draws back: boats lie on the sand, and people go out to pick up the stranded fish. Then they run indoors, and it goes over everything. It takes up to a third of the houses, and a few people with them.
+- **Swimming is for fun.** On calm, warm days a few people jump off the decks, swim about close by, or float on their backs. Otherwise they're only in the water because something has gone wrong: a fire, a wave, a waterspout.
+- **Wood drifts past.** Tree trunks come in on the current, and somebody rows out for them.
 - **Fish** swim in four shoals, and the boats go to where they are. In a hungry year there are fewer.
 - **The dead** are laid on an island of their own, a plank at a time. In the golden age it's planted with white trees.
 - **Houses are shared.** In the golden age about fifteen houses hold everyone, a big family in each.
@@ -208,6 +210,27 @@ The same in every age. `winter.ts` has the rules, `snowfolk.ts` the people, and 
 
 The children, snowmen, shovels, heaps, lanterns and ice are drawn here. The trees, fires, pots and grown people are from the tileset.
 
+## Paths
+
+The same in every age on land. `trails.ts` decides where they go, and `steps.ts` finds the way for anyone on foot.
+
+- **One network.** Every house, field, quarry, store, woodpile, graveyard and warm spring gets a path to the nearest path there is already. It grows with the town, and there are never two pieces of it.
+- **By hand, and by foot.** Somebody lays each tile. Over the next days it's worn wider and barer. Everyone keeps to it where that isn't much farther.
+- **Bridges.** A path that has to cross a canal gets planks, and so does every sixth tile of a canal. People walk around open water.
+- "Footpaths join the houses" is only said once the first four houses really are joined.
+- **In the snow** everyone leaves footprints. Where many have gone they run together into a trodden trail, and new snow slowly fills them.
+
+## Wood
+
+`wood.ts` decides which tree is cut next, `woodfolk.ts` has the people, and `wood-view.ts` draws it.
+
+- **Cut, carried, stacked, used.** A tree is chopped down, falls, and becomes three logs, which are carried one at a time to a stack near the fire. Houses, roofs, bridges, boats, stakes and bonfires take logs from it, and so does the fire every evening.
+- **The woods move back.** The nearest trees go first. A stump sends up a shoot after four days, and it's a tree again after eleven.
+- **Nothing waits for it.** With no trees near they walk farther, and with none at all they build anyway, so an age is as long as it was.
+- **What there is.** Trees in the green valley, dead ones in the sand, giant mushrooms among the lava, whatever still grows in the poison, and driftwood at sea. Fire and lava take trees too, and leave no logs.
+
+The stumps and axes are drawn here, and so are the giant mushrooms. The trees and logs are from the tileset.
+
 ## Threats
 
 Only one comes at a time, and each builds up before it hurts.
@@ -265,6 +288,7 @@ It starts close on the first two people, steps back to watch the sand blow in, a
 
 - `src/city/sim.ts` runs the valley an hour at a time and knows nothing about drawing. The same seed always tells the same story.
 - `src/city/layout.ts` decides where things go: houses, footpaths, graves, and the golden city.
+- `src/city/trails.ts` decides where footpaths go, and `src/city/wood.ts` which trees are cut.
 - `src/city/crew.ts` holds the people you see working. Nothing is shown as built until one of them has done it.
 - `src/city/walkers.ts` is what the people of the ages of magma, poison and trees share, and `src/city/land-view.ts` how their land is drawn. `diggers.ts`, `glaziers.ts` and `wardens.ts`, and `magma-view.ts`, `polluted-view.ts` and `green-view.ts`, add only what's different.
 - `src/city/bar.ts` is the message bar.

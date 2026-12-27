@@ -2,13 +2,14 @@ import { raging } from './blaze'
 import { noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { edge, rim } from './bubble'
-import { clearKey, fieldKey, graveKey, houseKey, patchKey, pathKey, roadKey } from './crew'
+import { clearKey, fieldKey, graveKey, houseKey, patchKey, roadKey } from './crew'
 import { lava } from './magma'
 import { FALLS, ROOTS, kept, seedbed } from './patches'
 import { cover } from './winter'
 import { choking, planOf, poison, pooled, raining, sealed, smoggy, surge, tide } from './polluted'
 import type { PollutedPlan } from './polluted-plan'
 import { cleared, famished, hauling, living, progress, type Valley } from './sim'
+import { laying, trailKey } from './trails'
 import { HOUSE, N, SIDES, Walkers, type Task, type Walker, type What } from './walkers'
 
 export const roofKey = (plot: number, hour: number) => `o${plot}:${hour}`
@@ -106,12 +107,11 @@ export class Glaziers extends Walkers {
     // The first to be laid out on a tile keeps it.
     this.things.clear()
     this.spots.clear()
-    const own = (id: string, cells: Cell[], spot: Cell) => { this.spots.set(id, spot); for (const c of cells) if (!this.things.has(at(...c))) this.things.set(at(...c), id) }
+    const own = (id: string, cells: Cell[], spot: Cell) => this.own(id, cells, spot)
     v.plots.forEach((p, n) => own(`h${n}`, [...HOUSE.map(([a, b]): Cell => [p.x + a, p.y + b]), ...p.yard.map((o): Cell => [o.x, o.y])], [p.x, Math.min(H - 1, p.y + 2)]))
     v.farms.forEach((f, n) => own(`f${n}`, f.cells, f.cells[f.cells.length >> 1]))
-    const stretch = (id: string, cells: Cell[]) => { for (let k = 0; k < cells.length; k += SWEEP) { const some = cells.slice(k, k + SWEEP); own(`${id}.${k}`, some, some[some.length >> 1]) } }
-    paths.forEach((p, n) => stretch(`p${n}`, p))
-    v.roads.forEach((r, n) => stretch(`r${n}`, r))
+    v.roads.forEach((r, n) => this.stretch(`r${n}`, r))
+    this.paced = 0
     own('y', v.graves, v.graves[0])
     // Three rafts, on whatever dry ground is nearest once there's a lake in the middle.
     const taken = new Set([...v.plots.flatMap((p) => [...HOUSE, [0, 2]].map(([a, b]) => at(p.x + a, Math.min(H - 1, p.y + b)))), ...rooms.flatMap((r) => r.homes.flatMap(([x, y]) => [...HOUSE, [0, 2]].map(([a, b]) => at(x + a, Math.min(H - 1, y + b)))))])
@@ -123,6 +123,10 @@ export class Glaziers extends Walkers {
     this.rafts = []
     for (const o of beds.sort((a, b) => a.far - b.far)) if (this.rafts.length < 18 && o.cells.every(([x, y]) => this.rafts.every(([a, b]) => Math.abs(a - x) > 2 || Math.abs(b - y) > 2))) this.rafts.push(...o.cells)
   }
+  private own(id: string, cells: Cell[], spot: Cell) { this.spots.set(id, spot); for (const c of cells) if (!this.things.has(at(...c))) this.things.set(at(...c), id) }
+  private stretch(id: string, cells: Cell[]) { for (let k = 0; k < cells.length; k += SWEEP) { const some = cells.slice(k, k + SWEEP); this.own(`${id}.${k}`, some, some[some.length >> 1]) } }
+  /** How many of the paths there are have been counted among those things. */
+  private paced = 0
   protected hearth() { return this.plan }
   protected left(v: Valley) { return v.polluted!.left }
   protected urgent(what?: What) { return what === 'mend' || what === 'raft' || what === 'plant' }
@@ -223,7 +227,7 @@ export class Glaziers extends Walkers {
   /** They're slower than anyone else, with so much time spent getting better. */
   protected patience = 2.5
   /** Around it rather than through it, unless that's a very long way. */
-  protected toll(i: number) { return this.foul[i] ? 3 : 1 }
+  protected toll(i: number) { return this.foul[i] ? 6 : 0 }
   protected weak(w: Walker) { return (this.poison.get(w.who) ?? 0) > 0.75 }
   /** How sick it has made somebody, from 0 to 1. */
   poisoned(id: number) { return this.poison.get(id) ?? 0 }
@@ -294,10 +298,13 @@ export class Glaziers extends Walkers {
   /** Everything that has been made, and is out where it can get dirty. */
   private made(v: Valley): string[] {
     const out: string[] = []
+    const trails = (v.trails ?? []).filter((t) => t.cells.length)
+    for (const t of trails.slice(this.paced)) this.stretch(`p${t.to}`, t.cells)
+    this.paced = trails.length
     for (const h of v.houses) if (this.done.has(houseKey(h.plot, h.since))) {
       out.push(`h${h.plot}`)
-      for (let k = 0; k < v.paths[h.plot].length; k += SWEEP) if (this.done.has(pathKey(h.plot, k))) out.push(`p${h.plot}.${k}`)
     }
+    for (const t of v.trails ?? []) for (let k = 0; k < t.cells.length; k += SWEEP) if (this.done.has(trailKey(t.to, k))) out.push(`p${t.to}.${k}`)
     v.roads.forEach((r, n) => { for (let k = 0; k < r.length; k += SWEEP) if (this.done.has(roadKey(n, k))) out.push(`r${n}.${k}`) })
     v.farms.forEach((f, n) => { if (f.opened !== null) out.push(`f${n}`) })
     if (v.yard.length) out.push('y')
@@ -372,11 +379,9 @@ export class Glaziers extends Walkers {
       add('house', houseKey(h.plot, h.since), door, 3, true)
       if (golden && h.worn && !past) continue
       if (!h.worn && v.again) add('patch', patchKey(h.plot, v.again), door, 2, true)
-      if (this.done.has(houseKey(h.plot, h.since)) || past) {
-        some(v.paths[h.plot].map((c, k) => ['path', pathKey(h.plot, k), c, 0.3]), 3)
-        for (const o of p.roofs) if (o.plot === h.plot && o.hour > h.since) add('patch', roofKey(o.plot, o.hour), door, 1.5, true)
-      }
+      if (this.done.has(houseKey(h.plot, h.since)) || past) for (const o of p.roofs) if (o.plot === h.plot && o.hour > h.since) add('patch', roofKey(o.plot, o.hour), door, 1.5, true)
     }
+    some(laying(v, (key) => past || this.done.has(key)).map(([key, c]) => ['path', key, c, 0.3]), 5)
     v.farms.forEach((f, n) => { if (f.opened !== null && (!f.weeds || past)) some(f.cells.slice(0, Math.floor((v.hour - f.opened) / 3) + 1).map((c, k) => ['field', fieldKey(n, k), c, 0.8]), 2) })
     graves()
     if (!golden) p.patches?.forEach((o, k) => { if (o.planted !== null && (!past || v.hour > o.planted + ROOTS / 2)) seedbed(v, k).forEach((c, n) => add('plant', plantKey(k, o.planted!, n), c, 0.8)) })

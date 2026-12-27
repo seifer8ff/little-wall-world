@@ -144,7 +144,7 @@ export const foulPlay = (v: Valley) => { const p = v.polluted; return !!p && (!!
 /** Open ground outside, with nobody and nothing on it. */
 function wild(v: Valley, far: number) {
   const plan = planOf(v)
-  const shut = new Set([...v.houses.flatMap((h) => [...HOUSE.map(([a, b]) => at(v.plots[h.plot].x + a, v.plots[h.plot].y + b)), ...v.paths[h.plot].map((c) => at(...c))]), ...v.roads.flat().map((c) => at(...c)), ...plan.river.map((c) => at(...c)), ...v.graves.slice(0, v.yard.length).map((c) => at(...c)), at(...plan.kiln), at(...plan.pit)])
+  const shut = new Set([...v.houses.flatMap((h) => [...HOUSE.map(([a, b]) => at(v.plots[h.plot].x + a, v.plots[h.plot].y + b)), ]), ...(v.trails ?? []).flatMap((t) => t.cells.map((c) => at(...c))), ...v.roads.flat().map((c) => at(...c)), ...plan.river.map((c) => at(...c)), ...v.graves.slice(0, v.yard.length).map((c) => at(...c)), at(...plan.kiln), at(...plan.pit)])
   return ([x, y]: Cell) => x >= 1 && x < W - 1 && y > TOP && y < H - 1 && !shut.has(at(x, y)) && rim(plan.bubble, x + 0.5, y + 0.5) > far && !v.standing.some((o) => ring(o, x, y) <= 1) && !v.farms.some((f) => f.cells.some((c) => c[0] === x && c[1] === y))
 }
 const anywhere = (v: Valley, id: string, k: number): Cell => [Math.floor(roll(v, id, 'x', k) * W), TOP + Math.floor(roll(v, id, 'y', k) * (H - TOP))]

@@ -19,6 +19,8 @@ export const ICE: Surface = 2
 
 const WHITE: RGB[] = [[200, 208, 236], [226, 231, 248], [250, 252, 255]]
 const SHADE: RGB = [160, 170, 212]
+/** A footprint in fresh snow, and in snow that everyone has walked over. */
+const PRINT: RGB[] = [[168, 180, 218], [132, 142, 190]]
 const INK = 'rgb(44,34,66)'
 const FROZEN: RGB[] = [[140, 156, 212], [168, 182, 228]]
 /** Coats for children and scarves for snowmen, and the lanterns on the tree. */
@@ -41,6 +43,10 @@ export class SnowView {
   private etched: Pic
   private eg: CanvasRenderingContext2D
   private skated = 0
+  /** Where each person last left a print, and which foot it was. */
+  private feet = new WeakMap<object, { x: number; y: number; left: boolean }>()
+  /** How often each tile has been walked over lately. */
+  private tramped = new Float32Array(N)
   private faded = 0
   private looked = -9
   private on = false
@@ -58,6 +64,7 @@ export class SnowView {
     this.g2.clearRect(0, 0, GW, GH)
     this.eg.clearRect(0, 0, PW, PH)
     this.skated = 0
+    this.tramped.fill(0)
     const folk = this.view.hands(v).snowfolk
     folk.onSkate = (x, y, u, w) => {
       this.skated++
@@ -106,20 +113,51 @@ export class SnowView {
       left--
       this.tile(x, y, kind, deep, bare, piles, [...fires.keys()], wonder, v.stones, shelf ? (v.sea ? 2 : 1) : 0, hot)
       this.g2.putImageData(this.image, 0, 0, x * 8, y * 8, 8, 8)
+      // Whatever has been shoveled takes the prints with it.
+      if (this.tramped[i] && kind && kind < ICE) for (let b = y * 8; b < y * 8 + 8; b++) for (let a = x * 8; a < x * 8 + 8; a++) if (this.paint[b * GW + a] >>> 24 < 255) this.eg.clearRect(a * 2, b * 2, 2, 2)
       if (left === 0) this.next = i - TOP * W
     }
     const g = this.view.g
     g.imageSmoothingEnabled = false
     g.drawImage(this.low, 0, 0, PW, PH)
+    this.prints(v)
     if (this.skated) {
-      // Old lines fill with new snow.
-      if (now - this.faded > 5000) { this.faded = now; this.eg.globalCompositeOperation = 'destination-out'; this.eg.fillStyle = 'rgba(0,0,0,.07)'; this.eg.fillRect(0, 0, PW, PH); this.eg.globalCompositeOperation = 'source-over' }
-      if (level > 0.6) g.drawImage(this.etched, 0, 0)
+      // Old lines and footprints fill with new snow, slowly.
+      if (now - this.faded > 5000 * Math.min(folk.slow, 12)) { this.faded = now; for (let i = 0; i < N; i++) this.tramped[i] *= 0.9; this.eg.globalCompositeOperation = 'destination-out'; this.eg.fillStyle = 'rgba(0,0,0,.07)'; this.eg.fillRect(0, 0, PW, PH); this.eg.globalCompositeOperation = 'source-over' }
+      if (level > 0.35) { g.globalAlpha = Math.min(1, (level - 0.35) * 4); g.drawImage(this.etched, 0, 0); g.globalAlpha = 1 }
     }
     for (const i of folk.holes) {
       const [x, y] = [(i % W) * 16, Math.floor(i / W) * 16]
       for (const [a, b, w, h, c] of [[-10, 7, 14, 9, 'rgb(250,252,255)'], [-12, 9, 18, 5, 'rgb(250,252,255)'], [-8, 9, 10, 5, 'rgb(28,45,100)'], [-7, 9, 4, 1, 'rgb(48,72,126)'], [-16, 13, 6, 4, rgb(SHADE)], [-16, 12, 6, 2, 'rgb(250,252,255)']] as const) { g.fillStyle = c; g.fillRect(x + a, y + b, w, h) }
     }
+  }
+  /** Everyone leaves a trail behind them. Where many have gone, it's trodden down into a path. */
+  private prints(v: Valley) {
+    const crew = this.view.hands(v)
+    const { eg, tramped } = this
+    const walk = (o: { x: number; y: number }, small: boolean) => {
+      const f = this.feet.get(o)
+      if (!f) { this.feet.set(o, { x: o.x, y: o.y, left: false }); return }
+      const [dx, dy] = [o.x - f.x, o.y - f.y]
+      const far = Math.hypot(dx, dy)
+      if (far < (small ? 0.24 : 0.32)) return
+      f.x = o.x
+      f.y = o.y
+      if (far > 1.5 || o.x < 0 || o.x > W - 1 || o.y < TOP || o.y > H - 1) return
+      f.left = !f.left
+      const side = f.left ? 1 : -1
+      // Side by side, whichever way they're walking.
+      const [x, y] = [Math.round(o.x * 16 + 8 + (-dy / far) * side * 2), Math.round(o.y * 16 + 13 + (dx / far) * side * 1.5)]
+      const i = at(Math.min(W - 1, Math.floor(x / 16)), Math.max(TOP, Math.min(H - 1, Math.floor(y / 16))))
+      const kind = this.kinds[i]
+      if (!kind || kind >= ICE || this.paint[(y >> 1) * GW + (x >> 1)] >>> 24 < 255) return
+      const worn = Math.min(1, (tramped[i] += 0.5) / 26)
+      eg.fillStyle = rgb(mix(PRINT[0], PRINT[1], worn))
+      if (Math.abs(dx) > Math.abs(dy)) eg.fillRect(x, y, small ? 2 : 3, small ? 1 : 2); else eg.fillRect(x, y, small ? 1 : 2, small ? 2 : 3)
+      this.skated++
+    }
+    for (const w of crew.workers) if (!w.hidden && !w.chore?.glide && !('boat' in w && w.boat)) walk(w, false)
+    for (const k of crew.snowfolk.kids) walk(k, true)
   }
   private near(i: number, hot: (k: number) => boolean) {
     const [x, y] = [i % W, Math.floor(i / W)]
@@ -321,7 +359,7 @@ export class SnowView {
       if (c.what === 'shovel' || c.what === 'dump') {
         const up = c.what === 'dump' ? !c.there || c.left > 0.4 : c.there && Math.floor(t * 1.6 + w.who) % 2 === 1
         if (up) { pole(11, 11, 1, 4); put('rgb(74,78,104)', -4, 1, 7, 4); put('rgb(255,255,255)', -4, -2, 7, 3); put(rgb(WHITE[1]), -3, -3, 4, 1) } else { pole(11, 7, 3, 14); put('rgb(74,78,104)', -3, 13, 6, 4) }
-      } else if (c.what === 'light' && !c.there) g.drawImage(pic('T8,28'), X + 2, Y - 8, 12, 12)
+      } else if (c.what === 'light' && !c.there && !this.view.hands(this.view.valley!).woodfolk.empty(w)) g.drawImage(pic('T8,28'), X + 2, Y - 8, 12, 12)
       else if (c.what === 'fir' && !c.there) { g.save(); g.translate(X + 8, Y - 2); g.rotate(-Math.PI / 2); g.drawImage(pic('T4,20'), -14, -14, 28, 28); g.restore() } else if (c.what === 'hang') { put(INK, 12, c.there ? -4 : 6, 5, 6); put(rgb(LAMPS[w.who % 5]), 13, c.there ? -3 : 7, 3, 4) } else if (c.what === 'skate') { put('rgb(255,255,255)', 3, 16, 5, 1); put('rgb(255,255,255)', 9, 16, 5, 1) } else if (c.what === 'fish') {
         if (w.working) { pole(4, 8, -5, 1); pole(-5, 1, -5, 12, 'rgba(255,255,255,.9)'); g.drawImage(pic('=pail'), X + 13, Y + 7, 9, 9) } else pole(11, 12, 15, 0)
       }

@@ -339,7 +339,7 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
     const q = main(x, y)
     if (Math.abs(q - 1) < 0.1) continue
     const wild = q > 1
-    const chance = wild ? (swell(`wood${seed}`, x, y, 3.6) > 0.56 ? 0.62 : 0.07) : 0.2
+    const chance = wild ? (swell(`wood${seed}`, x, y, 3.6) > 0.56 ? 0.66 : 0.1) : 0.24
     if (noise(seed, 'tree', x, y) > chance || growth.some((t) => span(t.x - px, (t.y - py) * 1.4) < 1.25)) continue
     const luck = noise(seed, 'big', x, y)
     growth.push({ x: px, y: py, size: wild ? (luck > 0.9 ? 34 : 20 + Math.floor(luck * 4) * 2) : 20, look: hash(seed, 'look', x, y) % 4, bush: noise(seed, 'bush', x, y) < (wild ? 0.3 : 0.4) })

@@ -8,6 +8,9 @@ import { planOf as pollutedPlan } from './polluted'
 import { raging } from './blaze'
 import { Brigade, type Hand, type Ways } from './brigade'
 import { Snowfolk } from './snowfolk'
+import { OPEN as GROUND, PATH, way } from './steps'
+import { laying, trodden } from './trails'
+import { Woodfolk } from './woodfolk'
 import { DAY, LONG, buried, cleared, crop, depth, famished, harsh, hunger, isSick, living, stormy, wet, years, type Valley } from './sim'
 
 /**
@@ -44,7 +47,7 @@ export interface Worker extends Hand {
   /** Which raft they're lashing together. */
   raft?: number
 }
-export type What = 'clear' | 'grave' | 'lay' | 'raise' | 'road' | 'canal' | 'field' | 'house' | 'patch' | 'path' | 'tend' | 'forage' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit'
+export type What = 'clear' | 'grave' | 'lay' | 'raise' | 'road' | 'canal' | 'field' | 'house' | 'patch' | 'path' | 'bridge' | 'tend' | 'forage' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit'
 export interface Job { /** Their place in the line at the pot. */ slot?: number; key: string; x: number; y: number; takes: number; dust: boolean; what: What; cells?: Cell[] }
 
 export const PACE = 2.4
@@ -82,12 +85,13 @@ export class Crew {
   }
   /** Whoever is fighting a fire, or on fire, and whoever is out in the snow. */
   readonly brigade: Brigade<Worker> = new Brigade<Worker>(this.ways)
-  readonly snowfolk: Snowfolk<Worker> = new Snowfolk<Worker>(this.ways)
+  readonly woodfolk: Woodfolk<Worker> = new Woodfolk<Worker>(this.ways)
+  readonly snowfolk: Snowfolk<Worker> = new Snowfolk<Worker>(this.ways, this.woodfolk)
   private now: Valley | null = null
   private pond(i: number) { return inLake(i % W, Math.floor(i / W)) || this.water.has(i) }
   /** They leave their work as it is. A house half built stays half built. */
   private leave(w: Worker) {
-    w.chore = undefined
+    w.chore = w.timber = undefined
     if (w.job) {
       const from = this.begun.get(w.job.key)
       if (from !== undefined) { this.rested.set(w.job.key, Math.min(1, (this.clock - from) / (3 * this.slow))); this.begun.delete(w.job.key) }
@@ -188,10 +192,13 @@ export class Crew {
       if (!(past && h.since <= v.fell!) && (under.has(at(p.x, p.y)) || under.has(at(p.x + 1, p.y)) || under.has(at(p.x, p.y + 1)) || under.has(at(p.x + 1, p.y + 1)))) continue
       add('house', houseKey(h.plot, h.since), door(p), 3)
       if (!h.worn && !this.done.has(patchKey(h.plot, v.again)) && v.again) add('patch', patchKey(h.plot, v.again), door(p), 2)
-      line('path', (k) => pathKey(h.plot, k), v.paths[h.plot], v.houses.length > 1 ? 99 : 0, 0.15, 2)
     }
+    let open = 0
+    for (const [key, c] of laying(v, (key) => past || this.done.has(key))) if ((past || open < 4) && !under.has(at(...c)) && add('path', key, c, 0.15)) open++
     v.farms.forEach((f, n) => line('field', (k) => fieldKey(n, k), f.cells, f.opened === null ? 0 : (v.hour - f.opened) / 3, 0.45, 2))
     v.canals.forEach((c, n) => line('canal', (k) => canalKey(n, k), c, v.dug[n], 0.6))
+    // Planks go over it as soon as there's water to cross.
+    for (const [i, key] of this.spans(v)) if (this.done.has(canalKey(...key))) add('bridge', spanKey(i), [i % W, Math.floor(i / W)], 0.6)
     if (v.fell !== null) {
       let k = 0
       for (const row of v.heaps) {
@@ -220,17 +227,34 @@ export class Crew {
     }
     if (golden) for (let more = this.renewal(v, golden); more.length; more = this.renewal(v, golden)) for (const j of more) this.finish(j)
     for (let more = this.wanted(v, true); more.length; more = this.wanted(v, true)) for (const j of more) { this.done.add(j.key); if (j.what === 'clear') for (const c of j.cells!) this.tread(j, c) }
-    if (jump) { this.now = v; this.snowfolk.skip(v) }
+    if (jump) { this.now = v; this.snowfolk.skip(v); this.woodfolk.skip(v) }
     this.waiting.clear()
     this.taken.clear()
     this.begun.clear()
     this.rested.clear()
     this.jobs = []
-    for (const w of this.workers) { w.chore = undefined; w.job = null; w.working = false; w.busy = 0; w.path = [] }
+    for (const w of this.workers) { w.chore = w.timber = undefined; w.job = null; w.working = false; w.busy = 0; w.path = [] }
   }
 
-  /** Moats and pools that have been dug, which people walk around. */
+  /** Canals, moats and pools that have been dug, which people walk around, and canals with nothing over them yet. */
   private water = new Set<number>()
+  private ditch = new Set<number>()
+  /** Where there's a path underfoot. */
+  private trod = new Uint8Array(W * H)
+  /** Where planks go over a canal: wherever a path or a road crosses it, and here and there besides, so that it's never much out of anyone's way. */
+  private spans(v: Valley): Map<number, [number, number]> {
+    const out = new Map<number, [number, number]>()
+    if (!v.dug.some(Boolean)) return out
+    const over = new Set([...(v.trails ?? []).flatMap((t) => t.cells), ...(v.phase === 'grow' ? [] : v.roads.flat()), ...(v.houses.length >= 10 ? v.lanes : [])].map((c) => at(...c)))
+    v.canals.forEach((c, n) => c.forEach((t, k) => { if (k < v.dug[n] && !inLake(...t) && (over.has(at(...t)) || k % 6 === 4)) out.set(at(...t), [n, k]) }))
+    return out
+  }
+  private survey(v: Valley) {
+    trodden(v, (key) => this.done.has(key), this.trod)
+    for (const i of this.ditch) this.water.delete(i)
+    this.ditch.clear()
+    v.canals.forEach((c, n) => c.forEach((t, k) => { if (k < v.dug[n] && this.done.has(canalKey(n, k)) && !this.done.has(spanKey(at(...t))) && !this.laid.has(at(...t))) { this.ditch.add(at(...t)); this.water.add(at(...t)) } }))
+  }
 
   private home(v: Valley, w: Worker, luck: number): Cell {
     const h = v.houses.length ? v.houses[Math.floor(luck * v.houses.length)] : null
@@ -317,35 +341,20 @@ export class Crew {
 
   /** Finds a way on foot. False if there isn't one. */
   private walk(v: Valley, w: Worker, to: Cell, swim = false, through = false): boolean {
-    const blocked = (x: number, y: number) => inLake(x, y) || v.standing.some((o) => ring(o, x, y) === 0) || (v.stones > 0 && ring(v.site, x, y) === 0) || (!swim && (this.water.has(at(x, y)) || deep(v, x, y)))
     const start = at(Math.round(w.x), Math.round(w.y))
     const goal = at(...to)
     // Around the flames, unless there's no other way.
     const hot = this.brigade.hot[start] || through ? null : this.brigade.hot
-    // Where each tile was reached from: -2 if it hasn't been.
-    BACK.fill(-2)
-    BACK[start] = -1
-    OPEN[0] = start
-    let end = 1
-    for (let n = 0; n < end && BACK[goal] === -2; n++) {
-      const x = OPEN[n] % W
-      const y = Math.floor(OPEN[n] / W)
-      // Try the long way first, so paths look like someone walked them.
-      for (const [dx, dy] of Math.abs(to[0] - x) > Math.abs(to[1] - y) ? WIDE : TALL) {
-        const a = x + dx
-        const b = y + dy
-        if (!inside(a, b)) continue
-        const i = at(a, b)
-        if (BACK[i] !== -2 || (i !== goal && (blocked(a, b) || (hot && hot[i])))) continue
-        BACK[i] = OPEN[n]
-        OPEN[end++] = i
-      }
-    }
-    w.path = []
-    if (BACK[goal] === -2) return !!v.blaze && !!hot && this.walk(v, w, to, swim, true)
-    for (let i = goal; i !== start; i = BACK[i]) w.path.push([i % W, Math.floor(i / W)])
-    w.path.reverse()
-    return true
+    const path = way(start, to, (i) => i === goal, (_, i) => {
+      if (i === goal) return GROUND
+      const [x, y] = [i % W, Math.floor(i / W)]
+      if (inLake(x, y) || (hot && hot[i]) || v.standing.some((o) => ring(o, x, y) === 0) || (v.stones > 0 && ring(v.site, x, y) === 0) || (!swim && deep(v, x, y))) return 0
+      // Through a ditch only where there's no other way at all.
+      if (!swim && this.water.has(i)) return this.ditch.has(i) ? 200 : 0
+      return this.trod[i] ? PATH : GROUND
+    })
+    w.path = path ?? []
+    return !!path || (!!v.blaze && !!hot && this.walk(v, w, to, swim, true))
   }
 
   private next(v: Valley, w: Worker, golden: Golden | null) {
@@ -373,7 +382,7 @@ export class Crew {
       w.busy = 0.2
       return
     }
-    if (!w.load && !golden && this.snowfolk.take(v, w)) return
+    if (!w.load && !golden && (this.snowfolk.take(v, w) || this.woodfolk.take(v, w))) return
     // A roof comes before anything else, while there are only a few of them.
     const roof = this.workers.length < 4 && !w.load && this.jobs.some((j) => j.what === 'house' && !this.taken.has(j.key) && !this.done.has(j.key))
     if (!roof && (!golden || this.stock || w.load) && (this.dark < 0.6 || w.load) && this.larder(v, w)) return
@@ -384,14 +393,18 @@ export class Crew {
       if (seats.length) { go('queue', seats, 12 + luck * 30, false); return }
     }
     // What's under water waits until it isn't.
-    const mine = this.jobs.filter((j) => !this.taken.has(j.key) && !this.done.has(j.key) && !deep(v, j.x, j.y))
+    const mine = this.jobs.filter((j) => !this.taken.has(j.key) && !this.done.has(j.key) && !deep(v, j.x, j.y) && this.woodfolk.ready(v, j.what))
     if (mine.length && !w.ill) {
       // The nearest thing, but what has waited longest pulls harder.
-      const cost = (j: Job) => Math.hypot(j.x - w.x, j.y - w.y) - (this.waiting.get(j.key) ?? 0) * 1.2 - (j.what === 'house' || j.what === 'raise' ? 5 : j.what === 'clear' ? 4 : j.what === 'patch' ? 3 : 0)
+      const cost = (j: Job) => Math.hypot(j.x - w.x, j.y - w.y) - (this.waiting.get(j.key) ?? 0) * 1.2 - (j.what === 'house' || j.what === 'raise' ? 5 : j.what === 'clear' ? 4 : j.what === 'bridge' ? 9 : j.what === 'patch' ? 3 : 0)
       const job = mine.reduce((p, q) => (cost(q) < cost(p) ? q : p))
       this.taken.add(job.key)
       w.job = job
-      if (!this.walk(v, w, [job.x, Math.min(H - 1, job.y)])) {
+      const there = this.woodfolk.by(v, w, job.what, () => this.walk(v, w, [job.x, Math.min(H - 1, job.y)]))
+      this.woodfolk.sets(w, job)
+      // Nobody stands in the ditch they're digging.
+      if ((job.what === 'canal' || job.what === 'bridge') && w.path.length > 1) w.path.pop()
+      if (!there) {
         w.job = null
         this.taken.delete(job.key)
         // Walled in by new canals: they turn up again beside somebody else.
@@ -402,7 +415,7 @@ export class Crew {
     }
     if (this.scrape(v, w, luck)) return
     // Nothing to build: dig out drifts, bring in the harvest, pick berries, or wander.
-    const heap = v.storm ? [...v.houses.flatMap((h) => v.paths[h.plot]), ...(v.stones ? v.roads.flat() : []), ...v.canals.flatMap((c, n) => c.slice(0, v.dug[n]))].filter((c) => buried(v, at(...c))) : []
+    const heap = v.storm ? [...(v.trails ?? []).flatMap((t) => t.cells), ...(v.stones ? v.roads.flat() : []), ...v.canals.flatMap((c, n) => c.slice(0, v.dug[n]))].filter((c) => buried(v, at(...c))) : []
     if (heap.length && !w.ill) { go('tend', heap, 1.6, true); return }
     const grain = ripe(v)
     if (grain.length && luck < 0.55 && !w.ill) { go('tend', grain, 1.6, false); return }
@@ -430,6 +443,8 @@ export class Crew {
       this.brigade.look(v, dt)
       this.snowfolk.slow = this.slow
       this.snowfolk.look(v, dt, v.hour, this.dark)
+      this.woodfolk.slow = this.slow
+      this.woodfolk.look(v, dt, v.hour, this.dark)
     }
     const lively = (v.phase === 'grow' || v.phase === 'build' || v.phase === 'gold') && v.empty === null
     if (v.fell !== null && !this.fell) { this.fell = true; this.crush(v) }
@@ -439,9 +454,10 @@ export class Crew {
       this.jobs = !lively ? [] : v.phase === 'gold' ? (golden ? this.renewal(v, golden) : []) : this.wanted(v)
       if (!lively && !drowning(v)) this.catchUp(v, golden, false)
       this.regrow(v)
+      this.survey(v)
       if (golden) for (const i of this.laid) if (golden.tiles[i] === 'moat' || golden.tiles[i] === 'pool') this.water.add(i)
       if (!stormy(v) && harsh(v) < 0.5 && this.dark < 0.5 && !raging(v)) for (const j of this.jobs) {
-        if (deep(v, j.x, j.y)) continue
+        if (deep(v, j.x, j.y) || !this.woodfolk.ready(v, j.what)) continue
         const w = (this.waiting.get(j.key) ?? 0) + passed
         this.waiting.set(j.key, w)
         if (w > PATIENCE * this.slow && !this.taken.has(j.key)) { this.finish(j); this.hurried++ }
@@ -610,6 +626,7 @@ export class Crew {
     if (w.soaked && !inLake(w.x, w.y)) w.soaked = false
     if ((v.blaze || w.ablaze !== undefined || w.bucket) && this.brigade.act(v, w, dt)) return
     if (w.chore && this.snowfolk.act(v, w, dt)) return
+    if (w.timber && this.woodfolk.act(v, w, dt)) return
     if (w.leaving && !w.path.length && !w.hidden) {
       // Home, and in through the door.
       const doors = this.built(v).map((h) => door(v.plots[h.plot]))
@@ -720,9 +737,6 @@ const deep = (v: Valley, x: number, y: number) => (v.high !== null || v.water > 
 const DRY: Cell[] = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => inside(x, y) && !inLake(x, y))
 const LAKE: Cell[] = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => inside(x, y) && inLake(x, y))
 const WIDE = [[1, 0], [-1, 0], [0, 1], [0, -1]]
-const TALL = [[0, 1], [0, -1], [1, 0], [-1, 0]]
-const BACK = new Int16Array(W * H)
-const OPEN = new Int16Array(W * H)
 /** Off the map by the end of this step. */
 const gone = new Set<Worker>()
 const drowning = (v: Valley) => v.phase === 'flood' || v.phase === 'after'
@@ -789,12 +803,14 @@ export function storeAt(v: Valley): Store | null {
   if (v.magma) return magmaPlan(v).store
   if (v.polluted) return pollutedPlan(v).store
   if (v.wild) return greenPlan(v).store
-  let found = places.get(map(v))
+  const key = `${map(v)}:${v.wood?.pile ?? ''}`
+  let found = places.get(key)
   if (found !== undefined) return found
   // Somebody's garden can make way for it.
   const used = spare(v, false)
   const [px, py] = potAt(v)
   for (const [x, y] of [[px, py], [px + 1, py], [px, py - 1], [px + 1, py - 1], ...v.paths[0], ...(v.paths[1] ?? []), door(v.plots[0])]) used[at(x, y)] = 1
+  if (v.wood?.pile) for (const a of [0, 1]) used[at(...v.wood.pile) + a] = 1
   // Not where the old wonder will come down.
   const danger = new Set((v.standing[0] ? rubbleOf(v.standing[0], v.way, v.site) : v.rubble).map((c) => at(...c)))
   let top = Infinity
@@ -805,7 +821,7 @@ export function storeAt(v: Valley): Store | null {
     const score = cost + Math.hypot(x + w / 2 - 0.5 - px, y + h / 2 - 0.5 - py) + (cells.some((i) => danger.has(i)) ? 40 : 0) + (ring(v.site, x + 1, y) < 3 ? 2 : 0)
     if (score < top) { top = score; found = { x, y, w, h } }
   }
-  places.set(map(v), found)
+  places.set(key, found)
   return found
 }
 const cellsOf = (s: Store) => Array.from({ length: s.w * s.h }, (_, k) => at(s.x + (k % s.w), s.y + Math.floor(k / s.w)))
@@ -878,7 +894,8 @@ export function growth(v: Valley): Growth[] {
 export const abed = (v: Valley, id: number, dark: number) => dark > 0.3 + noise('bed', id) * 0.55 && noise('owl', id) > (v.phase === 'gold' ? 0.4 : 0.1)
 export const houseKey = (plot: number, since: number) => `h${plot}:${since}`
 export const patchKey = (plot: number, again: number) => `p${plot}:${again}`
-export const pathKey = (plot: number, k: number) => `t${plot}:${k}`
+/** Planks over a canal. */
+export const spanKey = (i: number) => `b${i}`
 export const roadKey = (n: number, k: number) => `r${n}:${k}`
 export const laneKey = (i: number) => `l${i}`
 export const fieldKey = (farm: number, k: number) => `f${farm}:${k}`

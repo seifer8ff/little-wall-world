@@ -74,8 +74,11 @@ function taken(v: Valley): Uint8Array {
   const out = fireproof(v)
   const take = (x: number, y: number) => { if (x >= 0 && x < W && y >= TOP && y < H) out[at(x, y)] = 1 }
   const block = (x: number, y: number) => { for (let b = 0; b < 3; b++) for (let a = 0; a < 2; a++) take(x + a, y + b) }
-  for (const h of v.houses) { const p = v.plots[h.plot]; block(p.x, p.y); for (const o of p.yard) take(o.x, o.y); for (const c of v.paths[h.plot]) take(...c) }
-  for (const c of [...v.farms.flatMap((f) => f.cells), ...v.roads.flat(), ...v.lanes, ...v.graves, ...v.rubble]) take(...c)
+  for (const h of v.houses) { const p = v.plots[h.plot]; block(p.x, p.y); for (const o of p.yard) take(o.x, o.y) }
+  for (const c of (v.trails ?? []).flatMap((t) => t.cells)) take(...c)
+  for (const t of v.wood?.trees ?? []) take(t.i % W, Math.floor(t.i / W))
+  if (v.wood?.pile) for (const a of [0, 1]) take(v.wood.pile[0] + a, v.wood.pile[1])
+  for (const c of [...v.farms.flatMap((f) => f.cells), ...v.canals.flat(), ...v.roads.flat(), ...v.lanes, ...v.graves, ...v.rubble]) take(...c)
   const plan = v.sea ? seaPlan(v) : v.magma ? magmaPlan(v) : v.polluted ? pollutedPlan(v) : v.wild ? greenPlan(v) : null
   if (plan) { block(plan.store.x, plan.store.y); take(...plan.pot) }
   if (v.wild) for (const f of fortsOf(greenPlan(v))) for (const c of f.wall) take(...c)

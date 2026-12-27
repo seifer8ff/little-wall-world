@@ -2,11 +2,12 @@ import { raging } from './blaze'
 import { hash, noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { rim } from './bubble'
-import { fieldKey, graveKey, houseKey, lookOf, patchKey, pathKey, roadKey } from './crew'
+import { fieldKey, graveKey, houseKey, lookOf, patchKey, roadKey } from './crew'
 import { fortsOf, type Fort } from './fort'
 import { GRABS, LIES, PLANTED, asleep, behind, drowned, far, planOf, poured, scarred, whereabouts, type Foe } from './green'
 import { FLOWERS, TREES, type GreenPlan, type Sort } from './green-plan'
 import { DAY, famished, harsh, living, type Valley } from './sim'
+import { laying } from './trails'
 import { HOUSE, N, SIDES, Walkers, type Task, type Walker, type What } from './walkers'
 
 export const plantKey = (k: number) => `g${k}`
@@ -107,7 +108,7 @@ export class Wardens extends Walkers {
   protected urgent(what?: What) { return what === 'fell' || what === 'stake' || what === 'lost' || what === 'raid' }
   protected eager(what: What) { return what === 'hack' || what === 'rid' || what === 'retake' ? 14 : what === 'stake' ? 18 : what === 'patch' ? 6 : super.eager(what) }
   /** Around the lost ground rather than through it. */
-  protected toll(i: number) { return this.lost[i] ? 5 : 1 }
+  protected toll(i: number) { return this.lost[i] ? 12 : 0 }
   protected festive(v: Valley, id: number) { const w = v.wild!; return !!w.raid?.who.includes(id) || w.caught?.id === id || (v.phase === 'flood' && w.end === 'fire' && id % 2 === 0) }
   protected doors(v: Valley): Cell[] { const all = super.doors(v); const good = all.filter((c) => !this.lost[at(...c)]); return good.length ? good : all }
   protected shelter(): Cell[] { return SIDES.map(([a, b]): Cell => [this.plan.pot[0] + a, this.plan.pot[1] + b]).filter(([x, y]) => x >= 0 && x < W && y < H && this.foot[at(x, y)]) }
@@ -353,8 +354,8 @@ export class Wardens extends Walkers {
       if (s) { if (v.phase === 'after') add('rid', ridKey(h.plot, s.hour), door, 1.6); continue }
       if (h.mended) add('patch', mendKey(h.plot, h.mended), door, 2.5, true)
       else if (!h.worn && v.again) add('patch', patchKey(h.plot, v.again), door, 2, true)
-      if (this.done.has(houseKey(h.plot, h.since)) || past) some(v.paths[h.plot].map((c, k) => ['path', pathKey(h.plot, k), c, 0.3]), 3)
     }
+    some(laying(v, (key) => past || this.done.has(key)).map(([key, c]) => ['path', key, c, 0.3]), 5)
     v.farms.forEach((f, n) => { if (f.opened !== null && (!f.weeds || past)) some(f.cells.slice(0, Math.floor((v.hour - f.opened) / 3) + 1).map((c, k) => ['field', fieldKey(n, k), c, 0.8]), 2) })
     if (!early) this.gardening(v, past, add, some)
     if (war || past) this.defending(v, past, add, some)

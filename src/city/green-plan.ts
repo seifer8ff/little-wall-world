@@ -342,7 +342,7 @@ function planGreen(seed: number, before: Before): GreenPlan {
     const look = Math.floor(noise(seed, 'look', x, y) * 4)
     const big = noise(seed, 'big', x, y)
     const apart = (list: Growth[], d: number) => !list.some((t) => span(t.x - px, (t.y - py) * 1.4) < d)
-    if (!trodden.has(at(x, y)) && !walls.has(at(x, y)) && apart(growth, 1.5) && noise(seed, 'tree', x, y) < (swell(`wood${seed}`, x, y, 3.4) > 0.62 ? 0.36 : 0.08)) growth.push({ x: px, y: py, size: 20 + Math.floor(big * 4) * 2, look, bush: noise(seed, 'bush', x, y) < 0.46 })
+    if (!trodden.has(at(x, y)) && !walls.has(at(x, y)) && apart(growth, 1.5) && noise(seed, 'tree', x, y) < (swell(`wood${seed}`, x, y, 3.4) > 0.55 ? 0.5 : 0.13)) growth.push({ x: px, y: py, size: 20 + Math.floor(big * 4) * 2, look, bush: noise(seed, 'bush', x, y) < 0.46 })
     if (ring(site, x, y) > 0 && apart(thorns, 1.7) && noise(seed, 'thorn', x, y) < 0.42) thorns.push({ x: px, y: py, size: 20 + Math.floor(big * 6) * 2, look, bush: false })
   }
 
