@@ -1,5 +1,5 @@
 import { hash, noise } from '../core/rng'
-import { H, SIZE, W, at, ring, type Cell } from '../wonders/land'
+import { H, SIZE, TOP, W, at, ring, type Cell } from '../wonders/land'
 import { ART, Standing } from '../wonders/view'
 import { canvas, pic, type Pic } from '../view/art'
 import { clearKey, fieldKey, graveKey, houseKey, pathKey } from './crew'
@@ -24,6 +24,29 @@ export const smooth = (k: string, x: number, y: number, z: number) => {
   return (noise(k, a, b) * (1 - u) + noise(k, a + 1, b) * u) * (1 - v) + (noise(k, a, b + 1) * (1 - u) + noise(k, a + 1, b + 1) * u) * v
 }
 export const seg = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => { const [u, v] = [bx - ax, by - ay]; const t = Math.max(0, Math.min(1, ((x - ax) * u + (y - ay) * v) / (u * u + v * v || 1))); return Math.hypot(x - ax - u * t, y - ay - v * t) }
+/** The mountains along the top, as they are when nothing has happened to them. The big one is a mountain of fire, asleep. */
+export function mountains(kind: 'bare' | 'white' | 'dry' = 'bare'): Pic {
+  const [p, m] = canvas(PW, TOP * 16)
+  const [far, near] = { bare: [[7, 26], [7, 20]], white: [[5, 24], [5, 18]], dry: [[7, 24], [7, 18]] }[kind]
+  for (let y = 0; y < 2; y++) for (let x = 0; x < W; x++) { m.fillStyle = 'rgb(20,18,26)'; m.fillRect(x * 16, y * 16, 16, 16); m.drawImage(pic(`T${far[0] + (x % 2)},${far[1] + (y % 2)}`), x * 16, y * 16) }
+  m.fillStyle = 'rgb(58,60,70)'
+  m.fillRect(0, 32, PW, 32)
+  for (let x = 0; x < W; x += 2) { if ([8, 18, 24, 26, 28].includes(x)) continue; for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) m.drawImage(pic(`T${near[0] + a},${near[1] + b}`), (x + a) * 16, 32 + b * 16) }
+  for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) m.drawImage(pic(`T${near[0] + a},${near[1] + b}`), 25 * 16 + a * 32, b * 32 + 2, 32, 32)
+  return p
+}
+/** A puff of smoke or cloud, lit from above, in four colors from light to dark. */
+export function cloud(cols: RGB[], r: number): Pic {
+  const [p, g] = canvas(r * 2 + 4, r * 2 + 4)
+  for (let y = -r; y < r; y += 2) for (let x = -r; x < r; x += 2) {
+    const e = Math.hypot((x + 1) / r, (y + 1) / (y < 0 ? r * 0.9 : r * 0.66)) + (noise('pf', r, x + 40, y + 40) - 0.5) * 0.1
+    if (e > 1) continue
+    const c = y > r * 0.42 ? cols[3] : y > r * 0.2 ? cols[2] : y < -r * 0.1 && e > 0.72 ? cols[0] : cols[1]
+    g.fillStyle = `rgb(${c.map(Math.round).join()})`
+    g.fillRect(x + r + 2, y + r + 2, 2, 2)
+  }
+  return p
+}
 export type Queue = { y: number; draw: () => void }[]
 
 /** What people hold up while they carry it, and what they bring along to each kind of work. */
@@ -153,7 +176,7 @@ export abstract class LandView<C extends Walkers = Walkers> {
   /** The fire they share, or in hard times the empty pot. */
   protected hearth(v: Valley, put: (name: string, x: number, y: number, z?: number) => void, frame: number, starving: number) {
     const spot = this.fire(v)
-    if (!spot || (v.phase !== 'grow' && v.phase !== 'build') || !living(v).length || this.cover.has(at(...spot))) return
+    if (!spot || (v.wild ? v.phase === 'flood' || v.wild.dry > 0 : v.phase !== 'grow' && v.phase !== 'build') || !living(v).length || this.cover.has(at(...spot))) return
     const [x, y] = spot
     if (starving > 0.6) { put('T4,28@BgbakabarrRr', x * 16 - 4, y * 16 - 10, 24); return }
     put(`A${frame},19`, x * 16, y * 16)
@@ -203,6 +226,31 @@ export abstract class LandView<C extends Walkers = Walkers> {
     }
     const p = this.ruin.pic
     queue.push({ y: Y + h * 16 - 10, draw: () => view.g.drawImage(p, X, Y) })
+  }
+
+  /** One stroke. It comes up quickly and dies away over a second or two, and never flickers. */
+  protected bolt(i: number, id: number, age: number, t: number, tint: RGB) {
+    const g = this.view.g
+    const [tx, ty] = [(i % W) + 0.5, Math.floor(i / W) + 0.8]
+    const a = Math.min(1, age / 0.25) * Math.max(0, 1 - (age - 0.4) / 1.6)
+    if (a > 0) {
+      const c = mix(tint, [255, 255, 255], 0.35).map(Math.round).join()
+      for (let k = 5; k > 0; k--) { g.fillStyle = `rgba(${c},${0.07 * a})`; for (let y = -k * 13; y < k * 13; y += 4) { const h = Math.round((Math.sqrt(1 - ((y + 2) / (k * 13)) ** 2) * k * 18) / 4) * 4; g.fillRect(Math.round(tx * 16) - h, Math.round(ty * 16) + y, h * 2, 4) } }
+      let [x, y] = [tx + (noise('bx', id) - 0.5) * 5, 2.4]
+      const steps = 8
+      for (let k = 0; k < steps; k++) {
+        const q = (k + 1) / steps
+        const [u, w] = [x + (tx - x) * (1 / (steps - k)) + (k < steps - 1 ? (noise('bj', id, k) - 0.5) * 2.4 : 0), 2.4 + (ty - 2.4) * q]
+        const n = Math.ceil(Math.hypot(u - x, w - y) * 8)
+        for (const [z, col] of [[6, `rgba(255,255,255,${0.3 * a})`], [2, `rgba(255,252,240,${a})`]] as const) { g.fillStyle = col; for (let m = 0; m <= n; m++) g.fillRect(Math.round((x + ((u - x) * m) / n) * 8) * 2 - z / 2, Math.round((y + ((w - y) * m) / n) * 8) * 2, z, 2) }
+        x = u
+        y = w
+      }
+      this.view.lamp(tx * 16, ty * 16, 90 * a, a)
+    }
+    g.globalAlpha = Math.max(0, Math.min(1, age * 2, (5 - age) / 1.5))
+    g.drawImage(pic(`A${Math.floor(t * 3) % 2},18`), Math.round(tx * 16) - 8, Math.round(ty * 16) - 16)
+    g.globalAlpha = 1
   }
 
   /** The person alone, at this place on the picture. */

@@ -2,6 +2,7 @@ import { noise } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { door, given, inside, rafts, rubbleOf, type Golden } from './layout'
 import { planOf } from './sea'
+import { planOf as greenPlan } from './green'
 import { planOf as magmaPlan } from './magma'
 import { planOf as pollutedPlan } from './polluted'
 import { Brigade, type Hand } from './brigade'
@@ -718,13 +719,16 @@ export const PERCH: Cell[] = [8, 19, 30, 41, 52, 62].flatMap((y) => {
 /** Ground beside the lake where berries grow. */
 export const BUSHES: Cell[] = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)])
   .filter(([x, y]) => inside(x, y) && !inLake(x, y) && Math.sqrt((x - 3) ** 2 / 9 + (y - 12) ** 2 / 3) < 1.9)
-const pots = new Map<number, Cell>()
+/** Which map this is. The same seed is laid out differently around a great tree. */
+const map = (v: Valley) => (v.arid && v.old ? `${v.seed}:${v.old.x},${v.old.y}` : String(v.seed))
+const pots = new Map<string, Cell>()
 /** Where the shared pot stands: in front of the first cabin. */
 export function potAt(v: Valley): Cell {
   if (v.sea) return planOf(v).pot
   if (v.magma) return magmaPlan(v).pot
   if (v.polluted) return pollutedPlan(v).pot
-  let found = pots.get(v.seed)
+  if (v.wild) return greenPlan(v).pot
+  let found = pots.get(map(v))
   if (found) return found
   const [x, y] = door(v.plots[0])
   const want: Cell = [Math.min(W - 3, x + 1), Math.min(H - 3, y + 1)]
@@ -737,7 +741,7 @@ export function potAt(v: Valley): Cell {
     const score = Math.hypot(a - want[0], b - want[1])
     if (score < top) { top = score; found = [a, b] }
   }
-  pots.set(v.seed, found)
+  pots.set(map(v), found)
   return found
 }
 
@@ -761,13 +765,14 @@ function spare(v: Valley, yards = true): Uint8Array {
   return used
 }
 export interface Store { x: number; y: number; w: number; h: number }
-const places = new Map<number, Store | null>()
+const places = new Map<string, Store | null>()
 /** Where food is kept, near the first cabin and the pot. Big if there's room, or small and piled high. */
 export function storeAt(v: Valley): Store | null {
   if (v.sea) return planOf(v).store
   if (v.magma) return magmaPlan(v).store
   if (v.polluted) return pollutedPlan(v).store
-  let found = places.get(v.seed)
+  if (v.wild) return greenPlan(v).store
+  let found = places.get(map(v))
   if (found !== undefined) return found
   // Somebody's garden can make way for it.
   const used = spare(v, false)
@@ -783,7 +788,7 @@ export function storeAt(v: Valley): Store | null {
     const score = cost + Math.hypot(x + w / 2 - 0.5 - px, y + h / 2 - 0.5 - py) + (cells.some((i) => danger.has(i)) ? 40 : 0) + (ring(v.site, x + 1, y) < 3 ? 2 : 0)
     if (score < top) { top = score; found = { x, y, w, h } }
   }
-  places.set(v.seed, found)
+  places.set(map(v), found)
   return found
 }
 const cellsOf = (s: Store) => Array.from({ length: s.w * s.h }, (_, k) => at(s.x + (k % s.w), s.y + Math.floor(k / s.w)))

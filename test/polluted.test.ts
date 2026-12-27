@@ -74,9 +74,8 @@ describe('the polluted age', () => {
       later += Math.max(0, died - 1)
       lasts.push(v.hour / DAY)
       const next = follow(v)
-      expect(next.seed).toBe(seed + 1)
-      if (v.polluted!.drains !== null) { green++; expect(ageOf(next)).toBe('land'); expect(living(v).length).toBe(0) }
-      else { expect(ageOf(next)).toBe('water'); expect(living(next).length).toBe(14); for (let n = 0; n < 40 * DAY; n++) step(next) }
+      if (v.polluted!.drains !== null) { green++; expect(ageOf(next)).toBe('green'); expect(next.seed).toBe(seed); expect(living(v).length).toBe(0) }
+      else { expect(ageOf(next)).toBe('water'); expect(next.seed).toBe(seed + 1); expect(living(next).length).toBe(14); for (let n = 0; n < 40 * DAY; n++) step(next) }
     }
     expect(first).toBeLessThan(18)
     expect(later).toBeLessThan(4)

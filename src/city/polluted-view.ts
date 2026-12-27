@@ -6,7 +6,7 @@ import { Shell, portrait, shattered, type Gap } from './bubble-view'
 import { clearKey, fieldKey, houseKey, pathKey, roadKey } from './crew'
 import { Glaziers, KILN, WALL, bedKey, homeKey, lampKey, mendKey, plankKey, plantKey, raftKey, roofKey, runKey } from './glaziers'
 import { Giant, geyser } from './jets'
-import { GH, GW, LandView, N, PH, PW, mix, pack, seg, smooth, type Queue, type RGB } from './land-view'
+import { GH, GW, LandView, N, PH, PW, cloud, mix, mountains, pack, seg, smooth, type Queue, type RGB } from './land-view'
 import { lava } from './magma'
 import { seedbed } from './patches'
 import { green, planOf, poison, pooled, raining, sealed, since, smoggy, surge, tide } from './polluted'
@@ -28,7 +28,7 @@ Object.assign(DRAWN, {
 const HEALTHY = ['T4,19@bzrn', 'T4,21@bzrn', 'T4,20@bzrn', 'T4,21@bzrn']
 const LUSH = ['T4,19@bzrn', 'T4,20@bGGZrn', 'T4,21@bzrn', 'T4,19@bGGZrn']
 const TWISTED = ['T1,19', 'T1,21', '=shroom', 'T2,18']
-const ROOFS = ['T1,2@OYRnrk', 'T1,3@ORRnrk', 'T1,2@OGRnrk', 'T1,3@OBRnrk']
+export const ROOFS = ['T1,2@OYRnrk', 'T1,3@ORRnrk', 'T1,2@OGRnrk', 'T1,3@OBRnrk']
 /** Clean ground, from dark to light, then where it has just been washed, and rich soil. */
 const GRASS = [[64, 88, 58], [88, 116, 70]]
 const FRESH = [112, 158, 78]
@@ -440,12 +440,7 @@ export class PollutedView extends LandView<Glaziers> {
     // What a geyser washes clean down here makes no difference up there, until the last one.
     const bad = (x: number) => (v.polluted!.washed ? this.foul(x + 0.5, TOP + 0.5) : this.crew.soft - v.founded! > this.arrives[(TOP * 8 + 4) * GW + x * 8 + 8])
     if (!this.hills) {
-      const [p, m] = canvas(PW, TOP * 16)
-      for (let y = 0; y < 2; y++) for (let x = 0; x < W; x++) { m.fillStyle = 'rgb(20,18,26)'; m.fillRect(x * 16, y * 16, 16, 16); m.drawImage(pic(`T${7 + (x % 2)},${26 + (y % 2)}`), x * 16, y * 16) }
-      m.fillStyle = 'rgb(58,60,70)'
-      m.fillRect(0, 32, PW, 32)
-      for (let x = 0; x < W; x += 2) { if ([8, 18, 24, 26, 28].includes(x)) continue; for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) m.drawImage(pic(`T${7 + a},${20 + b}`), (x + a) * 16, 32 + b * 16) }
-      for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) m.drawImage(pic(`T${7 + a},${20 + b}`), 25 * 16 + a * 32, b * 32 + 2, 32, 32)
+      const p = mountains()
       const [q, s] = canvas(PW, TOP * 16)
       s.drawImage(p, 0, 0)
       const im = s.getImageData(0, 0, PW, TOP * 16)
@@ -799,15 +794,7 @@ export class PollutedView extends LandView<Glaziers> {
     const { a, b, ooze } = this.toxic.hue
     const base = kind === 0 ? [112, 98, 116] : kind === 3 ? mix(a[1], b[1], 0.5) : kind === 1 ? mix(ooze, [255, 255, 255], 0.06) : mix(a[2], [255, 255, 255], 0.08)
     const cols = [mix(base, [255, 255, 255], kind ? 0.3 : 0.18), base, mix(base, a[1], 0.4), mix(base, a[1], 0.62)]
-    let g: CanvasRenderingContext2D;
-    [p, g] = canvas(r * 2 + 4, r * 2 + 4)
-    for (let y = -r; y < r; y += 2) for (let x = -r; x < r; x += 2) {
-      const e = Math.hypot((x + 1) / r, (y + 1) / (y < 0 ? r * 0.9 : r * 0.66)) + (noise('pf', r, x + 40, y + 40) - 0.5) * 0.1
-      if (e > 1) continue
-      const c = y > r * 0.42 ? cols[3] : y > r * 0.2 ? cols[2] : y < -r * 0.1 && e > 0.72 ? cols[0] : cols[1]
-      g.fillStyle = `rgb(${c.map(Math.round).join()})`
-      g.fillRect(x + r + 2, y + r + 2, 2, 2)
-    }
+    p = cloud(cols, r)
     this.puffs.set(key, p)
     return p
   }
@@ -901,33 +888,9 @@ export class PollutedView extends LandView<Glaziers> {
       if (crew.soft < b.hour && v.hour < b.hour + 1) continue
       const age = (this.struck.get(b.hour) ?? -dt) + dt
       this.struck.set(b.hour, age)
-      if (age < 5) this.bolt(b.i, b.hour, age, t)
+      if (age < 5) this.bolt(b.i, b.hour, age, t, this.toxic.hue.b[2])
     }
     if (!s && this.gloom < 0.05) this.struck.clear()
-  }
-  /** One stroke. It comes up quickly and dies away over a second or two, and never flickers. */
-  private bolt(i: number, id: number, age: number, t: number) {
-    const g = this.view.g
-    const [tx, ty] = [(i % W) + 0.5, Math.floor(i / W) + 0.8]
-    const a = Math.min(1, age / 0.25) * Math.max(0, 1 - (age - 0.4) / 1.6)
-    if (a > 0) {
-      const c = mix(this.toxic.hue.b[2], [255, 255, 255], 0.35).map(Math.round).join()
-      for (let k = 5; k > 0; k--) { g.fillStyle = `rgba(${c},${0.07 * a})`; g.fillRect(Math.round(tx * 16 - k * 18), Math.round(ty * 16 - k * 13), k * 36, k * 26) }
-      let [x, y] = [tx + (noise('bx', id) - 0.5) * 5, 2.4]
-      const steps = 8
-      for (let k = 0; k < steps; k++) {
-        const q = (k + 1) / steps
-        const [u, w] = [x + (tx - x) * (1 / (steps - k)) + (k < steps - 1 ? (noise('bj', id, k) - 0.5) * 2.4 : 0), 2.4 + (ty - 2.4) * q]
-        const n = Math.ceil(Math.hypot(u - x, w - y) * 8)
-        for (const [z, col] of [[6, `rgba(255,255,255,${0.3 * a})`], [2, `rgba(255,252,240,${a})`]] as const) { g.fillStyle = col; for (let m = 0; m <= n; m++) g.fillRect(Math.round((x + ((u - x) * m) / n) * 8) * 2 - z / 2, Math.round((y + ((w - y) * m) / n) * 8) * 2, z, 2) }
-        x = u
-        y = w
-      }
-      this.view.lamp(tx * 16, ty * 16, 90 * a, a)
-    }
-    g.globalAlpha = Math.max(0, Math.min(1, age * 2, (5 - age) / 1.5))
-    g.drawImage(pic(`A${Math.floor(t * 3) % 2},18`), Math.round(tx * 16) - 8, Math.round(ty * 16) - 16)
-    g.globalAlpha = 1
   }
   /** Draws something over everything but what's under finished glass. */
   private outdoors(v: Valley, draw: (g: CanvasRenderingContext2D) => void) {

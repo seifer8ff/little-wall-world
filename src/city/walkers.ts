@@ -22,6 +22,7 @@ export interface Walker extends Hand {
 }
 export type What = 'house' | 'patch' | 'path' | 'road' | 'field' | 'grave' | 'dike' | 'fill' | 'sweep' | 'clear' | 'strip' | 'dig' | 'bridge' | 'raise'
   | 'tend' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit' | 'stroll' | 'warm' | 'cut' | 'melt' | 'stack' | 'lantern' | 'open' | 'brick' | 'pane' | 'join' | 'kiln' | 'mend' | 'raft' | 'scrub' | 'plant' | 'draw' | 'water' | 'rest' | 'lost'
+  | 'pave' | 'fence' | 'pry' | 'statue' | 'watering' | 'stake' | 'retake' | 'fell' | 'chop' | 'free' | 'hack' | 'rid' | 'hunt' | 'help' | 'raid' | 'stunned' | 'cheer'
 export interface Task { key: string; x: number; y: number; takes: number; what: What; /** Must they stand on it, or is beside it near enough? */ on: boolean; slot?: number; cap?: number; /** Up a ladder, in pixels on the map. */ perch?: [number, number] }
 
 export const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -253,7 +254,7 @@ export abstract class Walkers {
   }
   /** How far a wild plant is from somebody. */
   protected off2(w: Walker, k: number) { const [x, y] = this.plant(k); return Math.hypot(x - w.x, y - w.y) }
-  protected near(cells: Cell[], w: Walker) { return cells.reduce((a, b) => (Math.hypot(b[0] - w.x, b[1] - w.y) < Math.hypot(a[0] - w.x, a[1] - w.y) ? b : a)) }
+  protected near(cells: Cell[], w: Pick<Walker, 'x' | 'y'>) { return cells.reduce((a, b) => (Math.hypot(b[0] - w.x, b[1] - w.y) < Math.hypot(a[0] - w.x, a[1] - w.y) ? b : a)) }
   asleep(v: Valley, id: number): boolean { return !this.alarm && this.roofs > 0 && v.phase !== 'after' && !this.festive(v, id) && abed(v, id, this.dark) }
 
   protected task(w: Walker, what: What, cell: Cell, takes: number, on = false, slot?: number, cap?: number): boolean {
@@ -335,7 +336,7 @@ export abstract class Walkers {
     this.begun.delete(j.key)
     this.rested.delete(j.key)
     this.changed = true
-    if (['dig', 'strip', 'clear', 'fill', 'dike', 'grave', 'field', 'open', 'join', 'plant'].includes(j.what)) this.onDig(j.x, j.y)
+    if (['dig', 'strip', 'clear', 'fill', 'dike', 'grave', 'field', 'open', 'join', 'plant', 'pave', 'pry', 'fence', 'stake', 'hack', 'retake', 'chop', 'rid'].includes(j.what)) this.onDig(j.x, j.y)
   }
   protected changed = true
   /** How long work may wait before it counts as done, next to everyone else's. */
@@ -539,7 +540,7 @@ export abstract class Walkers {
       if (hunger(v) > 0.4) w.busy = Math.max(w.busy, 2)
     }
     w.busy -= dt
-    w.down = w.busy > 0 && (w.job?.what === 'sit' || w.job?.what === 'lost' || (w.ill && w.who % 2 === 0 && !w.job?.key))
+    w.down = w.busy > 0 && (w.job?.what === 'sit' || w.job?.what === 'lost' || w.job?.what === 'stunned' || (w.ill && w.who % 2 === 0 && !w.job?.key))
     if (w.busy > 0) return
     const j = w.job
     if (j) {

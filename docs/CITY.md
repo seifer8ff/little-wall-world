@@ -1,6 +1,6 @@
 # Little Wall World: the plan
 
-One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. There are four ages so far: the pyramid, the age of water, the age of magma and the polluted age. Run `npm run dev` and open the page, or `/?seed=7` for a sped-up copy of valley 7, and `/?seed=7&age=water`, `&age=magma` or `&age=polluted` to start at a later age.
+One valley, one people. Two of them build a cabin, and if they last, their valley becomes a city that builds a wonder, shines for a while, and ends. There are five ages so far: the pyramid, the age of water, the age of magma, the polluted age and the green age. Run `npm run dev` and open the page, or `/?seed=7` for a sped-up copy of valley 7, and `/?seed=7&age=water`, `&age=magma`, `&age=polluted` or `&age=green` to start at a later age.
 
 ## The pyramid age
 
@@ -89,7 +89,7 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 | Golden age | The last pane | Outside, they open a geyser, wall it in and glaze it. When it's finished they take down the glass between, and it joins the first bubble. They dig a stream to it, and add houses and a field. Then the next one |
 | The end | 33 days later | One giant geyser breaks the top of the bubble, rains down its sides, and washes the valley clean |
 
-- **The lake decides what comes next.** The water it leaves in the middle leaks away, by a different amount each time, and leaves mud and then rich ground, which people plant. The next valley is a green one. About one time in three it never drains. It rises until people take to rafts, and the age of water begins, with the broken bubble as its ruin.
+- **The lake decides what comes next.** The water it leaves in the middle leaks away, by a different amount each time, and leaves mud and then rich ground, which people plant. The green age begins there, around what's left of it. About one time in three it never drains. It rises until people take to rafts, and the age of water begins, with the broken bubble as its ruin.
 - **No two are alike.** `polluted-plan.ts` places everything from the seed: the bubble, its shape and the pattern of its panes, the pit, and where each geyser is and which way its bubble joins on. There are two to four of them.
 - **Eight pairs of colors** take turns, one valley after another. The ground, trees and houses are the tileset's own, recolored. The furnace is dark iron and red in all of them. People keep their colors, and the sick turn green.
 - **The poison makes people sick.** It builds up in them while they're out in it. They turn green and glow, more the sicker they are, on the map and in the crowd. They go around it if they can. Before it gets too bad they drop what they're doing and head for the nearest grass, and they rest there until their color comes back.
@@ -106,6 +106,32 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 - **Clean geysers** open outside too. The bigger one is, the more ground it turns green. When it stops, the green dies back.
 
 `bubble.ts` is the shape of the bubble, `polluted.ts` holds the rules that differ, `patches.ts` the green patches, `glaziers.ts` the people, and `polluted-view.ts` the drawing, with `bubble-view.ts` for the glass, `toxic.ts` for the colors and weather, and `jets.ts` for the geysers. The bubble, the geysers, the poison, the kiln, the giant mushrooms and the two-headed deer are drawn here, since the tileset has none.
+
+## The green age
+
+It begins where the polluted age's lake drained, inside what's left of the old bubble's wall. The golden age comes first here, and then the war.
+
+| Stage | Begins when | What you see |
+|---|---|---|
+| Green valley | The first morning | Four people, open grass, some trees, the lake, and the old wall |
+| Golden age | About 24 people | They take the old wall apart for its stone, dig a pool and channels, pave the paths, and plant the great garden bed by bed |
+| Nobody planted this one | The garden is finished | A young tree comes up in the pool. People water it. The flowers near it die |
+| War | About 6 days later | The garden turns on them. The great tree opens its eyes, dark ground spreads, and the trees get up |
+| The end | It's burned down, or it's full grown | It burns, or it drinks the valley dry |
+
+- **The garden** is different every time: four fenced parts, each planted with something else, around a pool, with stone paths, bridges, a pavilion, statues and lanterns. `green-plan.ts` lays it out in pieces small enough for one person.
+- **Food comes from fighting.** Nothing they sow grows once the war is on, so they go after the trees. A tree that's cut down is food for days. One that's burned is safer to go near, and is no use to anyone.
+- **The trees fight back.** Fruit trees throw fruit, pines shoot needles, round trees swing a branch and send people flying, and bare ones stab roots up through the ground.
+- **Vines** come up under somebody. The ground cracks, the vines take hold, and bark climbs up them. Whoever is nearest runs there with an axe. If they're too late that person is dead, and the tree walks off with what's left. When it's felled, they carry it home and bury it.
+- **The year matters.** Everything attacks in spring and summer, slows in autumn, and sleeps under the snow in winter. That's when people chop and burn their way back. Now and then a winter has no snow.
+- **Trouble of its own:** pollen that makes people sick, seeds as big as barrels, graves that sprout, thunderstorms that set the thorns on fire, a march on the log walls, and days when the trees keep away and there's nothing to eat.
+- **It's always decided by a night raid.** On a winter night fourteen of them go for the great tree with torches and axes. It can fail, and then the tree surges.
+- **If people win,** the great tree burns and all its trees come down. They have about two weeks to bury, mend and plant. All that time fire creeps along its dead root toward the mountain, and when it gets there, the age of magma begins around the burnt tree.
+- **If the tree wins,** it drinks the lake, its leaves turn gold, and the valley turns to dust. They leave, and the pyramid age begins on the sand, around the dead tree. That happens a little more than half the time.
+- **It's the deadliest age**, and it always leaves enough people to carry on.
+- **In the sped-up copy** the raid, and anyone caught in the vines, go by slower, or they'd be over in a second or two.
+
+`green.ts` holds the rules that differ, `wardens.ts` the people, and `green-view.ts` the drawing. The vines, torn ground, eyes, legs, flowers in the beds, log walls and weapons are drawn in `green-art.ts`. The trees themselves, and the great tree, are the tileset's own, recolored.
 
 ## Time
 
@@ -177,6 +203,7 @@ Only one comes at a time, and each builds up before it hurts.
 | Flood | The lake climbs over fields and low houses | Takes houses and crops |
 | Sand | A storm from the left buries fields and lanes | Stops work, ruins crops |
 | Acid rain, smog, thunder, the poison wave, magma, a broken pane | Only in the polluted age, described there | Roofs, houses, work and health |
+| Pollen, vines, seeds, marching trees, sprouting graves | Only in the green age, described there | Lives, houses, health and food |
 | Fog, red tide, waterspout, great wave | Only in the age of water, described there | Boats, food, houses and planks |
 | Fire | Houses burn, and sparks jump to the next | Takes houses |
 
@@ -222,7 +249,7 @@ It starts close on the first two people, steps back to watch the sand blow in, a
 - `src/city/sim.ts` runs the valley an hour at a time and knows nothing about drawing. The same seed always tells the same story.
 - `src/city/layout.ts` decides where things go: houses, footpaths, graves, and the golden city.
 - `src/city/crew.ts` holds the people you see working. Nothing is shown as built until one of them has done it.
-- `src/city/walkers.ts` is what the people of the ages of magma and poison share, and `src/city/land-view.ts` how their land is drawn. `diggers.ts` and `glaziers.ts`, `magma-view.ts` and `polluted-view.ts` add only what's different.
+- `src/city/walkers.ts` is what the people of the ages of magma, poison and trees share, and `src/city/land-view.ts` how their land is drawn. `diggers.ts`, `glaziers.ts` and `wardens.ts`, and `magma-view.ts`, `polluted-view.ts` and `green-view.ts`, add only what's different.
 - `src/city/bar.ts` is the message bar.
 - `src/city/camera.ts` decides what the picture shows.
 - `src/city/view.ts` draws the valley, `src/city/side.ts` the panel, `src/city/seats.ts` decides who sits where in it, `src/city/real.ts` keeps time and saves, and `src/city/main.ts` runs the page and its menu.
@@ -231,4 +258,4 @@ It borrows its ground plan, its stone-by-stone wonders and lettering from the fi
 
 ## Not here yet
 
-The ages of ice and trees (after the polluted age the next green valley starts over at the pyramid), the ring becoming the next age's ruin, and the tall layout.
+The age of ice, the ring becoming the next age's ruin, and the tall layout.

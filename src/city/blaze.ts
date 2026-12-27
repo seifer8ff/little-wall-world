@@ -1,6 +1,7 @@
 import { noise, span } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { lay, planOf } from './sea'
+import { drowned, planOf as greenPlan } from './green'
 import { lava, planOf as magmaPlan } from './magma'
 import { planOf as pollutedPlan } from './polluted'
 import { struck } from './sea-plan'
@@ -64,7 +65,7 @@ function fuel(v: Valley): Float64Array {
     for (const h of v.houses) for (const o of v.plots[h.plot].yard) set([o.x, o.y], 0.8)
   } else {
     // Dry grass and scrub near the houses, green leaves by the lake, and hardly anything out on the sand.
-    for (let i = TOP * W; i < W * H; i++) out[i] = v.hour < SAND ? 0.4 : 0.1
+    for (let i = TOP * W; i < W * H; i++) out[i] = v.wild || (v.hour < SAND && !v.arid) ? 0.4 : 0.1
     for (const h of v.houses) {
       const p = v.plots[h.plot]
       for (let y = -2; y < 4; y++) for (let x = -2; x < 4; x++) set([p.x + x, p.y + y], 0.46)
@@ -74,6 +75,12 @@ function fuel(v: Valley): Float64Array {
   for (const f of v.farms) f.cells.forEach((c, k) => { if (v.sea && (f.opened === null || v.blaze!.from - f.opened - k * 3 < BUILT)) return; const s = crop(v, f, k); if (s !== null) set(c, s === 'dead' || s === 'weeds' ? 0.95 : typeof s === 'number' && s > 0.25 ? 0.85 : 0.12) })
   if (v.sea) {
     const { store, pot } = planOf(v)
+    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set([store.x + x, store.y + y], 0)
+    set(pot, 0)
+  } else if (v.wild) {
+    const { store, pot, garden } = greenPlan(v)
+    for (const h of v.houses) for (const c of v.paths[h.plot]) set(c, 0.16)
+    for (let i = 0; i < W * H; i++) if ('wOB'.includes(garden[i] ?? '-') || drowned(v, i % W, Math.floor(i / W)) || (v.stones > 0 && ring(v.site, i % W, Math.floor(i / W)) === 0)) out[i] = 0
     for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) set([store.x + x, store.y + y], 0)
     set(pot, 0)
   } else if (v.magma || v.polluted) {

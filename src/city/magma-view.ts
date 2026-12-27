@@ -48,8 +48,9 @@ interface Lantern { x: number; y: number; t: number; tint: number; n: number; z:
 const MOLTEN = [[250, 196, 92], [150, 48, 28], [206, 78, 30], [250, 178, 72], [234, 116, 42]].map((c) => pack(c))
 export class MagmaView extends LandView<Diggers> {
   crew = new Diggers()
-  /** Gray with soot. */
-  protected soil(g: CanvasRenderingContext2D, w: number, h: number) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(54,52,72,.5)'; g.fillRect(0, 0, w, h) }
+  /** Gray with soot, or black where it burned. */
+  private burnt = false
+  protected soil(g: CanvasRenderingContext2D, w: number, h: number) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = this.burnt ? 'rgba(24,16,20,.72)' : 'rgba(54,52,72,.5)'; g.fillRect(0, 0, w, h) }
   protected molten() { return MOLTEN }
   protected fire(v: Valley) { return ashen(v) > 0.7 ? null : this.plan.pot }
   private plan!: MagmaPlan
@@ -102,6 +103,7 @@ export class MagmaView extends LandView<Diggers> {
     v.magma!.rocks?.lands.forEach((o) => { if (v.hour > o.hour) this.fell.set(o.hour, 99) })
     this.lanterns = []
     this.cracked = v.magma!.crack?.hour ?? -1
+    this.burnt = v.old?.kind === 'tree'
     const b = v.magma!.before
     this.husk = []
     if (b && v.hour - v.founded! < 26 * DAY && v.phase === 'grow') this.husk = laySea(v.seed, b).isles.map((o) => ({ x: o.x, y: o.y, rx: o.rx, ry: o.ry, tree: [[o.x - o.rx * 0.5, o.y + 0.3], [o.x + o.rx * 0.5, o.y + 0.35]] as Cell[] }))

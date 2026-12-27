@@ -22,20 +22,21 @@ export const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y
 export const door = (p: Plot): Cell => [p.x, Math.min(H - 1, p.y + 2)]
 const far = (a: Cell, b: Cell) => span(a[0] - b[0], a[1] - b[1])
 
-const plans = new Map<number, Ground>()
+const plans = new Map<string, Ground>()
 /** Plans a valley, or remembers the plan if it was needed not long ago. Nobody may change a plan: a valley makes its own copies. */
-export function layGround(seed: number): Ground {
-  let plan = plans.get(seed)
+export function layGround(seed: number, tree?: Wonder): Ground {
+  const key = `${seed}:${tree ? `${tree.x},${tree.y}` : ''}`
+  let plan = plans.get(key)
   if (!plan) {
-    plan = planGround(seed)
+    plan = planGround(seed, tree)
     if (plans.size >= 40) plans.delete(plans.keys().next().value!)
-    plans.set(seed, plan)
+    plans.set(key, plan)
   }
   return plan
 }
 
-function planGround(seed: number): Ground {
-  const standing = [findSite(seed + 202, 'tree', [], [])]
+function planGround(seed: number, tree = findSite(seed + 202, 'tree', [], [])): Ground {
+  const standing = [tree]
   let best: { site: Wonder; city: City } | null = null
   let top = -1
   const tried = new Set<number>()

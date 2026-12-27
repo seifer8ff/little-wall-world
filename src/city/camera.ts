@@ -30,7 +30,7 @@ export class Camera {
     this.last = t
     if (v !== this.valley) { this.valley = v; this.frame = WIDE; this.moved = -99 }
     // It steps back to watch the sand blow in, and again for the wonder.
-    if (v.phase !== 'grow' || (ageOf(v) === 'land' && v.hour >= SAND && v.hour < SAND + 3.7 * DAY) || ((v.magma || v.polluted) && v.hour - v.founded! < 2.2 * DAY)) return (this.frame = WIDE)
+    if (v.phase !== 'grow' || (ageOf(v) === 'land' && !v.arid && v.hour >= SAND && v.hour < SAND + 3.7 * DAY) || ((v.magma || v.polluted || v.wild) && v.hour - v.founded! < 2.2 * DAY)) return (this.frame = WIDE)
 
     const xs: number[] = []
     const ys: number[] = []

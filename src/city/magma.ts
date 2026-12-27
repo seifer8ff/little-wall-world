@@ -62,9 +62,9 @@ export function newMagma(from: Valley): Valley {
   v.fallen = 0.08
   v.peak = v.people.length
   v.founded = hour
-  v.magma = { before: from.old ?? null, flows: [], way: 0, shift: hour + Math.round((12 + noise(v.seed, 'shift') * 6) * DAY), open: plan.springs.map((_, k) => (k < 2 ? 0 : null)), ash: null, crack: null, rocks: null, left: [], strip: [], digs: [], raises: [], gloom: 0 }
+  v.magma = { before: from.wild ? null : from.old ?? null, flows: [], way: 0, shift: hour + Math.round((12 + noise(v.seed, 'shift') * 6) * DAY), open: plan.springs.map((_, k) => (k < 2 ? 0 : null)), ash: null, crack: null, rocks: null, left: [], strip: [], digs: [], raises: [], gloom: 0 }
   v.nextEvent = hour + Math.round((6 + noise(v.seed, 'early') * 1.4) * DAY)
-  say(v, `${NUMBERS[v.people.length] ?? 'They'} shelter${v.people.length === 1 ? 's' : ''} by the ring`, 'good', 'shelter')
+  say(v, `${NUMBERS[v.people.length] ?? 'They'} shelter${v.people.length === 1 ? 's' : ''} by the ${v.old?.kind === 'tree' ? 'burnt tree' : 'ring'}`, 'good', 'shelter')
   return v
 }
 /** For the sped-up copy, which can begin here. */

@@ -4,6 +4,7 @@ import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
 import { Camera, Glide } from './camera'
 import { SeaView } from './sea-view'
+import { GreenView } from './green-view'
 import { MagmaView } from './magma-view'
 import { roofKey } from './glaziers'
 import { PollutedView } from './polluted-view'
@@ -49,7 +50,7 @@ export function fog(x: number, y: number, t: number, size = 1): number {
 }
 
 /** Is this the next age of the same place, just begun? */
-const follows = (v: Valley, from: Valley | null) => !!from && ageOf(v) !== 'land' && v.hour < 3 * DAY && (from.seed === v.seed || (ageOf(from) === 'polluted' && from.seed === v.seed - 1))
+const follows = (v: Valley, from: Valley | null) => !!from && (ageOf(v) !== 'land' || !!v.arid) && v.hour < 3 * DAY && (from.seed === v.seed || (/polluted|green/.test(ageOf(from)) && from.seed === v.seed - 1))
 
 export class View {
   readonly pic: Pic
@@ -181,6 +182,7 @@ export class View {
   /** And so have the ages after it. */
   readonly magma = new MagmaView(this)
   readonly polluted = new PollutedView(this)
+  readonly green = new GreenView(this)
   readonly flames = new Flames(this)
   /** Whoever draws the age this valley is in, if it isn't the first. */
   private age(v: Valley) { const age = ageOf(v); return age === 'land' ? null : age === 'water' ? this.sea : this[age] }
@@ -219,7 +221,7 @@ export class View {
 
   // ---- The land, one tile at a time --------------------------------------
   /** How far across the valley the sand has blown: 0 is the left edge, 1 is all of it. */
-  private front(v: Valley) { return (v.hour - SAND) / (3.6 * DAY) }
+  private front(v: Valley) { return v.arid ? 9 : (v.hour - SAND) / (3.6 * DAY) }
   /** Sand comes from the left, in long tongues. Ground behind a wonder is sheltered, and stays green the longest. */
   private lateness(v: Valley) {
     const smooth = (id: string, a: number) => {
@@ -1131,7 +1133,7 @@ export class View {
   /** Sand on the wind: a little always, more while the jungle dries, and a wall of it in a storm. */
   private sand(v: Valley, now: number, dt: number) {
     const g = this.g
-    const days = (v.hour - SAND) / DAY
+    const days = v.arid ? 99 : (v.hour - SAND) / DAY
     const storm = stormy(v)
     const drying = days <= 0 ? 0 : Math.min(1, 0.45 + days / 3) * Math.max(0, Math.min(1, (6 - days) / 2))
     const calm = (v.phase === 'grow' || v.phase === 'build' || v.phase === 'gold') && !snow(v) && days > 0 ? 0.08 : 0
