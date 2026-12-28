@@ -6,6 +6,7 @@ import { Diggers } from '../src/city/diggers'
 import { Glaziers } from '../src/city/glaziers'
 import { fromText, toText } from '../src/city/real'
 import { Sailors } from '../src/city/sailors'
+import { buried } from '../src/city/sand'
 import { DAY, TROUBLE, ageOf, crop, living, newMagmaValley, newPollutedValley, newSeaValley, newValley, step, type Valley } from '../src/city/sim'
 import { cover, thawed } from '../src/city/winter'
 
@@ -31,7 +32,7 @@ describe('winter', () => {
             if (v.hour === f.from) expect(proof[f.i], `seed ${seed}`).toBe(0)
             expect(v.farms.some((o) => o.cells.some((c) => at(...c) === f.i))).toBe(false)
           }
-          for (const [i, hour] of v.nipped ?? []) if (hour === v.hour) expect(thawed(v, i)).toBe(false)
+          for (const [i, hour] of v.nipped ?? []) if (hour === v.hour && !v.sand?.thirst.length && !buried(v, i)) expect(thawed(v, i)).toBe(false)
         }
         // In the sand it's gone within a day.
         expect(white).toBeGreaterThan(8)
@@ -68,7 +69,7 @@ describe('winter', () => {
         }
         for (let n = 0; n < 4000 && (n < 1000 || cover(v) || v.hour - gone < 30); n++) { if (cover(v)) gone = v.hour; if (n % 20 === 0) step(v); c.update(v, 0.05, null) }
         // Nothing of it is left, and nobody is left out on the ice.
-        expect(folk.men.length + folk.kids.length + folk.piles.size, `seed ${seed}`).toBe(0)
+        expect(folk.men.filter((m) => !m.castle).length + (v.sand ? 0 : folk.kids.length) + folk.piles.size, `seed ${seed}`).toBe(0)
         expect(c.workers.some((w) => w.chore?.glide), `seed ${seed}`).toBe(false)
         seen.lit += lit; seen.bare += bare; seen.piles += piles; seen.men += men; seen.kids += kids
       }

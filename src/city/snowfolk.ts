@@ -2,7 +2,7 @@ import { noise } from '../core/rng'
 import { H, TOP, W, at, type Cell } from '../wonders/land'
 import { raging } from './blaze'
 import type { Hand, Ways } from './brigade'
-import { blizzard, isSick, living, years, type Valley } from './sim'
+import { blizzard, isSick, living, stormy, years, type Valley } from './sim'
 import { cover, warmth } from './winter'
 import type { Woodfolk } from './woodfolk'
 
@@ -18,7 +18,7 @@ export interface Chore {
   glide?: { to: Cell; vx: number; vy: number; bank: Cell; back: boolean; /** Clear of the bank by now? */ out?: boolean }
 }
 export interface Kid extends Hand { home: number; doing: 'roll' | 'fight' | 'home'; at: number; foe: number; wait: number; spin: number; coat: number }
-export interface Snowman { x: number; y: number; id: number; /** From nothing to finished. */ grown: number; /** From standing to a puddle. */ gone: number }
+export interface Snowman { x: number; y: number; id: number; /** A castle, on dry sand. */ castle?: boolean; /** From nothing to finished. */ grown: number; /** From standing to a puddle. */ gone: number }
 export interface Snowball { x: number; y: number; tx: number; ty: number; t: number }
 
 const N = W * H
@@ -49,6 +49,8 @@ export class Snowfolk<T extends Hand> {
   private hour = 0
   white = 0
   slow = 1
+  /** Dry sand to play in, when there's no snow. */
+  private beach = false
   dark = 0
   private clock = 0
   private looked = -1
@@ -118,13 +120,15 @@ export class Snowfolk<T extends Hand> {
     const passed = Math.max(0, Math.min(3, hour - this.hour))
     this.hour = hour
     this.white = cover(v, hour)
-    if (this.white < 0.02 && !v.winter && this.idle) { if (this.heaps.length || this.fires.size) { this.heaps = []; this.fires.clear(); this.bare.fill(0); this.holes.clear() } return }
+    this.beach = !!v.sand && this.white < 0.02 && !v.storm
+    if (!this.beach && this.white < 0.02 && !v.winter && this.idle) { if (this.heaps.length || this.fires.size) { this.heaps = []; this.fires.clear(); this.bare.fill(0); this.holes.clear() } return }
     // It keeps snowing a little, and in a blizzard a lot.
     const fresh = passed * (0.03 + blizzard(v) * 0.09)
     if (fresh) for (let i = TOP * W; i < N; i++) if (this.bare[i] > 0) this.bare[i] = Math.max(0, this.bare[i] - fresh)
     // Everything people made of it goes a few hours after the rest.
     if (this.white < 0.3) {
-      for (const m of this.men) m.gone += passed / 16
+      // The wind wears a castle down in a day or two.
+      for (const m of this.men) m.gone += m.castle ? (m.grown < 1 ? 0 : passed / (stormy(v) ? 8 : 34)) : passed / 16
       this.men = this.men.filter((m) => m.gone < 1)
       for (const [i, h] of this.piles) if (h - passed / 18 <= 0) this.piles.delete(i); else this.piles.set(i, h - passed / 18)
       if (this.white < 0.6) this.holes.clear()
@@ -287,9 +291,9 @@ export class Snowfolk<T extends Hand> {
   // ---- Children --------------------------------------------------------------------
   /** Children come out of their own doors when there's snow and it's light. */
   private callOut(v: Valley) {
-    const out = this.white > 0.4 && this.dark < 0.45 && blizzard(v) < 0.5 && !raging(v) && v.empty === null
+    const out = (this.white > 0.4 || this.beach) && this.dark < 0.45 && blizzard(v) < 0.5 && !raging(v) && v.empty === null
     if (!out) { for (const k of this.kids) if (k.doing !== 'home') { k.doing = 'home'; k.path = [] } return }
-    if (this.kids.length >= KIDS) return
+    if (this.kids.length >= (this.beach ? 3 : KIDS)) return
     const p = living(v).find((o) => years(v, o) === 'child' && !isSick(v, o) && !this.kids.some((k) => k.who === o.id) && !this.ways.hands().some((w) => w.who === o.id))
     if (!p) return
     const plot = v.plots[p.home]
@@ -337,14 +341,14 @@ export class Snowfolk<T extends Hand> {
       return
     }
     if (k.wait > 0) return
-    if (this.white > 0.6 && this.men.length < this.most(v) && noise('build', k.who, this.clock) < 0.5) {
+    if ((this.white > 0.6 || this.beach) && this.men.length < this.most(v) && noise('build', k.who, this.clock) < 0.5) {
       const i = this.site(v, k.home)
-      if (i >= 0 && this.ways.walk(kid, [i % W, Math.floor(i / W)])) { k.doing = 'roll'; k.at = i; k.spin = 0; this.men.push({ x: i % W, y: Math.floor(i / W), id: k.who + (v.winter?.from ?? 0), grown: 0.02, gone: 0 }); return }
+      if (i >= 0 && this.ways.walk(kid, [i % W, Math.floor(i / W)])) { k.doing = 'roll'; k.at = i; k.spin = 0; this.men.push({ x: i % W, y: Math.floor(i / W), id: k.who + (v.winter?.from ?? 0), grown: 0.02, gone: 0, ...(this.beach ? { castle: true } : {}) }); return }
     }
     // Snowballs, at whoever is near enough, or else off to find somebody.
     k.doing = 'fight'
     const near = [...this.kids.filter((o) => o !== k && o.doing === 'fight'), ...this.ways.hands().filter((o) => !o.hidden && !o.ill)].filter((o) => Math.hypot(o.x - k.x, o.y - k.y) < 4.2 && Math.hypot(o.x - k.x, o.y - k.y) > 1)
-    if (near.length && noise('throw', k.who, this.clock) < 0.75) {
+    if (near.length && !this.beach && noise('throw', k.who, this.clock) < 0.75) {
       const o = near[Math.floor(noise('aim', k.who, this.clock) * near.length)]
       this.balls.push({ x: k.x, y: k.y, tx: o.x, ty: o.y, t: 0 })
       k.working = true

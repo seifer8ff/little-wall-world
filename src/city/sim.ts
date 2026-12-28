@@ -10,6 +10,7 @@ import { livable } from './patches'
 import { SETTLES, burst, choking, erupt, fertile, flourish, foulPlay, FOUL, gush, moveIn, newBed, newPolluted, settle, weather, type Polluted } from './polluted'
 import { LONGEST, THORNY, abandon, asleep, atWar, awaken, embattled, fall, finish, homely, newGreen, rebuild, tend, wild, type Wild } from './green'
 import { burn, raging, singed, spark, type Blaze } from './blaze'
+import { drifts, sands, sunken, type Sand } from './sand'
 import { begins, bitten, flurry, season, winter, type Winter } from './winter'
 import { heaps, layGround, newQuarter, rubbleOf, shore, type Ground } from './layout'
 
@@ -203,6 +204,8 @@ export interface Valley extends Ground {
   /** The footpaths there are, and the trees there were, in the ages on land. */
   trails?: Trail[]
   wood?: Wood
+  /** Only in the first age, once there's any. */
+  sand?: Sand
   /** Only in the age of water. */
   sea?: Sea
   /** Only in the age of magma. */
@@ -319,18 +322,6 @@ export function isSick(v: Valley, p: Person) { return sickHome(v, v.houses.find(
 export const hunger = (v: Valley) => (v.empty !== null ? 0 : Math.max(0, Math.min(1, 1 - v.food / (v.blight && v.hour < v.blight.to + 2 * DAY ? 4.6 : 2.2))))
 /** Too hungry to work. Tools are put down until there's food again. */
 export const famished = (v: Valley) => hunger(v) > 0.7
-/** How deep the sand lies after a storm. It takes days to dig out. */
-export function drifts(v: Valley): number {
-  if (!v.storm || v.hour < v.storm.from) return 0
-  const { from, to } = v.storm
-  return v.hour < to ? (v.hour - from) / (to - from) : Math.max(0, 1 - (v.hour - to) / (3.5 * DAY))
-}
-export function buried(v: Valley, i: number): boolean {
-  if (!v.storm) return false
-  // It drifts in from the left, the way the wind blows. Digging out goes on everywhere at once.
-  const deep = stormy(v) ? Math.max(0, Math.min(1, drifts(v) * 1.7 - ((i % W) / W) * 0.7)) : drifts(v)
-  return noise(v.storm.from, 'heap', (i % W) >> 1, Math.floor(i / W)) * 0.55 + noise('grain', i) * 0.45 < 0.5 * deep
-}
 /** The worst thing happening right now, and how bad it is. */
 export function threat(v: Valley): { kind: Danger; level: number } | null {
   if (v.empty !== null) return null
@@ -520,7 +511,7 @@ function homes(v: Valley) {
     // The new quarter fills first. Nobody builds on rubble.
     const covered = new Set(v.rubble.slice(cleared(v)).map((c) => at(...c)))
     const dry = v.magma ? buildable(v) : null
-    const open = (k: number) => { const p = v.plots[k]; return (!v.polluted || livable(v, k)) && (!v.wild || homely(v, k)) && (!dry || [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => dry(p.x + a, p.y + b))) && k !== v.green && !v.houses.some((h) => h.plot === k) && !wet(v, at(p.x, p.y + 1)) && ![[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => covered.has(at(p.x + a, p.y + b))) && !(v.sea && v.fell !== null && struck(v.old!, p.x + 0.5, p.y + 1)) }
+    const open = (k: number) => { const p = v.plots[k]; return (!v.polluted || livable(v, k)) && (!v.wild || homely(v, k)) && (!dry || [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => dry(p.x + a, p.y + b))) && k !== v.green && !sunken(v, k) && !v.houses.some((h) => h.plot === k) && !wet(v, at(p.x, p.y + 1)) && ![[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => covered.has(at(p.x + a, p.y + b))) && !(v.sea && v.fell !== null && struck(v.old!, p.x + 0.5, p.y + 1)) }
     const order = v.plots.map((_, k) => k)
     const plot = [...(v.quarter === null ? [] : order.slice(v.quarter)), ...order].find(open) ?? -1
     if (plot >= 0) {
@@ -585,7 +576,6 @@ export const TROUBLE: Record<string, (v: Valley) => void> = {
   sand(v) {
     v.storm = { from: v.hour, peak: v.hour + 20, to: v.hour + 30, deadly: false }
     v.food *= 0.8
-    for (const f of v.farms) if (f.opened !== null && f.turn < 0.5) sow(f, v.hour + 30)
     say(v, 'A sandstorm rolls in!', 'bad')
   },
   flood(v) {
@@ -739,8 +729,8 @@ function suffer(v: Valley) {
   }
   if (v.sea) storm(v)
   if (v.storm) {
-    if (v.hour === v.storm.to) say(v, 'They dig themselves out', 'good')
-    if (v.hour > v.storm.to + 4 * DAY) v.storm = null
+    if (v.hour > v.storm.to + 6 && drifts(v) < 0.08) once(v, `out${v.storm.from}`, 'They have dug themselves out', 'good')
+    if (v.hour > v.storm.to + 5 * DAY) v.storm = null
   }
   if (v.high) {
     const { from, peak, to } = v.high
@@ -911,6 +901,7 @@ export function step(v: Valley) {
     if (v.sea) perils(v)
     if (v.magma) stir(v)
     if (v.polluted) weather(v)
+    if (ageOf(v) === 'land') sands(v)
     if (v.empty !== null) { wait(v); return }
     families(v)
     eat(v)

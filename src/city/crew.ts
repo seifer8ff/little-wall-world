@@ -1,5 +1,5 @@
 import { noise } from '../core/rng'
-import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
+import { H, SIZE, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
 import { door, given, inside, rafts, rubbleOf, type Golden } from './layout'
 import { planOf } from './sea'
 import { planOf as greenPlan } from './green'
@@ -11,7 +11,7 @@ import { Snowfolk } from './snowfolk'
 import { OPEN as GROUND, PATH, way } from './steps'
 import { Footing, laying } from './trails'
 import { Woodfolk } from './woodfolk'
-import { DAY, LONG, buried, cleared, crop, depth, famished, harsh, hunger, isSick, living, stormy, wet, years, type Valley } from './sim'
+import { DAY, LONG, STONES, cleared, crop, depth, famished, harsh, hunger, isSick, living, stormy, wet, years, type Valley } from './sim'
 
 /**
  * The people who do the work. The simulation decides what gets built and when.
@@ -40,15 +40,17 @@ export interface Worker extends Hand {
   aloft?: boolean
   /** Which place on the steps is theirs, in the last flood. */
   perch?: number
-  /** Carrying food: into the store, or home from it. */
-  load?: 'in' | 'home'
+  /** Carrying food, into the store or home from it, or sand to the pyramid. */
+  load?: 'in' | 'home' | 'sand'
   /** How many sacks, up to three. */
   sacks?: number
+  /** Buried up to the arm, until somebody digs them out. */
+  held?: boolean
   /** Which raft they're lashing together. */
   raft?: number
 }
-export type What = 'clear' | 'grave' | 'lay' | 'raise' | 'road' | 'canal' | 'field' | 'house' | 'patch' | 'path' | 'bridge' | 'tend' | 'forage' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit'
-export interface Job { /** Their place in the line at the pot. */ slot?: number; key: string; x: number; y: number; takes: number; dust: boolean; what: What; cells?: Cell[] }
+export type What = 'dig' | 'fence' | 'palm' | 'rescue' | 'dump' | 'level' | 'clear' | 'grave' | 'lay' | 'raise' | 'road' | 'canal' | 'field' | 'house' | 'patch' | 'path' | 'bridge' | 'tend' | 'forage' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit'
+export interface Job { /** Their place in the line at the pot. */ slot?: number; key: string; x: number; y: number; takes: number; dust: boolean; what: What; cells?: Cell[]; /** When it was decided, for digging. */ hour?: number }
 
 export const PACE = 2.4
 /** If nobody gets to it in this many seconds, it's done out of sight, so the world never falls behind. */
@@ -79,7 +81,7 @@ export class Crew {
     rename: (w, id) => { w.who = id },
     ice: () => LAKE,
     doors: () => this.built(this.now!).map((h) => door(this.now!.plots[h.plot])),
-    waiting: () => this.jobs.reduce((n, j) => n + (this.taken.has(j.key) || this.done.has(j.key) ? 0 : 1), 0),
+    waiting: () => this.jobs.reduce((n, j) => n + (j.what === 'dig' || this.taken.has(j.key) || this.done.has(j.key) ? 0 : 1), 0),
     rest: (v, w) => this.asleep(v, w.who) || stormy(v) || harsh(v) > 0.72,
     sandy: true,
   }
@@ -142,6 +144,12 @@ export class Crew {
   /** True once something has grown back. */
   regrown = false
 
+  /** How far up the sand ramp goes, in the same measure as the pyramid. Every basket of it is carried there. */
+  ramp = 0
+  /** Which tile somebody lies buried under, and whether the last one has been dug out. */
+  trapped: number | null = null
+  freed = true
+
   has(key: string) { return this.done.has(key) }
   /** Has this tile been made golden? */
   golden(i: number) { return this.laid.has(i) }
@@ -149,6 +157,7 @@ export class Crew {
   /** The golden city, stretch by stretch. A house goes up once all the ground under it is laid. */
   private renewal(v: Valley, g: Golden): Job[] {
     const out: Job[] = []
+    if (this.ramp > 0) out.push({ key: `q${Math.ceil(this.ramp * LAYERS)}`, ...foot(v), takes: 1.4, dust: true, what: 'level' })
     v.yard.forEach((_, k) => { if (!this.done.has(graveKey(k))) out.push({ key: graveKey(k), x: v.graves[k][0], y: v.graves[k][1], takes: 0.9, dust: true, what: 'grave' }) })
     for (let i = 0; i < g.ring.length; i++) if (g.tiles[i] && v.rings > g.ring[i] + 0.5 && (g.ring[i] === 0 || given(v.standing, i % W, Math.floor(i / W)))) this.laid.add(i)
     g.strips.forEach((s, n) => {
@@ -184,6 +193,9 @@ export class Crew {
     const line = (what: What, key: (k: number) => string, cells: Cell[], upTo: number, takes: number, gangs = 1) => {
       for (let k = 0, open = 0; k < cells.length && k < upTo && open < gangs; k++) if (!under.has(at(...cells[k])) && add(what, key(k), cells[k], takes)) open++
     }
+    const s = v.sand
+    // Whoever is under it comes before everything.
+    if (s?.under) { const { i, hour } = s.under; for (const [k, c] of beside(v, i).entries()) add('rescue', rescueKey(hour, k), c, 2.4) }
     // Nobody has the strength to build, or the time while something burns. They still bury their dead.
     if ((famished(v) || raging(v)) && !past) { v.yard.forEach((_, k) => add('grave', graveKey(k), v.graves[k], 0.9)); return out }
     for (const h of v.houses) {
@@ -192,6 +204,10 @@ export class Crew {
       if (!(past && h.since <= v.fell!) && (under.has(at(p.x, p.y)) || under.has(at(p.x + 1, p.y)) || under.has(at(p.x, p.y + 1)) || under.has(at(p.x + 1, p.y + 1)))) continue
       add('house', houseKey(h.plot, h.since), door(p), 3)
       if (!h.worn && !this.done.has(patchKey(h.plot, v.again)) && v.again) add('patch', patchKey(h.plot, v.again), door(p), 2)
+    }
+    if (s) {
+      for (const o of s.dug) { const cells = o.cells.filter((c) => !this.done.has(digKey(at(...c), o.hour))); if (cells.length) out.push({ key: `d${o.hour}:${at(...o.cells[0])}`, x: cells[0][0], y: cells[0][1], takes: 0, dust: true, what: 'dig', cells, hour: o.hour }) }
+      s.fences.forEach((f, n) => { line('fence', (k) => fenceKey(n, k), f.cells, 9, 0.9); if (past || this.done.has(fenceKey(n, f.cells.length - 1))) line('palm', (k) => palmKey(n, k), f.palms, 9, 0.8) })
     }
     let open = 0
     for (const [key, c] of laying(v, (key) => past || this.done.has(key))) if ((past || open < 4) && !under.has(at(...c)) && add('path', key, c, 0.15)) open++
@@ -218,6 +234,7 @@ export class Crew {
   /** Marks everything as done, as after a jump in time. */
   catchUp(v: Valley, golden: Golden | null = null, jump = true) {
     if (jump) {
+      this.ramp = v.phase === 'build' ? v.stones / STONES : 0
       this.brigade.skip(v)
       this.stock = Math.round(stores(v))
       this.picked.clear()
@@ -226,7 +243,7 @@ export class Crew {
       for (const w of this.workers) w.load = undefined
     }
     if (golden) for (let more = this.renewal(v, golden); more.length; more = this.renewal(v, golden)) for (const j of more) this.finish(j)
-    for (let more = this.wanted(v, true); more.length; more = this.wanted(v, true)) for (const j of more) { this.done.add(j.key); if (j.what === 'clear') for (const c of j.cells!) this.tread(j, c) }
+    for (let more = this.wanted(v, true); more.length; more = this.wanted(v, true)) for (const j of more) { this.done.add(j.key); if (j.what === 'clear' || j.what === 'dig') for (const c of j.cells!) this.tread(j, c) }
     if (jump) { this.now = v; this.snowfolk.skip(v); this.woodfolk.skip(v) }
     this.waiting.clear()
     this.taken.clear()
@@ -286,6 +303,7 @@ export class Crew {
 
   /** Food is carried to the store as it comes in, and home again as it's eaten. */
   private larder(v: Valley, w: Worker): boolean {
+    if (w.load === 'sand') { const { x, y } = foot(v); w.job = { key: '', x, y, takes: 0.7, dust: true, what: 'dump' }; if (this.walk(v, w, [x, y])) return true; w.job = null; w.load = undefined }
     const place = storeAt(v)
     if (!place || w.ill || w.leaving || !v.houses.length) return false
     const to = (what: What, cell: Cell, takes: number) => {
@@ -394,11 +412,12 @@ export class Crew {
       const seats = [[-1, 0], [1, 1], [0, 1], [2, 0], [-1, 1], [2, 1]].map(([a, b]): Cell => [px + a, py + b]).filter(([x, y]) => inside(x, y) && !inLake(x, y))
       if (seats.length) { go('queue', seats, 12 + luck * 30, false); return }
     }
-    // What's under water waits until it isn't.
-    const mine = this.jobs.filter((j) => !this.taken.has(j.key) && !this.done.has(j.key) && !deep(v, j.x, j.y) && this.woodfolk.ready(v, j.what))
+    // What's under water waits until it isn't. And there's more to do than dig.
+    const spare = this.workers.filter((o) => o.job?.what === 'dig' || o.load === 'sand').length < this.workers.length * 0.4
+    const mine = this.jobs.filter((j) => (spare || j.what !== 'dig') && !this.taken.has(j.key) && !this.done.has(j.key) && !deep(v, j.x, j.y) && this.woodfolk.ready(v, j.what))
     if (mine.length && !w.ill) {
       // The nearest thing, but what has waited longest pulls harder.
-      const cost = (j: Job) => Math.hypot(j.x - w.x, j.y - w.y) - (this.waiting.get(j.key) ?? 0) * 1.2 - (j.what === 'house' || j.what === 'raise' ? 5 : j.what === 'clear' ? 4 : j.what === 'bridge' ? 9 : j.what === 'patch' ? 3 : 0)
+      const cost = (j: Job) => Math.hypot(j.x - w.x, j.y - w.y) - (this.waiting.get(j.key) ?? 0) * 1.2 - (j.what === 'rescue' ? 99 : j.what === 'house' || j.what === 'raise' ? 5 : j.what === 'dig' ? (this.ditch.has(at(j.x, j.y)) ? 9 : 1) : j.what === 'road' ? 3 : j.what === 'clear' ? 4 : j.what === 'bridge' ? 9 : j.what === 'patch' ? 3 : 0)
       const job = mine.reduce((p, q) => (cost(q) < cost(p) ? q : p))
       this.taken.add(job.key)
       w.job = job
@@ -416,9 +435,7 @@ export class Crew {
       return
     }
     if (this.scrape(v, w, luck)) return
-    // Nothing to build: dig out drifts, bring in the harvest, pick berries, or wander.
-    const heap = v.storm ? [...(v.trails ?? []).flatMap((t) => t.cells), ...(v.stones ? v.roads.flat() : []), ...v.canals.flatMap((c, n) => c.slice(0, v.dug[n]))].filter((c) => buried(v, at(...c))) : []
-    if (heap.length && !w.ill) { go('tend', heap, 1.6, true); return }
+    // Nothing to build: bring in the harvest, pick berries, or wander.
     const grain = ripe(v)
     if (grain.length && luck < 0.55 && !w.ill) { go('tend', grain, 1.6, false); return }
     if (living(v).length < 26 && luck < 0.85 && !w.ill) { go('forage', BUSHES.filter(([x, y]) => !wet(v, at(x, y))).slice(0, 40), 2.2, false); return }
@@ -448,6 +465,7 @@ export class Crew {
       this.woodfolk.slow = this.slow
       this.woodfolk.look(v, dt, v.hour, this.dark)
     }
+    this.unearth(v)
     const lively = (v.phase === 'grow' || v.phase === 'build' || v.phase === 'gold') && v.empty === null
     if (v.fell !== null && !this.fell) { this.fell = true; this.crush(v) }
     if (this.clock - this.looked > 0.3) {
@@ -459,7 +477,8 @@ export class Crew {
       this.survey(v)
       if (golden) for (const i of this.laid) if (golden.tiles[i] === 'moat' || golden.tiles[i] === 'pool') this.water.add(i)
       if (!stormy(v) && harsh(v) < 0.5 && this.dark < 0.5 && !raging(v)) for (const j of this.jobs) {
-        if (deep(v, j.x, j.y) || !this.woodfolk.ready(v, j.what)) continue
+        // Sand lies there until somebody has really dug it up.
+        if (j.what === 'dig' || deep(v, j.x, j.y) || !this.woodfolk.ready(v, j.what)) continue
         const w = (this.waiting.get(j.key) ?? 0) + passed
         this.waiting.set(j.key, w)
         if (w > PATIENCE * this.slow && !this.taken.has(j.key)) { this.finish(j); this.hurried++ }
@@ -471,6 +490,28 @@ export class Crew {
     for (const w of this.workers) if (!drowning(v) && !this.water.has(at(Math.round(w.x), Math.round(w.y))) && !this.covered.has(at(Math.round(w.x), Math.round(w.y)))) for (const key of this.footing.under(w)) this.done.add(key)
     this.workers = this.workers.filter((w) => !gone.has(w))
     gone.clear()
+  }
+
+  /** Somebody caught by a storm lies where they fell until enough hands have dug there. */
+  private unearth(v: Valley) {
+    // The pyramid can't get far ahead of the way up it.
+    if (v.phase === 'build') this.ramp = Math.max(this.ramp, v.stones / STONES - 0.1)
+    const o = v.sand?.under
+    const w = this.workers.find((q) => q.held)
+    if (o && this.trapped === null && !this.done.has(`u${o.hour}`)) {
+      if (!this.workers.some((q) => q.who === o.id) && living(v).some((p) => p.id === o.id)) this.enter(v, o.id, false)
+      const q = this.workers.find((k) => k.who === o.id)
+      if (!q) return
+      this.leave(q)
+      Object.assign(q, { x: o.i % W, y: Math.floor(o.i / W), held: true, hidden: true, leaving: false, load: undefined })
+      this.trapped = o.i
+      this.freed = false
+    } else if (this.trapped !== null && (!o || beside(v, o.i).every((_, k) => this.done.has(rescueKey(o.hour, k))))) {
+      if (o) this.done.add(`u${o.hour}`)
+      if (w) { w.held = w.hidden = false; w.busy = 1.5; for (let k = 0; k < 4; k++) this.onDig(w.x + (k % 2) * 0.6 - 0.3, w.y - (k >> 1) * 0.3) }
+      this.trapped = null
+      this.freed = true
+    }
   }
 
   private fell = false
@@ -552,8 +593,11 @@ export class Crew {
     this.workers.push(w)
   }
 
-  /** One tile of a long job is done: a street laid, or rubble cleared. */
-  private tread(j: Job, c: Cell) { if (j.what === 'clear') this.done.add(clearKey(at(...c))); else this.laid.add(at(...c)) }
+  /** One tile of a long job is done: a street laid, or rubble or sand cleared. */
+  private tread(j: Job, c: Cell) {
+    // However often it was asked for, a tile only has to be dug out once.
+    if (j.what === 'dig') { for (const o of this.now?.sand?.dug ?? []) if (o.cells.some((q) => at(...q) === at(...c))) this.done.add(digKey(at(...c), o.hour)); this.done.add(digKey(at(...c), j.hour!)) } else if (j.what === 'clear') this.done.add(clearKey(at(...c))); else this.laid.add(at(...c))
+  }
 
   private finish(j: Job) {
     if (!j.key) return
@@ -627,6 +671,7 @@ export class Crew {
   climbed = false
 
   private act(v: Valley, w: Worker, dt: number, golden: Golden | null) {
+    if (w.held) return
     if (w.soaked && !inLake(w.x, w.y)) w.soaked = false
     if ((v.blaze || w.ablaze !== undefined || w.bucket) && this.brigade.act(v, w, dt)) return
     if (w.chore && this.snowfolk.act(v, w, dt)) return
@@ -698,7 +743,7 @@ export class Crew {
           w.path.shift()
           left -= far
           // Laying a street: each tile is done as they step off it.
-          if (w.working && w.job?.cells) { const k = w.job.cells.findIndex(([a, b]) => a === x && b === y); if (k > 0) this.tread(w.job, w.job.cells[k - 1]); this.onDig(x, y); if (this.slow > 1) { w.busy = (w.job.what === 'clear' ? 1.3 : 0.42) * this.slow; left = 0 } }
+          if (w.working && w.job?.cells) { const k = w.job.cells.findIndex(([a, b]) => a === x && b === y); if (k > 0) this.tread(w.job, w.job.cells[k - 1]); this.onDig(x, y); if (this.slow > 1) { w.busy = (w.job.what === 'clear' ? 1.3 : w.job.what === 'dig' ? 0.8 : 0.42) * this.slow; left = 0 } }
         } else { w.x += ((x - w.x) / far) * left; w.y += ((y - w.y) / far) * left; left = 0 }
       }
       if (!w.path.length && w.job) {
@@ -727,6 +772,10 @@ export class Crew {
     else if (w.job?.what === 'store') { this.stock = Math.min(STORE, this.stock + (w.sacks ?? 1)); w.load = undefined }
     else if (w.job?.what === 'fetch') { const n = Math.min(this.stock, 3, Math.max(1, Math.round((this.stock - stores(v)) / 2))); if (n > 0) { this.stock -= n; w.sacks = n; w.load = 'home' } }
     else if (w.job?.what === 'eat') w.load = undefined
+    else if (w.job?.what === 'dump') { w.load = undefined; this.ramp = Math.min(v.stones / STONES, this.ramp + 0.05) }
+    else if (w.job?.what === 'level') this.ramp = Math.max(0, (Math.ceil(this.ramp * LAYERS) - 1) / LAYERS)
+    // What's dug up isn't wasted.
+    else if (w.job?.what === 'dig' && v.phase === 'build' && this.ramp < v.stones / STONES) w.load = 'sand'
     else if (w.job?.what === 'pick') {
       // This tile, and whatever they can reach from it.
       const { x, y } = w.job
@@ -751,6 +800,12 @@ export const PERCH: Cell[] = [8, 19, 30, 41, 52, 62].flatMap((y) => {
   return Array.from({ length: n }, (_, k): Cell => [3.5 + (n === 1 ? 0 : (k / (n - 1) - 0.5) * half * 2) / 16, (y - 12) / 16])
 })
 
+/** How many times over they dig at the ramp before it's gone. */
+const LAYERS = 10
+/** Where sand for the ramp is tipped out, and stones start up it: the near corner of the pyramid. */
+export const foot = (v: Valley) => ({ x: Math.max(0, v.site.x - 1), y: Math.min(H - 1, v.site.y + SIZE[v.site.kind][1]) })
+/** Room for three to dig, around somebody buried. */
+const beside = (v: Valley, i: number): Cell[] => [[-1, 0], [1, 0], [0, 1], [0, -1], [1, 1], [-1, 1]].map(([a, b]): Cell => [(i % W) + a, Math.floor(i / W) + b]).filter((c) => inside(...c) && !inLake(...c) && !v.canals.flat().some((o) => o[0] === c[0] && o[1] === c[1])).slice(0, 3)
 /** Ground beside the lake where berries grow. */
 export const BUSHES: Cell[] = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)])
   .filter(([x, y]) => inside(x, y) && !inLake(x, y) && Math.sqrt((x - 3) ** 2 / 9 + (y - 12) ** 2 / 3) < 1.9)
@@ -906,6 +961,11 @@ export const fieldKey = (farm: number, k: number) => `f${farm}:${k}`
 /** Rubble taken away from a tile. */
 export const clearKey = (i: number) => `x${i}`
 export const graveKey = (n: number) => `y${n}`
+/** Sand cleared off a tile, at that hour. */
+export const digKey = (i: number, hour: number) => `d${i}@${hour}`
+export const fenceKey = (n: number, k: number) => `e${n}:${k}`
+export const palmKey = (n: number, k: number) => `e${n}p${k}`
+const rescueKey = (hour: number, k: number) => `u${hour}:${k}`
 export const canalKey = (n: number, k: number) => `c${n}:${k}`
 /** A house or palace of the golden city. */
 export const raiseKey = (n: number) => `g${n}`

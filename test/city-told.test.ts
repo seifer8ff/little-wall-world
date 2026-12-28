@@ -36,15 +36,16 @@ describe('what is told', () => {
       const v = run(newValley(seed), (o) => o.houses.length >= size && o.empty === null && !threat(o))
       v.nextEvent = 1e9
       TROUBLE.flood(v)
-      const [from, was] = [v.news.length, v.washed.length]
+      const [from, start] = [v.news.length, v.hour]
       let most = 0
       const homes = v.houses.length
       run(v, (o) => o.high === null, (o) => { most = Math.max(most, flooded(o)) })
       expect(most, `seed ${seed}`).toBeGreaterThan(30)
+      const gone = v.washed.filter((o) => o.hour >= start).length
       const said = v.news.slice(from).some((n) => /washed/.test(n.text))
-      expect(said, `seed ${seed}`).toBe(v.washed.length > was)
+      expect(said, `seed ${seed}`).toBe(gone > 0)
       if (said) washed++
-      expect(v.washed.length - was, `seed ${seed}`).toBeLessThan(Math.max(2, homes * 0.55))
+      expect(gone, `seed ${seed}`).toBeLessThan(Math.max(2, homes * 0.55))
     }
     // It happens often enough to be seen, but it isn't every time.
     expect(washed).toBeGreaterThan(3)

@@ -112,7 +112,8 @@ describe('the wood', () => {
         was = f.stock
       })
       expect(cut, age).toBeGreaterThan(4)
-      expect(carried, age).toBeGreaterThan(3)
+      // In the sand there's a lot of digging to do besides.
+      expect(carried, age).toBeGreaterThan(v.sand ? 2 : 3)
       if (!living(v).length) continue
       const t = v.wood!.trees.find((o) => o.cut !== null)!
       expect(treeAt(v, t, t.cut! + (STUMP - 1) * DAY)).toBe(0)

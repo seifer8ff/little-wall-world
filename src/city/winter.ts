@@ -70,7 +70,7 @@ export function flurry(v: Valley, gentle: boolean, deadly = false, wait = false)
 }
 
 /** Tiles somebody has plans for, or that nothing can stand on. */
-function taken(v: Valley): Uint8Array {
+export function taken(v: Valley): Uint8Array {
   const out = fireproof(v)
   const take = (x: number, y: number) => { if (x >= 0 && x < W && y >= TOP && y < H) out[at(x, y)] = 1 }
   const block = (x: number, y: number) => { for (let b = 0; b < 3; b++) for (let a = 0; a < 2; a++) take(x + a, y + b) }

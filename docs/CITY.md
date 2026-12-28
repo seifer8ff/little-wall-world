@@ -220,6 +220,20 @@ The same in every age on land. `trails.ts` decides where they go, and `steps.ts`
 - "Footpaths join the houses" is only said once the first four houses really are joined.
 - **Footprints.** Everyone leaves them, on any ground, and they fade within about ten seconds. In snow they last: where many have gone they run together into a trodden trail, and new snow slowly fills them. `prints.ts` draws them.
 
+## Sand
+
+`sand.ts` moves it, `sand-view.ts` draws it, and `crew.ts` digs.
+
+- **Real grains.** Every block of two pixels has a number of grains on it. Every three hours the wind picks some up and carries them on. They settle in the shelter of something higher, or against a wall, and a pile that's too steep slides. Nobody draws a dune.
+- **Never the same.** Each valley has a wind of its own, from the left or the right. Gusts come and go in bands, new sand comes in at a few places along the edge, and some ground holds it better.
+- **A storm** blows every hour and drops sand all over the valley, more here than there. Afterward it takes days to dig out.
+- **People decide with shovels.** As many as can be spared clear what matters most: a house in danger, canals, doorsteps, paths, and then the fields, the nearest first. Whatever they don't get to in time is lost: crops under it die, and past a choked canal the fields dry out.
+- **Nothing goes by itself.** A tile stays covered on screen until somebody has dug there. While they build, what they dig up is carried to the pyramid, for the ramp the stones go up. In the golden age the ramp is dug away.
+- **Fences** of reeds with palms behind them go up on the windy side, and hold until the sand is as high as they are.
+- **Edge houses.** Now and then a dune leans on one. They dig it free, or leave it, and later the wind may give it back. The middle of town is never lost.
+- **After a storm** somebody may be buried. Three others dig them out, in time or not.
+- **Old things** lie in the ground, and are found once a dune has passed over them. Children build castles, and the wind wears them down.
+
 ## Wood
 
 `wood.ts` decides which tree is cut next, `woodfolk.ts` has the people, and `wood-view.ts` draws it.
@@ -241,7 +255,7 @@ Only one comes at a time, and each builds up before it hurts.
 | Hunger | The food store empties, fields go bare, people strip the bushes, crows gather | Kills slowly once the food is gone |
 | Sickness | Green mist spreads from house to house | Worst in a crowded city |
 | Flood | The lake climbs over fields and low houses | Takes houses and crops |
-| Sand | A storm from the left buries fields and lanes | Stops work, ruins crops |
+| Sand | A storm buries fields, canals and lanes | Stops work, ruins crops |
 | Acid rain, smog, thunder, the poison wave, magma, a broken pane | Only in the polluted age, described there | Roofs, houses, work and health |
 | Pollen, roots, seeds, marching trees, sprouting graves | Only in the green age, described there | Lives, houses, health and food |
 | Fog, red tide, waterspout, great wave | Only in the age of water, described there | Boats, food, houses and planks |
@@ -263,7 +277,7 @@ Only one comes at a time, and each builds up before it hurts.
 1. **The wonder**, as a dark outline until it's begun.
 2. **The crowd**, one face for each person, with the number of people below it, and how long the village has stood. It counts days for the first year, then years and days. A year is eight days, two for each season. Two faces fill the space, and a city packs it. The crowd is the valley: whatever happens there happens to them.
    - **Each face shows what's happening to that person.** The sick turn green and bubble, the hungry go gray and hollow, the cold turn blue under a cap of snow, and those whose house has burned are sooty. In the golden age they smile and wear gold.
-   - **Weather falls on all of them.** Snow and ash pile up from the bottom, floodwater rises, and sand drifts in from the left. The more of the crowd it swallows, the worse it is, but never more than half.
+   - **Weather falls on all of them.** Snow and ash pile up from the bottom, floodwater rises, and sand drifts in with the wind. The more of the crowd it swallows, the worse it is, but never more than half.
    - **Families sit together,** and neighbors sit near neighbors, so a fever spreads through the crowd in patches as it does through the streets. People keep their seats.
    - **The dead leave a grave marker for a day,** then an empty place until a baby takes it.
    - **Lives are visible.** A life lasts about a hundred days: a baby, a child at 7, grown at 15, gray at about 70.

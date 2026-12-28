@@ -33,6 +33,9 @@ const rgb = (c: RGB) => `rgb(${c.map(Math.round).join()})`
 /** Tiles redrawn in one frame at most, so that a slow tablet never stalls. */
 const BUDGET = 70
 
+/** Is it cold enough for a hat? */
+const chilly = (view: View) => view.valley !== null && cover(view.valley) > 0.02
+
 /** The snow, and everything people do in it, drawn alike in every age. What happens is decided in `winter.ts`, and who does it in `snowfolk.ts`. */
 export class SnowView {
   private low: Pic
@@ -231,7 +234,7 @@ export class SnowView {
     }
     if (folk.fir) this.tree(folk.fir, queue, t)
     for (const [i, h] of folk.piles) this.heap((i % W) * 16 + 8, Math.floor(i / W) * 16 + 14, 58, (a) => 26 * h ** 0.6 * Math.max(0, 1 - (Math.abs(a / 29 + (noise('lean', i) - 0.5) * 0.3)) ** 1.7) * (0.82 + smooth('knob', i + a / 13, i, 0.8) * 0.36), queue)
-    for (const m of folk.men) this.snowman(m, queue)
+    for (const m of folk.men) if (m.castle) this.castle(m, queue); else this.snowman(m, queue)
     for (const k of folk.kids) this.kid(k, queue, t)
     for (const b of folk.balls) {
       const [x, y] = [b.x + (b.tx - b.x) * b.t, b.y + (b.ty - b.y) * b.t]
@@ -286,6 +289,21 @@ export class SnowView {
       if (o.hung >= LANTERNS) { g.fillStyle = 'rgb(255,236,130)'; g.fillRect(x - 1, y - 54, 3, 9); g.fillRect(x - 4, y - 51, 9, 3); g.fillStyle = 'rgb(255,255,255)'; g.fillRect(x - 1, y - 51, 3, 3) }
     } })
   }
+  /** Three towers and a wall, with a flag once it's finished. The wind takes them down again. */
+  private castle(m: Snowman, queue: Queue) {
+    const g = this.view.g
+    const [x, y] = [m.x * 16 + 8, m.y * 16 + 14]
+    const size = m.grown * (1 - m.gone)
+    const put = (c: string, a: number, b: number, w: number, h: number) => { g.fillStyle = c; g.fillRect(x + a, y - b, w, h) }
+    const tower = (a: number, high: number) => { const h = Math.round(high * size); if (h < 1) return; put('rgb(229,190,120)', a, h, 6, h); put('rgb(178,134,80)', a + 4, h, 2, h); if (size > 0.7) for (const k of [0, 4]) put('rgb(240,208,140)', a + k, h + 2, 2, 2) }
+    queue.push({ y: y + 0.5, draw: () => {
+      put('rgba(12,8,26,.25)', -11, 1, 22, 3)
+      put('rgb(202,158,92)', -10, Math.round(2 + 5 * size), 20, Math.round(2 + 5 * size))
+      tower(-10, 10); tower(4, 11); tower(-3, 15)
+      if (size > 0.7) put('rgb(110,74,56)', -1, 4, 3, 4)
+      if (m.grown >= 1 && m.gone < 0.25) { put(INK, 0, 23, 1, 6); put(rgb(COATS[m.id % 6]), 1, 23, 4, 3) }
+    } })
+  }
   private snowman(m: Snowman, queue: Queue) {
     const g = this.view.g
     const [x, y] = [m.x * 16 + 8, m.y * 16 + 14]
@@ -323,7 +341,7 @@ export class SnowView {
       put(INK, -2, -2 - (walks && beat ? 1 : 0), 2, 2); put(INK, 1, -2 - (walks && !beat ? 1 : 0), 2, 2)
       put(rgb(coat), -3, -7 + up, 6, 5); put(rgb(mix(coat, [30, 20, 50], 0.35)), -3, -4 + up, 6, 2)
       put('rgb(244,208,150)', -3, -11 + up, 6, 4)
-      put(rgb(mix(coat, [255, 255, 255], 0.25)), -3, -13 + up, 6, 2); put('rgb(255,255,255)', -1, -15 + up, 2, 2)
+      if (chilly(this.view)) { put(rgb(mix(coat, [255, 255, 255], 0.25)), -3, -13 + up, 6, 2); put('rgb(255,255,255)', -1, -15 + up, 2, 2) } else put('rgb(98,58,44)', -3, -12 + up, 6, 2)
       put(INK, -1, -9 + up, 1, 1); put(INK, 2, -9 + up, 1, 1)
       const throws = k.working && k.wait > 0.6
       put(rgb(coat), 3, throws ? -11 : -7 + up, 1, 4); put(rgb(coat), -4, -7 + up, 1, 3)

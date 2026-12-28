@@ -10,7 +10,8 @@ import { choking } from './polluted'
 import { HEIGHT, Seats, WIDTH, type Seat } from './seats'
 import { ashen } from './magma'
 import { mist } from './perils'
-import { DAY, drifts, hunger, isSick, living, progress, blizzard, stormy, threat, villageDay, years, type Person, type Valley, type Years } from './sim'
+import { DAY, hunger, isSick, living, progress, blizzard, stormy, threat, villageDay, years, type Person, type Valley, type Years } from './sim'
+import { drifts, windOf } from './sand'
 
 type RGB = [number, number, number]
 const rgb = (c: RGB | readonly number[], m = 1) => `rgb(${c.map((v) => Math.min(255, Math.round(v * m))).join()})`
@@ -313,8 +314,8 @@ export class Side {
     }
     if (sand > 0.02) {
       for (let x = 0; x < WIDTH + z; x += z) {
-        // It drifts in from the left, as it does in the valley.
-        const y = Math.round((level(sand * (1.12 - (x / WIDTH) * 0.62)) + Math.sin(x * 0.12) * 3) / z) * z
+        // It drifts in on the wind, as it does in the valley.
+        const y = Math.round((level(sand * (1.12 - ((windOf(v) > 0 ? x : WIDTH - x) / WIDTH) * 0.62)) + Math.sin(x * 0.12) * 3) / z) * z
         g.fillStyle = 'rgb(214,170,102)'
         g.fillRect(x, y, z, HEIGHT + 6 - y)
         g.fillStyle = css('S')
