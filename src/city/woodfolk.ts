@@ -123,7 +123,7 @@ export class Woodfolk<T extends Hand> {
     w.busy = 0
     return true
   }
-  private pace(s: number) { return s * Math.min(this.slow, 160) }
+  private pace(s: number) { return s * Math.min(this.slow, 80) }
   /** Gives somebody something to do with wood. False if there's nothing, or enough people are at it. */
   take(v: Valley, w: T): boolean {
     const o = v.wood

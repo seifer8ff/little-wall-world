@@ -4,7 +4,7 @@ import { calm } from './perils'
 import { hush } from './polluted'
 import { pace, truce } from './green'
 import { lull } from './winter'
-import { begin, catchUp, clock, early, fromText, join, keep, load, readWorld, remembered, save, steady, toText, type World } from './real'
+import { begin, catchUp, clock, early, fromText, join, keep, load, readWorld, remembered, save, steady, toText, SLOW, type World } from './real'
 import { Side } from './side'
 import { DAY, PHASES, TROUBLE, ageOf, follow, living, newGreenValley, newMagmaValley, newPollutedValley, newSeaValley, newValley, over, progress, stage, step, villageDay, type Age, type Phase, type Valley } from './sim'
 import { View } from './view'
@@ -81,7 +81,7 @@ async function start() {
   new ResizeObserver(fit).observe($('tools'))
 
   // ---- The copy to play with ----------------------------------------------
-  const play = (v: Valley | null) => { trial = v; carry = 0; falling = 0; $('tools').hidden = !v; bar.patience = v ? 40 : 10_800; fit() }
+  const play = (v: Valley | null) => { trial = v; carry = 0; falling = 0; $('tools').hidden = !v; bar.patience = v ? 40 : 5_400; fit() }
   /** Each age has troubles of its own. */
   const suit = () => { for (const b of document.querySelectorAll<HTMLElement>('[data-only]')) b.hidden = !b.dataset.only!.split(' ').includes(ageOf(trial)) }
   play(trial)
@@ -132,7 +132,7 @@ async function start() {
     if (!open) return
     const v = real.valley
     $('fresh').textContent = 'Start over'
-    $('now').textContent = `${describe(v)}, ${living(v).length} people. A year goes by here every real day.${world ? ' Everyone who opens this page sees the same valley.' : ''}`
+    $('now').textContent = `${describe(v)}, ${living(v).length} people. Two years go by here every real day.${world ? ' Everyone who opens this page sees the same valley.' : ''}`
     for (const id of ['save', 'load', 'fresh']) $(id).hidden = !!world
     $('stats').textContent = `Page ${innerWidth} x ${innerHeight}, pixel ratio ${devicePixelRatio}. ${fps.toFixed(0)} frames a second, slowest ${slowest.toFixed(0)} ms. Browser ${/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 'unknown'}.`
     slowest = 0
@@ -201,7 +201,7 @@ async function start() {
     const v = trial ?? real.valley
     // Sped up, the nights would go by like a blinking light, so there it's always day, except at the slowest speed.
     const hours = !trial ? clock(real, Date.now()) : speed < 1 ? trial.hour + carry : null
-    view.draw(v, now, trial ? speed / 5 : 1, trial ? (speed < 1 ? 20 : 1) : 400, hours)
+    view.draw(v, now, trial ? speed / 5 : 1, trial ? (speed < 1 ? 20 : 1) : SLOW, hours)
     view.aim(v)
     side.draw(v, now, view.dark, (id) => view.hands(v).asleep(v, id), v.polluted ? view.polluted.portrait(v) : v.wild ? view.green.portrait(v) : null, (id) => !!v.polluted && view.polluted.crew.poisoned(id) > 0.3)
     bar.update(v, now, (waits) => view.ready(v, waits))

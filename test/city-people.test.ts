@@ -6,6 +6,7 @@ import { Crew, clearKey, houseKey, lineAt, potAt, storeAt, storeTiles } from '..
 import { Seats } from '../src/city/seats'
 import { door, golden, layGround } from '../src/city/layout'
 import { DAY, LONG, TROUBLE, depth, famished, living, night, newValley, over, snow, step, stormy, threat, topple, wet, years, type Danger, type Valley } from '../src/city/sim'
+import { HOUR_MS, SLOW } from '../src/city/real'
 
 const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
 const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
@@ -342,8 +343,8 @@ describe('the night', () => {
       expect(living(v).length).toBe(2)
       const crew = new Crew()
       crew.catchUp(v)
-      crew.slow = 400
-      while (v.hour < 21) { step(v); crew.dark = night(v.hour); for (let k = 0; k < 1500; k++) crew.update(v, 0.3, null) }
+      crew.slow = SLOW
+      while (v.hour < 21) { step(v); crew.dark = night(v.hour); for (let k = 0; k < HOUR_MS / 300; k++) crew.update(v, 0.3, null) }
       expect(crew.house(houseKey(v.houses[0].plot, v.houses[0].since)), `seed ${seed}`).toBe(1)
     }
   }, 60_000)

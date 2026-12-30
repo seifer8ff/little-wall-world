@@ -191,9 +191,9 @@ export class Diggers extends Walkers {
 
   /** Lava runs into a canal only when all of it has been dug and bridged, and nobody is still down there. */
   protected drift(v: Valley, dt: number) {
-    if (v.phase !== 'gold') return
     this.plan.ducts.forEach((d, n) => {
-      if (this.full[n] >= 1) return
+      // What has been let in goes on running, whatever else happens.
+      if (this.full[n] >= 1 || (!this.full[n] && v.phase !== 'gold')) return
       const [from, share] = FEEDS[n]
       if (!this.full[n]) {
         if (v.rings < LETS[n] || (from >= 0 && this.full[from] < share) || !this.dug(n) || this.plan.bridges.some((b, k) => b.canal === n && !b.cells.every((_, j) => this.done.has(bridgeKey(k, j))))) return
@@ -202,7 +202,7 @@ export class Diggers extends Walkers {
         const slow = this.workers.filter((w) => !w.hidden && w.x >= 0 && w.x < W && inside.has(at(Math.round(w.x), Math.round(w.y))) && !this.bridged.has(at(Math.round(w.x), Math.round(w.y))))
         if (slow.length) { this.changed = false; for (const w of slow) if (!w.path.length || w.job) { this.drop(w); this.escape(w) } return }
       }
-      this.full[n] = Math.min(1, this.full[n] + dt / (d.cells.length * 1.1 * Math.min(24, this.slow)))
+      this.full[n] = Math.min(1, this.full[n] + dt / (d.cells.length * 1.1 * Math.min(12, this.slow)))
     })
   }
 }

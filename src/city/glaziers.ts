@@ -132,7 +132,7 @@ export class Glaziers extends Walkers {
   protected urgent(what?: What) { return what === 'mend' || what === 'raft' || what === 'plant' }
   /** When days go by in seconds they hurry, or they'd never get everything done between one trip and the next. */
   update(v: Valley, dt: number) { super.update(v, this.slow === 1 ? dt * 1.5 : dt) }
-  protected eager(what: What) { return what === 'patch' ? 12 : what === 'scrub' ? -5 : super.eager(what) }
+  protected eager(what: What) { return what === 'patch' ? 40 : what === 'scrub' ? -5 : super.eager(what) }
   protected idle() { return false }
   protected most(v: Valley): number { return v.phase === 'gold' || v.phase === 'flood' ? 36 : v.phase === 'after' ? 28 : 30 }
   /** Nobody idles on a doorstep that's out in it, if there's a better one. */
@@ -235,7 +235,7 @@ export class Glaziers extends Walkers {
   /** It builds up while they're out in it, and goes again on the grass or indoors. */
   private breathe(v: Valley, dt: number) {
     const stray = v.polluted!.stray
-    const easy = Math.min(this.slow, 15)
+    const easy = Math.min(this.slow, 8)
     const out = new Set<number>()
     for (const w of this.workers) {
       out.add(w.who)
@@ -243,7 +243,7 @@ export class Glaziers extends Walkers {
       if (stray?.id === w.who) { this.astray(v, w, was); continue }
       const foul = !w.hidden && this.under(w)
       const resting = w.job?.what === 'rest' && w.working
-      const now = foul ? Math.min(0.96, was + dt / ((w.path.length ? 16 : 12 * Math.min(this.slow, 60)) * (v.phase === 'gold' ? 2.5 : 1))) : Math.max(0, was - dt / ((resting || w.hidden ? 5 : 20) * easy))
+      const now = foul ? Math.min(0.96, was + dt / ((w.path.length ? 16 : 12 * Math.min(this.slow, 30)) * (v.phase === 'gold' ? 2.5 : 1))) : Math.max(0, was - dt / ((resting || w.hidden ? 5 : 20) * easy))
       this.poison.set(w.who, now)
       if (resting && now < 0.03) w.busy = 0
       // Too sick to go on: whatever they were doing has to wait.
@@ -255,7 +255,7 @@ export class Glaziers extends Walkers {
   private recover(w: Walker) {
     const taken = new Set(this.workers.filter((o) => o !== w && o.job).map((o) => at(o.job!.x, o.job!.y)))
     const near = this.lawn.filter((c) => !taken.has(at(...c))).map((c): [Cell, number] => [c, Math.hypot(c[0] - w.x, c[1] - w.y) + noise('sit', w.who, c[0], c[1]) * 2.5]).sort((a, b) => a[1] - b[1]).slice(0, 4)
-    return near.some(([c]) => this.task(w, 'rest', c, 60 * Math.min(this.slow, 15), true))
+    return near.some(([c]) => this.task(w, 'rest', c, 60 * Math.min(this.slow, 8), true))
   }
   /** Someone has gone too far. They get worse with every step, and then they fall. */
   private astray(v: Valley, w: Walker, was: number) {

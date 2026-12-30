@@ -529,13 +529,15 @@ const crowded = (v: Valley, p: Person) => living(v).filter((o) => o.home === p.h
 
 /** No boat gets through the ice. */
 const iced = (v: Valley) => !!v.sea && snow(v) > 0.4
+/** How many it takes to begin the wonder. A small town builds slowly, and faster as it grows. */
+const FOUNDERS = 14
 function haul(v: Valley) {
   const n = living(v).length
-  if (v.phase === 'grow' && n >= 40 && v.houses.length >= (v.polluted ? 4 : 9) && !troubled(v)) { enter(v, 'build'); return }
+  if (v.phase === 'grow' && n >= FOUNDERS && v.houses.length >= (v.polluted ? 3 : 4) && !troubled(v)) { enter(v, 'build'); return }
   // Roads to the quarries come first, and then the first stone has to be carried in.
   if (v.phase !== 'build' || v.hour - v.since < 34 || stormy(v) || galing(v) || rough(v) || harsh(v) > 0.4 || iced(v) || famished(v) || !working(v)) return
   const t = threat(v)
-  v.stones = Math.min(STONES, v.stones + Math.min(n, 90) * ((v.polluted ? 0.058 : 0.043) / LONG) * (DAY / 13) * (v.fell !== null && cleared(v) < v.rubble.length ? 0.55 : 1) * (t ? Math.max(0.12, 1 - t.level * 1.1) : 1))
+  v.stones = Math.min(STONES, v.stones + Math.min(n, 90) * ((v.polluted ? 0.049 : 0.037) / LONG) * (DAY / 13) * (v.fell !== null && cleared(v) < v.rubble.length ? 0.55 : 1) * (t ? Math.max(0.12, 1 - t.level * 1.1) : 1))
   const p = progress(v)
   once(v, 'first', 'The first stone is laid', 'gold')
   if (v.sea) trials(v, p)

@@ -30,10 +30,10 @@ const HOUSE = [[0, 0], [1, 0], [0, 1], [1, 1]]
 export const trailKey = (to: string, k: number) => `t${to}:${k}`
 
 const plan = (v: Valley) => (v.magma ? magmaPlan(v) : v.polluted ? pollutedPlan(v) : v.wild ? greenPlan(v) : null)
-/** Every tile there's a path on, or a road. */
-export function network(v: Valley): Set<number> {
+/** Every tile there's a path on, or a road. With `joined`, only the roads that have been led to the rest. */
+export function network(v: Valley, joined?: Set<string>): Set<number> {
   const out = new Set((v.trails ?? []).flatMap((t) => t.cells.map((c) => at(...c))))
-  if (v.phase !== 'grow') for (const r of v.roads) for (const c of r) out.add(at(...c))
+  if (v.phase !== 'grow') v.roads.forEach((r, n) => { if (!joined || joined.has(`r${n}`)) for (const c of r) out.add(at(...c)) })
   return out
 }
 
@@ -115,9 +115,8 @@ export function tread(v: Valley) {
   for (const [to, start] of wanted(v, () => (cost ??= going(v)))) {
     if (has.has(to)) continue
     const from = start()
-    const goal = network(v)
-    // Without the roads, since those belong to the wonder and not yet to the town.
-    if (to[0] === 'r') for (const c of from) goal.delete(at(...c))
+    // A road that leads nowhere yet is no use to anyone, not even to another road.
+    const goal = network(v, has)
     // The first one goes wherever it was planned to: down to the water, more often than not.
     const cells = goal.size ? (from.some((c) => goal.has(at(...c))) ? [] : lead(cost ??= going(v), from, goal)) : v.paths[Number(to.slice(1))] ?? from
     v.trails.push({ to, cells: cells ?? [], since: v.hour, ...(cells ? {} : { shut: true }) })

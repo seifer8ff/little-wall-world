@@ -309,10 +309,12 @@ export class Sailors {
    * `on` is false if a tile beside it will do.
    */
   private go(w: Sailor, [gx, gy]: Cell, on: boolean, must = false, swim = false, through = false): boolean {
-    if (!swim) this.letGo(w)
+    // Children at play go on foot, and leave the boats alone.
+    const rows = this.workers.includes(w)
+    if (!swim && rows) this.letGo(w)
     const free = new Map<number, Boat>()
     // Someone on fire doesn't stop for a boat.
-    if (w.ablaze === undefined) for (const b of this.boats) if (b.who === null && !b.aground && !b.to) free.set(at(b.x, b.y), b)
+    if (rows && w.ablaze === undefined) for (const b of this.boats) if (b.who === null && !b.aground && !b.to) free.set(at(b.x, b.y), b)
     const goal = at(gx, gy)
     const heat = this.brigade.hot
     const near = (i: number) => i === goal || (!on && Math.abs((i % W) - gx) + Math.abs(Math.floor(i / W) - gy) === 1)

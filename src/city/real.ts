@@ -1,7 +1,9 @@
 import { ageOf, follow, newValley, over, step, type Valley } from './sim'
 
-/** Eight days go by in the valley for each one here, so every real day is a year: a valley hour is seven and a half minutes. */
-export const HOUR_MS = 3_600_000 / 8
+/** Sixteen days go by in the valley for each one here, so every real day is two years: a valley hour is just under four minutes. */
+export const HOUR_MS = 3_600_000 / 16
+/** How much longer people take over a piece of work on the wall than in a copy: a good part of a valley hour. */
+export const SLOW = (HOUR_MS / 1000) * 0.9
 const KEY = 'little-wall-world'
 /** What it was called before. A valley saved under that name still loads. */
 const OLD = 'living-valley-city'

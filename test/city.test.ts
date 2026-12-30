@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
 import { textWidth } from '../src/core/font'
 import { readFileSync } from 'node:fs'
-import { begin, catchUp, fromText, join, readWorld, steady, toText, type Real } from '../src/city/real'
+import { HOUR_MS, begin, catchUp, fromText, join, readWorld, steady, toText, type Real } from '../src/city/real'
 import { Camera } from '../src/city/camera'
 import { Crew, clearKey, houseKey } from '../src/city/crew'
 import { Seats } from '../src/city/seats'
@@ -134,14 +134,14 @@ describe('the clock on the wall', () => {
   const now = 1_800_000_000_000
   const full = (r: Real, at: number) => catchUp(r, at, () => false)
 
-  it('runs eight days in the valley for each real one, and is the same however often it looks', () => {
+  it('runs sixteen days in the valley for each real one, and is the same however often it looks', () => {
     const once = begin(5, now)
     const often = begin(5, now)
     const at = now + 5 * 86_400_000
     full(once, at)
     for (let t = now; t <= at; t += 3_333_333) full(often, t)
     full(often, at)
-    expect(once.valley.hour).toBe(6 + 5 * 8 * 24)
+    expect(once.valley.hour).toBe(6 + 5 * 16 * 24)
     expect(often.valley).toEqual(once.valley)
   })
 
@@ -149,7 +149,7 @@ describe('the clock on the wall', () => {
     const kept = begin(3, now)
     full(kept, now + 4 * 86_400_000)
     const back = fromText(toText(kept))
-    const at = now + 14 * 86_400_000
+    const at = now + 8 * 86_400_000
     full(kept, at)
     full(back, at)
     expect(kept.valley.sea).toBeTruthy()
@@ -158,10 +158,10 @@ describe('the clock on the wall', () => {
     expect(living(back.valley)).toEqual(living(kept.valley))
   })
 
-  it('takes about two real weeks for an age', () => {
-    const ages = seeds.slice(0, 20).map((seed) => run(newValley(seed), over).hour / 24 / 8).sort((a, b) => a - b)
-    expect(ages[10]).toBeGreaterThan(9)
-    expect(ages[10]).toBeLessThan(14)
+  it('takes about six real days for an age', () => {
+    const ages = seeds.slice(0, 20).map((seed) => (run(newValley(seed), over).hour * HOUR_MS) / 86_400_000).sort((a, b) => a - b)
+    expect(ages[10]).toBeGreaterThan(5)
+    expect(ages[10]).toBeLessThan(7)
   }, 60_000)
 
   it('is not upset by a clock that was wrong, or by a file that is something else', () => {
@@ -199,5 +199,5 @@ describe('one world for everyone', () => {
     const same = (r: Real) => ({ ...r.valley, news: r.valley.news.slice(-1) })
     expect(same(late)).toEqual(same(early))
     expect(same(late)).toEqual(same(first))
-  })
+  }, 60_000)
 })

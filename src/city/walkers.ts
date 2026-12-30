@@ -573,7 +573,7 @@ export abstract class Walkers {
     const j = w.job!
     w.working = true
     // Nobody takes their time when it matters.
-    w.busy = j.takes * (this.urgent(j.what) ? Math.min(20, this.slow) : j.key ? this.slow : /cut|melt|draw|water/.test(j.what) ? Math.min(6, this.slow) : 1)
+    w.busy = j.takes * (this.urgent(j.what) ? Math.min(10, this.slow) : j.key ? this.slow : /cut|melt|draw|water/.test(j.what) ? Math.min(6, this.slow) : 1)
     if (j.what === 'house' || j.what === 'raise') { const part = this.rested.get(j.key) ?? 0; this.rested.delete(j.key); this.begun.set(j.key, this.clock - part * 3 * this.slow); w.busy *= 1 - part }
   }
 }

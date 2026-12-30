@@ -43,7 +43,13 @@ let text = fresh ? null : await carryOn()
 const carried = !!text
 if (text) {
   // Before anyone sees it, make sure the new rules can take this world on through the next age.
-  try { rules.catchUp(rules.fromText(text), now + 40 * 86_400_000, () => false) } catch (e) {
+  try {
+    rules.catchUp(rules.fromText(text), now + 40 * 86_400_000, () => false)
+    // If the new rules run faster, this is where it jumps ahead, and not on every screen.
+    const r = rules.fromText(text)
+    rules.catchUp(r, now, () => false)
+    text = rules.toText(r)
+  } catch (e) {
     stop(`The new version can't carry this world on (${e.message}).\nNothing was published. To publish it with a new world: npm run restart`)
   }
 } else text = rules.toText(rules.begin(seed, now))

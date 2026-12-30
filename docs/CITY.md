@@ -32,7 +32,7 @@ It begins with the people the flood left on the pyramid, with the same faces, an
 |---|---|---|
 | Rafts | The first morning | Most of them sail on. Five stay, and lean a cabin against the old pyramid. The drowned city shows through the water |
 | Village | 8 houses | Houses on ragged planks, walkways between them, gardens on rafts, kelp, fishing boats with lamps at night |
-| The ring | About 40 people | White stone comes by boat from the foot of the mountains. The wall holds the sea out |
+| The ring | About 14 people | White stone comes by boat from the foot of the mountains. The wall holds the sea out |
 | The pyramid falls | Partway through | It breaks up and slides under, with the nearest planks and houses. Its stones stay as a reef |
 | The first gardens | The ring is a third done | They weave two round islands, carry earth onto them, and plant them |
 | Golden age | The last stone | The town is taken up plank by plank, newest house first, and a garden island is woven wherever there's room. Bridges join them |
@@ -61,7 +61,7 @@ It begins on the dry sea bed with the seven who stayed, and ends when the last o
 |---|---|---|
 | By the ring | The first morning | Seven people, two hot springs, and dead garden islands crumbling away. Lava starts down the mountain |
 | Village | 8 houses | Cabins on black rock, fields beside the springs, and glowing mushrooms spreading out from the water |
-| The furnace | About 40 people | Stone comes on foot from the mountains. First the legs, then the body, then the face, with dark eyes |
+| The furnace | About 14 people | Stone comes on foot from the mountains. First the legs, then the body, then the face, with dark eyes |
 | The ring falls | Partway through | It lies as rubble until people have carried it off |
 | Golden age | The last stone | The eyes light up and the river of lava goes still. People take down the old houses, dig canals, bridge them and raise pale houses. Then lava runs from the furnace's door into the canals, one after another |
 | The lantern festival | Halfway through that | Every evening they carry paper lanterns to the square and let them go |
@@ -86,7 +86,7 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 | Green valley | The first morning | Grass, trees, a spring, and smoke from the furnace |
 | The poison | A few days in | It creeps out from the furnace, and the grass browns ahead of it. Trees turn into mushrooms, and the fields it reaches are lost. Crops only grow where the ground is green |
 | Village | 4 houses | Homes around the spring, and on two or three green patches that people keep alive farther out |
-| The bubble | About 40 people | Stone from the pit for a low wall, then glass, fired in the old furnace, and in a kiln once that has fallen. It's set pane by pane from ladders |
+| The bubble | About 14 people | Stone from the pit for a low wall, then glass, fired in the old furnace, and in a kiln once that has fallen. It's set pane by pane from ladders |
 | The furnace falls | Partway through | It's carried off by hand |
 | Golden age | The last pane | Outside, they open a geyser, wall it in and glaze it. When it's finished they take down the glass between, and it joins the first bubble. They dig a stream to it, and add houses and a field. Then the next one |
 | The end | 19 days later | One giant geyser breaks the top of the bubble, rains down its sides, and washes the valley clean |
@@ -139,7 +139,7 @@ It begins where the polluted age's lake drained, inside what's left of the old b
 
 ## Time
 
-Eight days go by in the valley for each real one, so every real day is a year there.
+Sixteen days go by in the valley for each real one, so every real day is two years there.
 
 | In the valley | On the wall |
 |---|---|

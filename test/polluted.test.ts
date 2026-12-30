@@ -7,7 +7,7 @@ import { planOf, poison, pooled } from '../src/city/polluted'
 import { layPolluted } from '../src/city/polluted-plan'
 import { DAY, TROUBLE, ageOf, follow, living, newMagmaValley, newPollutedValley, over, progress, step, threat, type Valley } from '../src/city/sim'
 import { stateOf } from '../src/city/side'
-import { fromText, toText } from '../src/city/real'
+import { HOUR_MS, SLOW, fromText, toText } from '../src/city/real'
 import { H, TOP, W, at, ring, type Cell } from '../src/wonders/land'
 
 const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
@@ -218,11 +218,12 @@ describe('the polluted age', () => {
     const k = v.polluted!.patches!.findIndex((p) => p.planted === v.hour)
     const from = v.hour
     const c = new Glaziers()
-    c.slow = 400
+    c.slow = SLOW
+    const hour = HOUR_MS / 1000
     c.catchUp({ ...v, hour: v.hour }, null, true)
     let t = 0
     let done = false
-    while (v.hour < from + ROOTS && !done) { t += 0.5; if (t >= 450) { t -= 450; step(v) } c.exact = v.hour + t / 450; c.update(v, 0.5); done = c.workers.some((w) => w.working && w.job?.what === 'plant') }
+    while (v.hour < from + ROOTS && !done) { t += 0.5; if (t >= hour) { t -= hour; step(v) } c.exact = v.hour + t / hour; c.update(v, 0.5); done = c.workers.some((w) => w.working && w.job?.what === 'plant') }
     expect(v.polluted!.patches![k].reach).toBeLessThan(0.5)
     expect(done).toBe(true)
   }, 60_000)

@@ -155,7 +155,7 @@ export class Snowfolk<T extends Hand> {
       w.working = false
       return true
     }
-    const s = Math.min(this.slow, 45)
+    const s = Math.min(this.slow, 24)
     const beside = (i: number): Cell | null => this.nearest(this.around(i).filter((j) => this.ways.stands(j) && !this.fires.has(j)).map((j): Cell => [j % W, Math.floor(j / W)]), w)
     // The fires can't wait.
     for (const f of v.winter?.fires ?? []) if (this.hour > f.from - 1 && this.hour - (this.fires.get(f.i) ?? -99) > 7) { const to = beside(f.i); if (to && give('light', f.i, 1.6 * s, to)) return true }
@@ -225,7 +225,7 @@ export class Snowfolk<T extends Hand> {
       this.onDig(c.i % W, Math.floor(c.i / W))
       const heap = this.nearest(this.heaps.map((i): Cell => [i % W, Math.floor(i / W)]), w)
       const to = heap && this.nearest(this.around(at(...heap)).filter((j) => this.ways.stands(j)).map((j): Cell => [j % W, Math.floor(j / W)]), w)
-      if (heap && to && this.ways.walk(w, to)) { w.chore = { what: 'dump', i: at(...heap), left: 0.7 * Math.min(this.slow, 10), there: false }; return true }
+      if (heap && to && this.ways.walk(w, to)) { w.chore = { what: 'dump', i: at(...heap), left: 0.7 * Math.min(this.slow, 6), there: false }; return true }
     } else if (c.what === 'dump') this.piles.set(c.i, Math.min(1, (this.piles.get(c.i) ?? 0) + 0.03))
     w.chore = undefined
     return false
@@ -293,6 +293,8 @@ export class Snowfolk<T extends Hand> {
   private callOut(v: Valley) {
     const out = (this.white > 0.4 || this.beach) && this.dark < 0.45 && blizzard(v) < 0.5 && !raging(v) && v.empty === null
     if (!out) { for (const k of this.kids) if (k.doing !== 'home') { k.doing = 'home'; k.path = [] } return }
+    // Whoever has grown up in the meantime goes in, and comes out to work.
+    for (const k of this.kids) if (k.doing !== 'home' && !living(v).some((p) => p.id === k.who && years(v, p) === 'child')) { k.doing = 'home'; k.path = [] }
     if (this.kids.length >= (this.beach ? 3 : KIDS)) return
     const p = living(v).find((o) => years(v, o) === 'child' && !isSick(v, o) && !this.kids.some((k) => k.who === o.id) && !this.ways.hands().some((w) => w.who === o.id))
     if (!p) return
@@ -336,7 +338,7 @@ export class Snowfolk<T extends Hand> {
       const q = Math.min(1, dt * 4)
       k.x += (tx - k.x) * q
       k.y += (ty - k.y) * q
-      man.grown = Math.min(1, man.grown + dt / (9 * Math.min(this.slow, 60)))
+      man.grown = Math.min(1, man.grown + dt / (9 * Math.min(this.slow, 30)))
       if (man.grown >= 1) { k.doing = 'fight'; k.x = Math.round(k.x); k.y = Math.round(k.y); k.wait = 1 }
       return
     }
