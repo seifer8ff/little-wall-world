@@ -1,10 +1,10 @@
-import { noise } from '../core/rng'
-import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
+import { noise } from './rng'
+import { TOP, W, at, inLake, ring, type Cell, HOUSE, N, SIDES, inside } from './land'
 import { fireproof } from './blaze'
-import { planOf as greenPlan } from './green'
-import { houseKey } from './crew'
-import { door, inside } from './layout'
+import { houseKey } from './keys'
+import { door } from './layout'
 import { planOf as magmaPlan } from './magma'
+import { planFor } from './plans'
 import { planOf as pollutedPlan } from './polluted'
 import { DAY, type Valley } from './sim'
 import { fell, treeAt } from './wood'
@@ -24,12 +24,8 @@ export interface Trail {
   /** Nothing could be found. They look again the next day. */
   shut?: boolean
 }
-const N = W * H
-const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
-const HOUSE = [[0, 0], [1, 0], [0, 1], [1, 1]]
 export const trailKey = (to: string, k: number) => `t${to}:${k}`
 
-const plan = (v: Valley) => (v.magma ? magmaPlan(v) : v.polluted ? pollutedPlan(v) : v.wild ? greenPlan(v) : null)
 /** Every tile there's a path on, or a road. With `joined`, only the roads that have been led to the rest. */
 export function network(v: Valley, joined?: Set<string>): Set<number> {
   const out = new Set((v.trails ?? []).flatMap((t) => t.cells.map((c) => at(...c))))
@@ -51,7 +47,7 @@ function going(v: Valley): Float64Array {
   for (const c of v.graves) set(c, 9)
   for (const p of v.plots) for (const o of p.yard) set([o.x, o.y], 3)
   for (const t of v.wood?.trees ?? []) if (treeAt(v, t) === 1) set([t.i % W, Math.floor(t.i / W)], 4)
-  const o = plan(v)
+  const o = planFor(v)
   if (o) { set(o.pot, 14); for (const [a, b] of HOUSE) set([o.store.x + a, o.store.y + b], 14) }
   if (v.magma) for (const d of magmaPlan(v).ducts) for (const c of d.cells) set(c, 6)
   if (v.polluted) { for (const c of pollutedPlan(v).river) set(c, 5); for (const r of pollutedPlan(v).rooms) { out[at(...r.spring)] = 0; for (const c of r.run) set(c, 8) } }
@@ -93,7 +89,7 @@ function* wanted(v: Valley, cost: () => Float64Array): Generator<[string, () => 
   }
   for (const h of v.houses) yield [`h${h.plot}`, () => [door(v.plots[h.plot])]]
   for (const [n, f] of v.farms.entries()) if (f.opened !== null && !f.weeds) yield [`f${n}`, () => beside(f.cells)]
-  const [o, green, pile] = [plan(v), v.green, v.wood?.pile]
+  const [o, green, pile] = [planFor(v), v.green, v.wood?.pile]
   if (o) yield ['store', () => beside([o.pot, ...HOUSE.map(([a, b]): Cell => [o.store.x + a, o.store.y + b])])]
   else if (green !== undefined) yield ['store', () => [door(v.plots[green])]]
   if (pile) yield ['wood', () => beside([pile, [pile[0] + 1, pile[1]]])]

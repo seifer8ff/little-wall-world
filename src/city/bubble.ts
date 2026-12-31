@@ -1,5 +1,5 @@
-import { noise, span } from '../core/rng'
-import type { Cell } from '../wonders/land'
+import { noise, span } from './rng'
+import type { Cell } from './land'
 
 /** One round part of the bubble: its middle on the ground, how far it reaches, and how high it stands, in tiles. */
 export interface Lobe { x: number; y: number; rx: number; ry: number; h: number }

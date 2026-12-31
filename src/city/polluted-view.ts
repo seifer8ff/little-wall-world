@@ -1,18 +1,19 @@
-import { hash, noise } from '../core/rng'
-import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
-import { DRAWN, canvas, pic, type Pic } from '../view/art'
+import { hash, noise } from './rng'
+import { unknown } from './seen'
+import { H, TOP, W, at, ring, type Cell, N, SIDES, HOUSE } from './land'
+import { DRAWN, canvas, pic, type Pic } from './art'
 import { lotOf } from './golden'
 import { rim } from './bubble'
 import { Shell, portrait, shattered, type Gap } from './bubble-view'
-import { clearKey, fieldKey, houseKey } from './crew'
+import { clearKey, fieldKey, houseKey } from './keys'
 import { Glaziers, KILN, WALL, bedKey, lampKey, mendKey, plankKey, plantKey, raftKey, roofKey, runKey } from './glaziers'
 import { Giant, geyser } from './jets'
-import { GH, GW, LandView, N, PH, PW, cloud, mix, mountains, pack, seg, smooth, type Queue, type RGB } from './land-view'
+import { GH, GW, LandView, PH, PW, cloud, mix, mountains, pack, seg, smooth, type Queue, type RGB } from './land-view'
 import { lava } from './magma'
 import { seedbed } from './patches'
 import { green, planOf, poison, pooled, raining, sealed, since, smoggy, surge, tide } from './polluted'
 import type { PollutedPlan } from './polluted-plan'
-import { DAY, crop, hunger, living, progress, type House, type Valley } from './sim'
+import { DAY, hunger, living, progress, type House, type Valley } from './sim'
 import { LAND, NONE, ROUGH } from './snow-view'
 import { cover } from './winter'
 import { Toxic, creeps } from './toxic'
@@ -20,7 +21,6 @@ import type { Walker } from './walkers'
 
 /** What the poison does to somebody's colors, a little at a time. */
 const SICKLY = ['', '@SZ', '@SZWZYZ', '@SZWZBZOZYZRzrzbzkz']
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 Object.assign(DRAWN, {
   pail: '................ ................ ................ .....iiiiii..... ....i......i.... ...i........i... ...iiiiiiiiii... ...iBBWWBBBBi... ...ibbbbbbbbi... ...iiiiiiiiii... ....iIIiiiii.... ....iIIiiiii.... ....iIIiiiii.... .....iiiiii..... ................ ................',
   deer2: '................ n..n........n..n nn.n.n....n.n.nn .nnnn......nnnn. ..nN........Nn.. .NNNN......NNNN. kNkNNn....nNNkNk NNNNNnnnnnnNNNNN ..WNnnnnnnnnNW.. ..WNnnnnnnnnNW.. ...nnnnnnnnnn... ...nnnnnnnnnn... ...r.r....r.r... ...r.r....r.r... ...k.k....k.k... ................',
@@ -116,7 +116,7 @@ export class PollutedView extends LandView<Glaziers> {
     this.clear(v)
     this.keys = []
     this.marks = []
-    this.toxic = new Toxic(this.plan.hue)
+    this.toxic = new Toxic(v.seed % 8)
     const o = this.toxic.hue.ooze
     const [low, body] = [this.toxic.color([40, 46, 40], 0.5), mix(o, this.toxic.hue.a[1], 0.2)]
     this.ooze = [mix(o, [255, 255, 255], 0.42), mix(o, low, 0.62), mix(o, low, 0.4), mix(body, [255, 255, 255], 0.2), body].map((c) => pack(c))
@@ -246,7 +246,7 @@ export class PollutedView extends LandView<Glaziers> {
   // ---- Is it on the screen yet? ----------------------------------------------------
   ready(v: Valley, waits: string): boolean {
     const [what, n] = waits.split(':')
-    const known = this.seen(v, what, n)
+    const known = this.seen(what)
     if (known !== null) return known
     const { crew, plan } = this
     const p = v.polluted!
@@ -282,7 +282,7 @@ export class PollutedView extends LandView<Glaziers> {
       case 'raft': return crew.has(raftKey(0))
       case 'rich': return v.farms.some((_, k) => k >= plan.fields.length && crew.has(fieldKey(k, 0)))
     }
-    return true
+    return unknown(what)
   }
 
   // ---- The ground ----------------------------------------------------------------
@@ -335,7 +335,7 @@ export class PollutedView extends LandView<Glaziers> {
       if (lake && plan.lake(x + 0.5, y + 0.5) < 1.2) key += `l${Math.round(p.sunk * 6)}`
       if (cold && cold[i] >= 0) key += `k${Math.min(8, Math.floor(cold[i] / DAY))}`
       const flood = water.has(i)
-      if (flood) key = `W${[[1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => y + b < TOP || y + b >= H || x + a < 0 || x + a >= W || water.has(at(x + a, y + b))) ? 'd' : 's'}`
+      if (flood) key = `W${SIDES.every(([a, b]) => y + b < TOP || y + b >= H || x + a < 0 || x + a >= W || water.has(at(x + a, y + b))) ? 'd' : 's'}`
       else key += word[i]
       if (key !== this.keys[i]) { this.keys[i] = key; any = true; this.tile(v, x, y, key, flood, hour, greens, steps, flows, hole, cold ? cold[i] : -1) }
       this.mark(v, i, flood, wave)
@@ -349,7 +349,6 @@ export class PollutedView extends LandView<Glaziers> {
     const [mySteps, myFlows] = [flood ? [] : steps.filter(beside), flood ? [] : flows.filter(beside)]
     const tone = Math.round((smooth('sn', tx, ty, 4) * 0.8 + noise('st', tx, ty) * 0.2) * 3) / 3
     const [sure, dirty] = [key[0] === 'C' || key[0] === 'F', key[0] === 'F']
-    const [l] = plan.bubble.lobes
     const lakes = v.phase === 'after' && p.drains !== null && !flood
     const slab = cold >= 0 ? cold / DAY : 9
     for (let b = ty * 8; b < ty * 8 + 8; b++) for (let a = tx * 8; a < tx * 8 + 8; a++) {
@@ -413,7 +412,7 @@ export class PollutedView extends LandView<Glaziers> {
     if (flood) key = `w${noise('rip', x, y) < 0.7 ? (x + y + wave) % 2 : ''}`
     else if (this.cover.has(i) && !crew.has(clearKey(i))) key = `rubble|${bad}`
     else if (own && crew.has(fieldKey(...own))) {
-      const c = crop(v, v.farms[own[0]], own[1])
+      const c = crew.crop(v, ...own)
       key = `f${bad}|${c === 'dead' ? 'A0,2@OrYnRr' : c === 'weeds' ? 'A0,1@Gn' : typeof c === 'number' ? (c < 0.07 ? '' : c < 0.35 ? '=seedling' : c < 0.85 ? 'A0,1' : 'A0,2@GOYS') : ''}`
     } else if (this.beds.has(i) && crew.has(this.beds.get(i)!)) key = `f|${noise('bed', i) < 0.5 ? 'A0,2@GOYS' : 'A0,1'}`
     else if (!/[trOLk]/.test(this.keys[i].replace(/^E\d+/, ''))) { const n = noise('mk', x, y); key = n < 0.09 ? `p${bad}|A0,1` : n < 0.12 ? `p${bad}|T1,29@kG` : '' }
@@ -498,7 +497,7 @@ export class PollutedView extends LandView<Glaziers> {
     this.springs(v, queue, now)
     this.pillars(v, queue, t)
     this.animals(v, queue, dt)
-    crew.workers.forEach((w, n) => this.person(v, w, n, queue, frame, t))
+    crew.workers.forEach((w, n) => this.person(v, w, n, queue, frame, t, dt))
     this.shells(v, queue)
     if (this.jet > QUIET) this.last(v, queue, now)
     for (const q of queue.sort((a, b) => a.y - b.y)) q.draw()
@@ -611,7 +610,7 @@ export class PollutedView extends LandView<Glaziers> {
   private drowned(queue: Queue, x: number, y: number) { const g = this.view.g; queue.push({ y: 1, draw: () => { g.globalAlpha = 0.34; g.drawImage(pic('T5,4@OBYBRbrb'), x * 16, y * 16, 32, 32); g.globalAlpha = 1 } }) }
   /** Planks, rafts, and lanterns along the lanes. */
   private rooms(v: Valley, queue: Queue) {
-    const { view, crew, plan } = this
+    const { view, crew } = this
     const g = view.g
     // Seedlings, until the grass has spread over them.
     v.polluted!.patches?.forEach((o, k) => { if (o.planted !== null && o.reach < 2.4) seedbed(v, k).forEach(([x, y], n) => { if (crew.has(plantKey(k, o.planted!, n))) queue.push({ y: y * 16 + 12, draw: () => { g.fillStyle = 'rgb(84,60,44)'; g.fillRect(x * 16 + 2, y * 16 + 9, 12, 5); g.fillStyle = 'rgb(62,44,34)'; g.fillRect(x * 16 + 4, y * 16 + 12, 9, 2); g.drawImage(pic('=seedling'), x * 16, y * 16 - 2) } }) }) })
@@ -686,7 +685,7 @@ export class PollutedView extends LandView<Glaziers> {
 
   // ---- People and animals ------------------------------------------------------------
   /** Up a ladder at the glass, or on the ground with a dark line around them if they're out in the poison. */
-  protected person(v: Valley, w: Walker, n: number, queue: Queue, frame: number, t: number) {
+  protected person(v: Valley, w: Walker, n: number, queue: Queue, frame: number, t: number, dt: number) {
     const spot = w.working && !w.path.length ? w.job?.perch : undefined
     if (spot && !w.hidden) {
       const g = this.view.g
@@ -699,7 +698,7 @@ export class PollutedView extends LandView<Glaziers> {
       } })
       return
     }
-    super.person(v, w, n, queue, frame, t)
+    super.person(v, w, n, queue, frame, t, dt)
   }
   /** How sick somebody looks, from 0 to 1, whether it's the poison or a fever. */
   private illness(w: Walker) { return w.ill || w.down ? 1 : this.crew.poisoned(w.who) }

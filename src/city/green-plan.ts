@@ -1,5 +1,6 @@
-import { noise, span } from '../core/rng'
-import { H, SIZE, TOP, W, at, inLake, ring, route, type Cell, type Field, type Plot, type Wonder } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, SIZE, TOP, W, at, inLake, ring, route, type Cell, type Field, type Plot, type Wonder, HOUSE, SIDES, inside } from './land'
+import { remembered } from './remember'
 import { rim } from './bubble'
 import { layPolluted, swell, type Growth, type PollutedPlan } from './polluted-plan'
 import type { Ground } from './layout'
@@ -49,10 +50,7 @@ export interface GreenPlan extends Ground {
   /** The most it can take, so that there's always somewhere left to live. */
   most: number
 }
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
-const SIDES: Cell[] = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const MOUTH: Cell = [27, TOP]
-const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y < H
 
 /** Ground for the great tree. What comes after it, a furnace or a pyramid, needs room beside it too. */
 function siteFor(seed: number, was: PollutedPlan, sunk: number): Wonder | null {
@@ -76,19 +74,7 @@ export function drainFor(seed: number, was: PollutedPlan, sunk: number): number 
   return q
 }
 
-const plans = new Map<string, GreenPlan>()
-export function layGreen(seed: number, before: Before): GreenPlan {
-  const key = `${seed}:${before.seed}:${before.old.x},${before.old.y}:${before.sunk}`
-  let plan = plans.get(key)
-  if (!plan) {
-    const roomy = (p: GreenPlan) => Math.min(14, p.plots.length) + Math.min(6, p.fields.length) * 1.5
-    plan = planGreen(seed, before)
-    for (let n = 1; n < 8 && roomy(plan) < 18; n++) { const other = planGreen(seed + n * 7919, before); if (roomy(other) > roomy(plan)) plan = other }
-    if (plans.size >= 40) plans.delete(plans.keys().next().value!)
-    plans.set(key, plan)
-  }
-  return plan
-}
+export const layGreen = remembered((seed, o: Before) => `${seed}:${o.seed}:${o.old.x},${o.old.y}:${o.sunk}`, planGreen, (p) => Math.min(14, p.plots.length) + Math.min(6, p.fields.length) * 1.5, 18, 8)
 
 // ---- The garden ------------------------------------------------------------------
 /** What fills one part of the garden, from -1 to 1 across and down, the same on both sides of its middle. */

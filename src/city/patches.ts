@@ -1,5 +1,5 @@
-import { noise, span } from '../core/rng'
-import type { Cell } from '../wonders/land'
+import { noise, span } from './rng'
+import type { Cell } from './land'
 import { choking, planOf, raining, since, under } from './polluted'
 import { DAY, die, famished, isSick, living, once, progress, roll, say, sound, years, type Person, type Valley } from './sim'
 

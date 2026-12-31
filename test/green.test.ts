@@ -7,7 +7,7 @@ import { DAY, TROUBLE, ageOf, follow, living, newGreenValley, over, progress, st
 import { fromText, toText } from '../src/city/real'
 import { stateOf } from '../src/city/side'
 import { PRIES, Wardens, TURNED, chopKey, fellKey, plantKey, podKey, pryKey } from '../src/city/wardens'
-import { H, TOP, W, at, ring, type Cell } from '../src/wonders/land'
+import { H, TOP, W, at, ring, type Cell } from '../src/city/land'
 
 const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 const run = (v: Valley, until: (v: Valley) => boolean) => { while (!until(v) && v.hour < 420 * DAY) step(v); return v }

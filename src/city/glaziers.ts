@@ -1,9 +1,9 @@
 import { doorOf, lotOf } from './golden'
 import { raging } from './blaze'
-import { noise } from '../core/rng'
-import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
+import { noise } from './rng'
+import { H, TOP, W, at, ring, type Cell, HOUSE, N, SIDES } from './land'
 import { edge, rim } from './bubble'
-import { clearKey, fieldKey, graveKey, houseKey, patchKey, roadKey } from './crew'
+import { clearKey, fieldKey, graveKey, houseKey, patchKey, roadKey } from './keys'
 import { lava } from './magma'
 import { FALLS, ROOTS, kept, seedbed } from './patches'
 import { cover } from './winter'
@@ -11,7 +11,8 @@ import { choking, planOf, poison, pooled, raining, sealed, smoggy, surge, tide }
 import type { PollutedPlan } from './polluted-plan'
 import { cleared, famished, hauling, living, progress, type Valley } from './sim'
 import { laying, trailKey } from './trails'
-import { HOUSE, N, SIDES, Walkers, type Task, type Walker, type What } from './walkers'
+import { nearest } from './folk'
+import { Walkers, type Task, type Walker, type What } from './walkers'
 
 export const roofKey = (plot: number, hour: number) => `o${plot}:${hour}`
 export const mendKey = (hour: number) => `m${hour}`
@@ -226,7 +227,7 @@ export class Glaziers extends Walkers {
   protected patience = 2.5
   /** Around it rather than through it, unless that's a very long way. */
   protected toll(i: number) { return this.foul[i] ? 6 : 0 }
-  protected weak(w: Walker) { return (this.poison.get(w.who) ?? 0) > 0.75 }
+  protected faint(w: Walker) { return (this.poison.get(w.who) ?? 0) > 0.75 }
   /** How sick it has made somebody, from 0 to 1. */
   poisoned(id: number) { return this.poison.get(id) ?? 0 }
   private under(w: Walker) { const i = at(Math.max(0, Math.min(W - 1, Math.round(w.x))), Math.max(TOP, Math.min(H - 1, Math.round(w.y)))); return this.foul[i] === 1 }
@@ -285,9 +286,9 @@ export class Glaziers extends Walkers {
     const most = need.map((n, k) => [n - on(k), k]).sort((a, b) => b[0] - a[0])[0]
     if (!most) return false
     const [short, k] = most
-    if (w.load === 'pail') { if (need[k] > 0 && this.task(w, 'water', this.pick(this.grass[k], w, 'pour'), 1.8, false, undefined, k)) return true; w.load = undefined; return false }
+    if (w.load === 'pail') { if (need[k] > 0 && this.task(w, 'water', this.pick(this.grass[k], w, 'pour'), 1.8, false, { cap: k })) return true; w.load = undefined; return false }
     if (short <= 0 || this.workers.filter((o) => o.job?.what === 'draw' || o.job?.what === 'water' || o.load === 'pail').length >= Math.max(1, this.workers.length * 0.4)) return false
-    return this.task(w, 'draw', this.pick(this.plan.pond, w, 'well'), 0.7, false, undefined, k)
+    return this.task(w, 'draw', this.pick(this.plan.pond, w, 'well'), 0.7, false, { cap: k })
   }
 
   // ---- Keeping things clean ------------------------------------------------
@@ -330,9 +331,8 @@ export class Glaziers extends Walkers {
     for (const id of busy) this.dirt.set(id, Math.max(0, (this.dirt.get(id) ?? 0) - (this.slow > 1 ? 0.7 : 0.16) * hours))
   }
   /** Coming back to it, everything is somewhere between clean and dirty. */
-  protected settle(v: Valley, jump: boolean) {
+  protected settle(v: Valley) {
     this.aired = v.hour
-    if (!jump) return
     this.poison.clear()
     this.dirt.clear()
     const kept = v.phase === 'grow' || v.phase === 'build'
@@ -428,7 +428,7 @@ export class Glaziers extends Walkers {
     if (v.phase === 'after' && p.drains === null) {
       // Onto the rafts, before the water gets there.
       const dry = this.rafts.filter((_, k) => this.done.has(raftKey(k)))
-      if (this.work(w)) return
+      if (this.work(v, w)) return
       if (dry.length && this.task(w, 'queue', this.pick(dry, w, 'raft'), 8 + luck * 20, true)) return
       w.busy = 2
       return
@@ -443,7 +443,7 @@ export class Glaziers extends Walkers {
     const cutters = this.workers.filter((o) => o !== w && (o.job?.what === 'cut' || (o.load && /stone|sand|glass/.test(o.load)))).length
     if (busy && !w.ill && (luck < 0.4 || !cutters) && cutters < Math.min(9, Math.ceil(living(v).length / 10)) && (v.fell === null || this.done.has(KILN)) && this.task(w, 'cut', this.plan.pit, 2.5)) return
     // About half of them see to what's waiting first, so the grass never takes everyone.
-    if (luck < 0.55 ? this.work(w) || this.carry(v, w) : this.carry(v, w) || this.work(w)) return
+    if (luck < 0.55 ? this.work(v, w) || this.carry(v, w) : this.carry(v, w) || this.work(v, w)) return
     if (this.scrape(v, w, luck)) return
     // Where a clean geyser has turned the ground green, there's something to gather while it lasts.
     const fresh = p.gush.filter((g) => this.soft > g.from + 8 && this.soft < g.from + 60)
@@ -471,7 +471,7 @@ export class Glaziers extends Walkers {
     else {
       const room = v.phase === 'gold' ? this.raising() : -1
       const perch = w.load === 'glass' ? this.spot(room) : null
-      const to = perch ? this.foot2([perch[0] / 16, 0], room + 1) : this.near(this.feet[room + 1], w)
+      const to = perch ? this.foot2([perch[0] / 16, 0], room + 1) : nearest(this.feet[room + 1], w)
       if (this.task(w, 'stack', to, perch ? 4 : 1.2)) { if (perch) w.job!.perch = perch; return }
     }
     w.load = undefined

@@ -1,17 +1,18 @@
-import { hash, noise } from '../core/rng'
-import { H, TOP, W, at, type Cell } from '../wonders/land'
-import { Standing, building } from '../wonders/view'
-import { COLOR, DRAWN, canvas, pic, type Pic } from '../view/art'
+import { hash, noise } from './rng'
+import { unknown } from './seen'
+import { H, TOP, W, at, type Cell, N, HOUSE } from './land'
+import { Standing, building } from './monument'
+import { COLOR, DRAWN, canvas, pic, type Pic } from './art'
 import { lotOf } from './golden'
-import { clearKey, fieldKey, houseKey } from './crew'
+import { clearKey, fieldKey, houseKey } from './keys'
 import { Diggers, bridgeKey, digKey, dikeKey, fillKey, sweepKey } from './diggers'
 import { ashen, ashy, capAt, dusted, planOf } from './magma'
-import { GH, GW, LandView, N, PH, PW, mix, pack, seg, smooth, type Queue } from './land-view'
+import { GH, GW, LandView, PH, PW, mix, pack, seg, smooth, type Queue, whitens } from './land-view'
 import type { Walker } from './walkers'
 import { MOUTH, type Cap, type MagmaPlan } from './magma-plan'
 import { laySea } from './sea-plan'
 import { LAND, ROUGH } from './snow-view'
-import { DAY, crop, hunger, progress, snow, type House, type Valley } from './sim'
+import { DAY, hunger, progress, snow, type House, type Valley } from './sim'
 import type { View } from './view'
 
 // The springs' blue-green, and the mushrooms' purples, from pale to deep.
@@ -41,7 +42,6 @@ const SLAB = [[32, 30, 40], [46, 43, 55]]
 const SOIL = [[62, 60, 74], [74, 71, 84]]
 const MOSS = [[50, 42, 82], [76, 62, 118]]
 const ASH = [[92, 90, 100], [124, 120, 132]]
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 
 interface Lantern { x: number; y: number; t: number; tint: number; n: number; z: number }
 
@@ -122,7 +122,7 @@ export class MagmaView extends LandView<Diggers> {
     const { crew, plan } = this
     const m = v.magma!
     const burst = [...m.flows].reverse().find((f) => f.kind === 'burst')
-    const known = this.seen(v, what, n)
+    const known = this.seen(what)
     if (known !== null) return known
     if (what === 'lava') return this.warm.length > 0
     if (what === 'river' || what === 'burst') { const f = what === 'burst' ? burst : [...m.flows].reverse().find((o) => o.kind === 'river'); return !!f && crew.soft > f.from + f.pace * 0.6 }
@@ -132,13 +132,14 @@ export class MagmaView extends LandView<Diggers> {
     if (what === 'sweep') return dusted(v) < 0.9 && (!m.ash || Array.from({ length: N }, (_, i) => i).some((i) => crew.has(sweepKey(m.ash!.from, i))))
     if (what === 'rock') return this.fell.size > 0
     if (what === 'spring') return (this.burst.get(Number(n)) ?? -1) > 0.3
-    if (what === 'still') return !this.warm.length || crew.full.some(Boolean)
+    // Every river has stopped, and had a few hours to darken.
+    if (what === 'still') return m.flows.every((f) => f.kind !== 'river' || (f.stop !== null && crew.soft > f.stop + 3))
     if (what === 'dug') return crew.has(digKey(Number(n), 0))
     if (what === 'filled') return crew.full[Number(n)] > 0.5
     if (what === 'homes') return v.houses.filter((h) => lotOf(v, h.plot) && crew.has(houseKey(h.plot, h.since))).length >= Math.min(Number(n), plan.homes.length)
     if (what === 'lanterns') return this.lanterns.length > 2
     if (what === 'shows') return this.spots.filter((s) => s.show && this.grown[s.k] > 0.5).length > 12
-    return true
+    return unknown(what)
   }
 
   // ---- The ground -----------------------------------------------------------
@@ -294,7 +295,7 @@ export class MagmaView extends LandView<Diggers> {
     const own = this.fieldAt.get(i)
     if (this.cover.has(i) && !crew.has(clearKey(i))) key = 'rubble'
     else if (own && crew.has(fieldKey(...own))) {
-      const c = crop(v, v.farms[own[0]], own[1])
+      const c = crew.crop(v, ...own)
       const look = c === 'dead' ? 'A0,2@OrYnRr' : c === 'weeds' ? 'A0,1@Gn' : typeof c === 'number' ? (c < 0.07 ? '' : c < 0.35 ? '=seedling@GO' : c < 0.85 ? 'A0,1@GO' : 'A0,2@GOYS') : ''
       key = `fT8,29@rh ${v.phase === 'flood' && v.magma!.gloom > 0.5 ? 'A0,1@GhYg' : look}`
     } else if (!/[LDhgtkc]/.test(this.keys[i].split('|')[1]) && !this.bare.has(i)) { const n = noise('mk', x, y); key = n < 0.1 ? 'pT8,29@rh' : n < 0.2 ? 'pT5,30@rh' : n < 0.24 ? 'pT7,30@Bhba' : ''; if (key) key += ash ? '-' : '' }
@@ -309,17 +310,17 @@ export class MagmaView extends LandView<Diggers> {
   }
 
   private range(v: Valley) {
-    const white = snow(v) > 0.45
+    const cold = Math.round(snow(v) * 16) / 16
     const hot = v.magma!.flows.some((f) => f.kind !== 'burst' && f.stop === null)
-    const key = `${white}${hot}`
+    const key = `${cold}${hot}`
     if (key === this.hill) return
     this.hill = key
     const g = this.hg
-    const look = white ? '' : HILL
-    for (let y = 0; y < 2; y++) for (let x = 0; x < W; x++) { g.fillStyle = 'rgb(12,11,18)'; g.fillRect(x * 16, y * 16, 16, 16); g.drawImage(pic(`T${5 + (x % 2)},${(white ? 24 : 22) + (y % 2)}${look}`), x * 16, y * 16) }
+    const look = (white: boolean) => (white ? '' : HILL)
+    for (let y = 0; y < 2; y++) for (let x = 0; x < W; x++) { const white = whitens(x >> 1, cold); g.fillStyle = 'rgb(12,11,18)'; g.fillRect(x * 16, y * 16, 16, 16); g.drawImage(pic(`T${5 + (x % 2)},${(white ? 24 : 22) + (y % 2)}${look(white)}`), x * 16, y * 16) }
     g.clearRect(0, FOOT * 16, PW, PH)
-    for (let x = 0; x < W; x += 2) { if ([8, 18, 26, 28].includes(x)) continue; for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(white ? `T${5 + a},${18 + b}` : `T${7 + a},${22 + b}${look}`), (x + a) * 16, 32 + b * 16) }
-    for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(hot ? `A${a},${7 + b}` : `T${7 + a},${22 + b}${look}`), 26 * 16 + a * 32, b * 32 + 2, 32, 32)
+    for (let x = 0; x < W; x += 2) { if ([8, 18, 26, 28].includes(x)) continue; const white = whitens(x >> 1, cold); for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(white ? `T${5 + a},${18 + b}` : `T${7 + a},${22 + b}${look(white)}`), (x + a) * 16, 32 + b * 16) }
+    for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(hot ? `A${a},${7 + b}` : `T${7 + a},${22 + b}${look(whitens(13, cold))}`), 26 * 16 + a * 32, b * 32 + 2, 32, 32)
   }
 
   // ---- One frame -------------------------------------------------------------
@@ -357,7 +358,7 @@ export class MagmaView extends LandView<Diggers> {
     const put = (name: string, x: number, y: number, z = 16) => queue.push({ y: y + z - 1, draw: () => g.drawImage(pic(name), Math.round(x), Math.round(y), z, z) })
     this.bridges(v, g)
     this.crumble(v, queue, now, dt)
-    this.wonder(v, queue, frame, t)
+    this.wonder(v, queue, t)
     this.dead(v, queue)
     for (const h of v.houses) if (!crew.stripped(h.plot)) { view.house(v, h, queue, frame, t, starving); this.roofed(v, h, queue, t) }
     view.flames.feed(v, queue, t)
@@ -370,7 +371,7 @@ export class MagmaView extends LandView<Diggers> {
     for (const f of v.magma!.flows) for (const i of f.dikes ?? []) if (crew.has(dikeKey(f.from, i))) { const [x, y] = [(i % W) * 16, Math.floor(i / W) * 16]; queue.push({ y: y + 13, draw: () => { g.fillStyle = 'rgba(6,3,6,.4)'; g.fillRect(x + 1, y + 12, 15, 4); g.drawImage(pic('T0,30@BgbhIW'), x, y) } }) }
     this.mushrooms(queue, g)
     this.stones(v, queue, t, dt)
-    crew.workers.forEach((w, n) => this.person(v, w, n, queue, frame, t))
+    crew.workers.forEach((w, n) => this.person(v, w, n, queue, frame, t, dt))
     for (const q of queue.sort((a, b) => a.y - b.y)) q.draw()
     view.lost(v, dt, t)
     view.dusting(dt)
@@ -449,7 +450,7 @@ export class MagmaView extends LandView<Diggers> {
     HOLES.forEach(([x0, y0, x1, y1], n) => { const cs = n === 1 ? [[250, 180, 72], [234, 112, 40]] : [[255, 232, 140], [250, 180, 72], [234, 112, 40]]; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const k = (y * 48 + x) * 4; if (d[k + 3] === 0 || Math.max(d[k], d[k + 1], d[k + 2]) < 12) { g.fillStyle = `rgb(${cs[Math.min(cs.length - 1, Math.floor(((y - y0) / (y1 - y0)) * cs.length))].join()})`; g.fillRect(x * 3, y * 3, 3, 3) } } })
     return p
   }
-  private wonder(v: Valley, queue: Queue, frame: number, t: number) {
+  private wonder(v: Valley, queue: Queue, t: number) {
     const built = progress(v)
     if (!built) return
     const g = this.view.g
@@ -460,7 +461,7 @@ export class MagmaView extends LandView<Diggers> {
       g.fillRect(X + 6, Y + 88, 132, 8)
       this.furnace.draw(g)
       if (this.lit > 0.01) { this.fires ??= this.flare(); g.globalAlpha = Math.min(1, this.lit * (0.93 + 0.07 * Math.sin(t * 0.8))); g.drawImage(this.fires, X, Y); g.globalAlpha = 1 }
-      this.view.site(v, this.furnace, built, frame)
+      this.view.site(this.furnace, built)
     } })
   }
   private fumes(v: Valley, t: number) {

@@ -1,6 +1,6 @@
-import { hash, noise } from '../core/rng'
-import { H, TOP, W, at } from '../wonders/land'
-import { canvas, css, pic, type Pic } from '../view/art'
+import { hash, noise } from './rng'
+import { H, TOP, W, at, HOUSE } from './land'
+import { canvas, css, pic, type Pic } from './art'
 import { BLACK, flames } from './blaze'
 import type { Hand } from './brigade'
 import { DAY, type Valley } from './sim'
@@ -113,7 +113,7 @@ export class Flames {
     }
     if (!this.high.size) return
     const homes = new Map<number, number>()
-    for (const h of v.houses) if (h.burning !== undefined) { const p = v.plots[h.plot]; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) homes.set(at(p.x + a, p.y + b), h.plot) }
+    for (const h of v.houses) if (h.burning !== undefined) { const p = v.plots[h.plot]; for (const [a, b] of HOUSE) homes.set(at(p.x + a, p.y + b), h.plot) }
     const done = new Set<number>()
     for (const [i, high] of this.high) {
       if (high < 0.05) continue

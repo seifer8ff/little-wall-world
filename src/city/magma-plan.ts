@@ -1,5 +1,6 @@
-import { hash, noise, span } from '../core/rng'
-import { H, TOP, W, at, ring, route, type Cell, type Field, type Plot, type Wonder } from '../wonders/land'
+import { hash, noise, span } from './rng'
+import { H, TOP, W, at, ring, route, type Cell, type Field, type Plot, type Wonder, HOUSE, SIDES, inside } from './land'
+import { remembered } from './remember'
 import type { Ground } from './layout'
 
 /** A channel for lava in the golden city, dug tile by tile. Its line runs through points in tiles. */
@@ -40,24 +41,9 @@ export interface MagmaPlan extends Ground {
 }
 /** The mouth of the mountain. */
 export const MOUTH: Cell = [28, 4]
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
-const SIDES: Cell[] = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const GOODS = ['T4,28', '=crate', 'T8,28', '=sack', 'T0,30', 'T4,28', 'T8,28', 'T3,28']
-const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y < H
 
-const plans = new Map<string, MagmaPlan>()
-export function layMagma(seed: number, old: Wonder): MagmaPlan {
-  const key = `${seed}:${old.x},${old.y}`
-  let plan = plans.get(key)
-  if (!plan) {
-    const roomy = (p: MagmaPlan) => Math.min(17, p.plots.length) + Math.min(8, p.fields.length) + Math.min(9, p.homes.length) * 0.7
-    plan = planMagma(seed, old)
-    for (let n = 1; n < 10 && roomy(plan) < 27; n++) { const other = planMagma(seed + n * 7919, old); if (roomy(other) > roomy(plan)) plan = other }
-    if (plans.size >= 40) plans.delete(plans.keys().next().value!)
-    plans.set(key, plan)
-  }
-  return plan
-}
+export const layMagma = remembered((seed, old: Wonder) => `${seed}:${old.x},${old.y}`, planMagma, (p) => Math.min(17, p.plots.length) + Math.min(8, p.fields.length) + Math.min(9, p.homes.length) * 0.7, 27, 10)
 
 // ---- The canals ----------------------------------------------------------------
 /** Part of an oval, six degrees at a time, beginning at the bottom. Turning by a fixed step needs no sine that a browser might round its own way. */

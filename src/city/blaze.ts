@@ -1,14 +1,15 @@
-import { noise, span } from '../core/rng'
-import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, TOP, W, at, inLake, ring, type Cell, HOUSE } from './land'
 import { gardens, lay, planOf } from './sea'
 import { drowned, planOf as greenPlan } from './green'
 import { fortsOf } from './fort'
 import { paved } from './golden'
 import { cover, thawed } from './winter'
 import { lava, planOf as magmaPlan } from './magma'
+import { planFor } from './plans'
 import { planOf as pollutedPlan } from './polluted'
 import { struck } from './sea-plan'
-import { DAY, LONG, SAND, crop, die, living, once, roll, say, harsh, sound, wet, type House, type Valley } from './sim'
+import { DAY, LONG, SAND, crop, die, living, once, roll, say, harsh, sound, wet, type House, type Valley, NUMBERS } from './sim'
 
 /** A fire, from the first spark until the last of it is out. */
 export interface Blaze {
@@ -22,7 +23,7 @@ export interface Blaze {
   dead: number
 }
 /** Hours a house burns, and hours until people get the better of it. */
-const HOUSE = 40
+const HOUSE_LASTS = 40
 const FOUGHT = 44
 /** The most ground that ever burns at once in one fire. */
 const MOST = 72
@@ -30,7 +31,6 @@ const MOST = 72
 export const BLACK = 10
 /** Hours from someone catching fire to dying of it, if they do. */
 export const LAST = 8
-const NUMBERS = ['Nobody', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine']
 
 export const lit = (v: Valley, h: House) => h.burning !== undefined && h.burning > v.hour && !!v.blaze
 /** Tiles burning at this moment. */
@@ -55,11 +55,11 @@ export function ignite(v: Valley, i: number) {
 /** A house catches fire. */
 export function kindle(v: Valley, h: House) {
   const b = begun(v)
-  h.burning = v.hour + HOUSE
+  h.burning = v.hour + HOUSE_LASTS
   b.houses++
   const p = v.plots[h.plot]
   const had = new Set(b.tiles.map((t) => t[0]))
-  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (!had.has(at(p.x + x, p.y + y))) b.tiles.push([at(p.x + x, p.y + y), v.hour, v.hour + HOUSE])
+  for (const [x, y] of HOUSE) if (!had.has(at(p.x + x, p.y + y))) b.tiles.push([at(p.x + x, p.y + y), v.hour, v.hour + HOUSE_LASTS])
   // Some of those inside don't get out in time.
   const most = toll(v)
   const home = living(v).filter((o) => o.home === h.plot && v.hour - o.born > 5 * LONG * DAY && !b.alight.some((a) => a.id === o.id))
@@ -79,6 +79,8 @@ export function fireproof(v: Valley): Uint8Array {
   if (v.sea) {
     out.fill(1)
     for (const i of gardens(v)) out[i] = 0
+    // In golden times nothing else is left out there.
+    if (v.phase === 'gold') return out
     for (const [i, hour] of v.sea.planks) if ((v.blaze?.from ?? v.hour) - hour >= BUILT) out[i] = 0
     for (const f of v.farms) if (f.opened !== null) f.cells.forEach((c, k) => { if ((v.blaze?.from ?? v.hour) - f.opened! - k * 3 >= BUILT) out[at(...c)] = 0 })
     return out
@@ -98,7 +100,7 @@ export function fireproof(v: Valley): Uint8Array {
   return out
 }
 /** Tiles of the food store, where the plan has a place for one. */
-const storeOf = (v: Valley): number[] => { const plan = v.sea ? planOf(v) : v.wild ? greenPlan(v) : v.magma ? magmaPlan(v) : v.polluted ? pollutedPlan(v) : null; return plan ? [0, 1, W, W + 1].map((d) => at(plan.store.x, plan.store.y) + d) : [] }
+const storeOf = (v: Valley): number[] => { const o = planFor(v)?.store; return o ? HOUSE.map(([a, b]) => at(o.x + a, o.y + b)) : [] }
 /** Which stretch of the log wall stands on each tile. */
 const logs = (v: Valley): Map<number, number> => { const f = v.wild?.fort; return new Map(f ? fortsOf(greenPlan(v))[f.ring].wall.flatMap((c, k): [number, number][] => (f.hurt.some((o) => o.k === k) ? [] : [[at(...c), k]])) : []) }
 
@@ -127,7 +129,7 @@ function fuel(v: Valley): Float64Array {
   // Whatever people have put up burns the same way.
   for (const i of storeOf(v)) out[i] = v.food > 1.5 ? 0.4 : 0
   for (const i of logs(v).keys()) out[i] = 0.55
-  const pot = v.sea ? planOf(v).pot : v.wild ? greenPlan(v).pot : v.magma ? magmaPlan(v).pot : v.polluted ? pollutedPlan(v).pot : null
+  const pot = planFor(v)?.pot
   if (pot) set(pot, 0)
   if (cover(v) > 0.3) {
     // Nothing burns under snow. Around a bonfire everything has dried out, and nobody lets snow lie against a house.
@@ -152,9 +154,9 @@ export function burn(v: Valley) {
   const damp = Math.max(0, Math.min(1, 1 - (age - FOUGHT * 0.45) / (FOUGHT * 0.55))) * (1 - harsh(v))
   const had = new Set(b.tiles.map((t) => t[0]))
   const roofs = new Map<number, House>()
-  for (const h of sound(v)) if (h.burning === undefined && !(v.sea && b.from - h.since < BUILT)) { const p = v.plots[h.plot]; for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) roofs.set(at(p.x + x, p.y + y), h) }
+  for (const h of sound(v)) if (h.burning === undefined && !(v.sea && b.from - h.since < BUILT)) { const p = v.plots[h.plot]; for (const [x, y] of HOUSE) roofs.set(at(p.x + x, p.y + y), h) }
   const homes = sound(v)
-  const limit = homes.length <= 3 ? 1 : Math.min(6, Math.max(2, Math.floor((homes.length + b.houses - homes.filter((h) => h.burning !== undefined).length) * (v.phase === 'gold' ? 0.3 : 0.36))))
+  const limit = homes.length <= 3 ? 1 : Math.min(6, Math.max(v.phase === 'gold' ? 1 : 2, Math.floor((homes.length + b.houses - homes.filter((h) => h.burning !== undefined).length) * (v.phase === 'gold' ? 0.3 : 0.36))))
   // The wind has a side for each fire.
   const wind = noise(b.from, 'wind') < 0.5 ? 1 : -1
   if (damp > 0 && b.tiles.length < MOST) {

@@ -1,8 +1,8 @@
-import { noise, span } from '../core/rng'
-import { H, SIZE, TOP, W, at, ring, route, type Cell, type Wonder } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, SIZE, TOP, W, at, ring, route, type Cell, type Wonder, HOUSE, SIDES } from './land'
 import { layMagma, away, type MagmaPlan } from './magma-plan'
 import { kindle } from './blaze'
-import { DAY, LONG, blank, die, living, once, rehome, roll, say, sound, type House, type Person, type Spell, type Valley } from './sim'
+import { DAY, LONG, blank, die, living, once, rehome, roll, say, sound, strength, type House, type Person, type Spell, type Valley, NUMBERS } from './sim'
 
 /** Lava on its way over the ground, a tile at a time. */
 export interface Flow {
@@ -43,10 +43,8 @@ export interface Magma {
 }
 
 export const planOf = (v: Valley): MagmaPlan => layMagma(v.seed, v.old!)
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 /** How many stay when the sea is gone. */
 export const STAY = 7
-const NUMBERS = ['Nobody', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
 
 /** The age of magma begins on the dry sea bed, with whoever hasn't left. */
 export function newMagma(from: Valley): Valley {
@@ -163,7 +161,7 @@ export function breakout(v: Valley): boolean {
     const tip = cells[takes ? path.length - 1 : cells.length - 1]
     const ahead = takes ? path[path.length - 1] : path[cells.length]
     const mine = new Set(f.cells)
-    f.dikes = [ahead, ...([[1, 0], [-1, 0], [0, 1], [0, -1]] as Cell[]).map(([a, b]): Cell => [tip[0] + a, tip[1] + b])].filter(([x, y]) => x >= 0 && x < W && y < H && !shut(x, y) && !mine.has(at(x, y)) && !walls.has(at(x, y))).map((c) => at(...c)).filter((i, k, all) => all.indexOf(i) === k)
+    f.dikes = [ahead, ...SIDES.map(([a, b]): Cell => [tip[0] + a, tip[1] + b])].filter(([x, y]) => x >= 0 && x < W && y < H && !shut(x, y) && !mine.has(at(x, y)) && !walls.has(at(x, y))).map((c) => at(...c)).filter((i, k, all) => all.indexOf(i) === k)
     if (takes) f.plot = h.plot
     say(v, 'The lava breaks out!', 'bad', 'burst')
     return true
@@ -192,11 +190,7 @@ function bursts(v: Valley) {
 
 // ---- Ash, earthquakes and falling stones ------------------------------------------
 /** How thick the ash is falling, from 0 to 1. */
-export function ashen(v: Valley): number {
-  const s = v.magma?.ash
-  if (!s || v.hour < s.from || v.hour >= s.to) return 0
-  return v.hour < s.peak ? (v.hour - s.from) / (s.peak - s.from) : Math.min(1, (s.to - v.hour) / ((s.to - s.peak) * 0.35))
-}
+export const ashen = (v: Valley) => strength(v, v.magma?.ash)
 /** How much of the ground it covers. What nobody sweeps up blows away over the days after. */
 export function dusted(v: Valley): number {
   const s = v.magma?.ash

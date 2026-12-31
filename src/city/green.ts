@@ -1,11 +1,11 @@
-import { noise, span } from '../core/rng'
-import { H, TOP, W, at, ring, route, type Cell } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, TOP, W, at, ring, route, type Cell, HOUSE, SIDES } from './land'
 import { kindle } from './blaze'
 import { fortsOf, within } from './fort'
 import { drainFor, layGreen, type Before, type GreenPlan } from './green-plan'
 import { pour, setOut, type Flow } from './magma'
 import { layPolluted } from './polluted-plan'
-import { DAY, STONES, arrive, blank, bury, die, living, once, progress, roll, say, sound, step, years, type Phase, type Spell, type Valley } from './sim'
+import { DAY, STONES, arrive, blank, bury, die, living, once, progress, roll, say, sound, step, years, type Phase, type Spell, type Valley, NUMBERS } from './sim'
 
 /**
  * The green age: a garden, then a tree nobody planted, then a war with
@@ -73,7 +73,6 @@ export interface Wild {
 }
 
 export const planOf = (v: Valley): GreenPlan => layGreen(v.seed, v.wild!.before)
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 /** How many come to begin with, and how many stay on under the burnt tree. */
 const COME = 4
 const STAY = 7
@@ -115,9 +114,11 @@ const yearOf = (v: Valley, hour = v.hour) => Math.floor((hour - v.founded!) / DA
 export const mild = (v: Valley, hour = v.hour) => !!v.wild && v.wild.war !== null && hour - v.wild.war > 2 * YEAR * DAY && noise(v.seed, 'mild', yearOf(v, hour)) < 0.18
 /** How deep in winter it is, from 0 to 1. */
 export function frost(v: Valley, hour = v.hour): number {
-  if (!v.wild || v.wild.end || (hour - v.founded!) < 2 * DAY || mild(v, hour)) return 0
+  if (!v.wild || (hour - v.founded!) < 2 * DAY || mild(v, hour)) return 0
   const d = yearDay(v, hour)
-  return d < 1 ? Math.max(0, 0.6 - d) / 0.6 * 0.5 : d < 5.7 ? 0 : d < 6.4 ? (d - 5.7) / 0.7 : d < 7.5 ? 1 : 1 - (d - 7.5)
+  const deep = d < 1 ? Math.max(0, 0.6 - d) / 0.6 * 0.5 : d < 5.7 ? 0 : d < 6.4 ? (d - 5.7) / 0.7 : d < 7.5 ? 1 : 1 - (d - 7.5)
+  // It takes the snow as well, when it drinks the valley dry.
+  return deep * Math.max(0, 1 - v.wild.dry * 4)
 }
 /** The leaves turning, from 0 to 1. */
 export function autumn(v: Valley, hour = v.hour): number {
@@ -171,7 +172,7 @@ function openly(v: Valley, anywhere = false) {
   const shut = new Set([...v.plots.flatMap((p, n) => (v.houses.some((h) => h.plot === n) ? [...HOUSE, [0, 2], [1, 2]].map(([a, b]) => at(p.x + a, Math.min(H - 1, p.y + b))) : [])), ...HOUSE.map(([a, b]) => at(plan.store.x + a, plan.store.y + b)), at(...plan.pot), ...v.graves.slice(0, v.yard.length).map((c) => at(...c)), ...(plan.pavilion ? [0, 1, 2, 3, 4, 5].map((k) => at(plan.pavilion![0] + (k % 3), plan.pavilion![1] + Math.floor(k / 3))) : [])])
   return ([x, y]: Cell) => x >= 1 && x < W - 1 && y > TOP && y < H - 1 && !shut.has(at(x, y)) && !drowned(v, x, y) && plan.garden[at(x, y)] !== 'O' && plan.garden[at(x, y)] !== 'w' && ring(v.site, x, y) > 0 && (anywhere || !behind(v, at(x, y)))
 }
-const spots = (v: Valley, ok: (c: Cell) => boolean) => Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(ok)
+const spots = (ok: (c: Cell) => boolean) => Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(ok)
 /** A way over the ground for something with roots. Only water and walls stop it. */
 const march = (v: Valley, from: Cell, to: Cell) => {
   const walls = new Set(v.houses.flatMap((h) => HOUSE.map(([a, b]) => at(v.plots[h.plot].x + a, v.plots[h.plot].y + b))))
@@ -201,8 +202,8 @@ function stalk(v: Valley): Foe | null {
   const d = far(v)
   const ok = openly(v)
   const others = up(v).map((f) => f.cells[f.cells.length - 1])
-  const near = spots(v, (c) => { const q = d[at(...c)] - w.hold; return q > 0.8 && q < 3.4 && ok(c) && others.every((i) => span((i % W) - c[0], Math.floor(i / W) - c[1]) > 4) })
-  const lost = spots(v, (c) => { const q = d[at(...c)] - w.hold; return q < 0 && q > -3 && ok(c) })
+  const near = spots((c) => { const q = d[at(...c)] - w.hold; return q > 0.8 && q < 3.4 && ok(c) && others.every((i) => span((i % W) - c[0], Math.floor(i / W) - c[1]) > 4) })
+  const lost = spots((c) => { const q = d[at(...c)] - w.hold; return q < 0 && q > -3 && ok(c) })
   if (!near.length || !lost.length) return null
   const to = near[Math.floor(roll(v, 'stalk') * near.length)]
   const from = lost.reduce((a, b) => (span(b[0] - to[0], b[1] - to[1]) < span(a[0] - to[0], a[1] - to[1]) ? b : a))
@@ -217,14 +218,14 @@ function advance(v: Valley): boolean {
   const { wall } = fortsOf(planOf(v))[f.ring]
   const ok = openly(v)
   const d = far(v)
-  const lost = spots(v, (c) => { const q = d[at(...c)] - w.hold; return q < -0.4 && q > -5 && ok(c) })
+  const lost = spots((c) => { const q = d[at(...c)] - w.hold; return q < -0.4 && q > -5 && ok(c) })
   if (!lost.length) return false
   const many = Math.min(6, 3 + Math.floor(living(v).length / 24))
   // Where it's nearest to them, but not all in one place.
   const aims: { k: number; to: Cell }[] = []
   const near = wall.map((c, k) => ({ k, c, q: d[at(...c)] + noise(v.hour, 'aim', k) * 3 })).sort((a, b) => a.q - b.q)
   for (const { k, c } of near) {
-    const to = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as Cell[]).map(([a, b]): Cell => [c[0] + a, c[1] + b]).find(ok)
+    const to = SIDES.map(([a, b]): Cell => [c[0] + a, c[1] + b]).find(ok)
     if (to && aims.length < many && aims.every((o) => span(o.to[0] - to[0], o.to[1] - to[1]) > 1.9)) aims.push({ k, to })
   }
   // The big wall falls now and then, and never in their first year of war.
@@ -253,7 +254,7 @@ function snatch(v: Valley): boolean {
   if (w.caught || w.raid || !spare(v)) return false
   const d = far(v)
   const ok = openly(v)
-  const near = spots(v, (c) => { const q = d[at(...c)] - w.hold; return q > 0.6 && q < 3 && ok(c) && ok([c[0] + 1, c[1]]) && ok([c[0] - 1, c[1]]) && up(v).every((f) => { const [x, y] = whereabouts(f, v.hour); return span(x - c[0], y - c[1]) > 2.5 }) })
+  const near = spots((c) => { const q = d[at(...c)] - w.hold; return q > 0.6 && q < 3 && ok(c) && ok([c[0] + 1, c[1]]) && ok([c[0] - 1, c[1]]) && up(v).every((f) => { const [x, y] = whereabouts(f, v.hour); return span(x - c[0], y - c[1]) > 2.5 }) })
   const grown = living(v).filter((p) => years(v, p) === 'grown' && p.id !== w.struck?.id)
   if (!near.length || grown.length < 6) return false
   // Not far from somebody's door, where people come by.
@@ -369,7 +370,7 @@ function plot(v: Valley) {
       const there = living(v).filter((p) => r.who.includes(p.id))
       const lost = Math.min(there.length - 3, Math.max(2, Math.round(there.length * 0.4)), living(v).length - FEW + 4)
       for (let k = 0; k < lost; k++) die(v, there[k])
-      if (lost > 0) say(v, `${['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'][lost]} ${lost === 1 ? "doesn't" : "don't"} come back`, 'sad')
+      if (lost > 0) say(v, `${NUMBERS[lost]} ${lost === 1 ? "doesn't" : "don't"} come back`, 'sad')
     }
     if (v.hour < r.to) return
     if (r.wins) { w.end = 'fire'; return }
@@ -391,7 +392,7 @@ function plot(v: Valley) {
   const who = strong.sort((a, b) => noise(v.hour, 'bold', a.id) - noise(v.hour, 'bold', b.id)).slice(0, Math.min(14, Math.ceil(strong.length * 0.55))).map((p) => p.id)
   const d = far(v)
   const ok = openly(v)
-  const rim = spots(v, (c) => { const q = d[at(...c)] - w.hold; return q > 0.2 && q < 2 && ok(c) })
+  const rim = spots((c) => { const q = d[at(...c)] - w.hold; return q > 0.2 && q < 2 && ok(c) })
   const town = sound(v)[0] ? v.plots[sound(v)[0].plot] : { x: 17, y: 12 }
   const gate = w.fort && fortsOf(planOf(v))[w.fort.ring].gate
   const from = gate ? gate : rim.length ? rim.reduce((a, b) => (span(b[0] - town.x, b[1] - town.y) < span(a[0] - town.x, a[1] - town.y) ? b : a)) : ([town.x, town.y + 2] as Cell)
@@ -477,8 +478,8 @@ export const THORNY: Record<string, (v: Valley) => void> = {
   thunder(v) {
     const w = v.wild!
     const ok = openly(v)
-    const lost = spots(v, (c) => ok(c) && held(v, at(...c)))
-    const any = spots(v, ok)
+    const lost = spots((c) => ok(c) && held(v, at(...c)))
+    const any = spots(ok)
     const bolts = Array.from({ length: 5 }, (_, k): { i: number; hour: number; plot?: number } => { const from = lost.length && k % 2 === 0 ? lost : any; return { i: at(...from[Math.floor(roll(v, 'bolt', k) * from.length)]), hour: v.hour + 4 + k * 3 } })
     const homes = sound(v).filter((h) => h.burning === undefined)
     if (homes.length > 4 && roll(v, 'roof') < 0.4) { const h = homes[Math.floor(roll(v, 'which') * homes.length)]; bolts[3] = { ...bolts[3], plot: h.plot, i: at(v.plots[h.plot].x, v.plots[h.plot].y) } }
@@ -487,9 +488,8 @@ export const THORNY: Record<string, (v: Valley) => void> = {
   },
   seeds(v) {
     const w = v.wild!
-    const d = far(v)
     const ok = openly(v, true)
-    const open = spots(v, (c) => ok(c) && !held(v, at(...c)))
+    const open = spots((c) => ok(c) && !held(v, at(...c)))
     if (open.length < 8) { THORNY.thunder(v); return }
     const lands = Array.from({ length: 9 }, (_, k): { i: number; hour: number; plot?: number } => ({ i: at(...open[Math.floor(roll(v, 'pod', k) * open.length)]), hour: v.hour + 4 + k }))
     const homes = sound(v).filter((h) => homely(v, h.plot) && h.burning === undefined)
@@ -583,7 +583,7 @@ export function finish(v: Valley) {
   const w = v.wild!
   const end = (w.end ??= 'drink')
   truce(w)
-  v.cold = v.fever = v.blight = v.storm = v.high = null
+  v.fever = v.blight = v.storm = v.high = null
   for (const h of v.houses) h.sick = undefined
   if (end === 'fire') say(v, 'The great tree burns!', 'gold', 'ablaze')
   else { v.stones = STONES; say(v, 'There is no water left', 'bad', 'drying') }

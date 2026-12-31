@@ -3,7 +3,7 @@ import { lull } from '../src/city/winter'
 import { Sailors } from '../src/city/sailors'
 import { front, mist, spoutAt, stain } from '../src/city/perils'
 import { DAY, TROUBLE, living, newSeaValley, step, threat, type Valley } from '../src/city/sim'
-import { H, TOP, W } from '../src/wonders/land'
+import { H, TOP, W } from '../src/city/land'
 
 const town = (seed: number): Valley => {
   const v = newSeaValley(seed)

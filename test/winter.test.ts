@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TOP, W, at } from '../src/wonders/land'
+import { TOP, W, at } from '../src/city/land'
 import { fireproof, flames } from '../src/city/blaze'
 import { Crew } from '../src/city/crew'
 import { Diggers } from '../src/city/diggers'
@@ -23,7 +23,8 @@ describe('winter', () => {
         TROUBLE.snow(v)
         const from = v.hour
         let white = 0
-        while (v.cold) {
+        const spell = v.cold
+        while (v.cold === spell) {
           step(v)
           if (cover(v) > 0.3) white++
           const proof = fireproof(v)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Crew, houseKey } from '../src/city/crew'
+import { Crew } from '../src/city/crew'
+import { houseKey } from '../src/city/keys'
 import { cityOf, lotOf } from '../src/city/golden'
 import { Sailors } from '../src/city/sailors'
 import { DAY, LASTS, TROUBLE, living, newGreenValley, newMagmaValley, newPollutedValley, newSeaValley, newValley, sound, step, type Valley } from '../src/city/sim'

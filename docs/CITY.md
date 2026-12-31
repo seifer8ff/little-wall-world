@@ -10,9 +10,9 @@ One valley, one people. Two of them build a cabin, and if they last, their valle
 | The dust | Day 3 | Sand blows in from the left and the jungle dries around them |
 | Hamlet | 3 houses | Footpaths that join the doors, the first fields |
 | Village | 8 houses | Lanes, canals, more fields |
-| The wonder | About 45 people | Quarries and stone roads. Building slows or stops when people suffer |
+| The wonder | 14 people and four houses | Quarries and stone roads. Building slows or stops when people suffer |
 | Golden age | The last stone | Stone comes in from the quarries, and people relay the city by hand from the wonder outward, into avenues, pools and gardens |
-| The end | 19 days later | Rain, then a flood. A few live, on the pyramid and on rafts |
+| The end | 24 days later | Rain, then a flood. A few live, on the pyramid and on rafts |
 
 ## Fire
 
@@ -36,7 +36,7 @@ It begins with the people the flood left on the pyramid, with the same faces, an
 | The pyramid falls | Partway through | It breaks up and slides under, with the nearest planks and houses. Its stones stay as a reef |
 | The first gardens | The ring is a third done | They weave two round islands, carry earth onto them, and plant them |
 | Golden age | The last stone | The town is taken up plank by plank, newest house first, and a garden island is woven wherever there's room. Bridges join them |
-| The end | 19 days later | The sea runs out, the gardens wither, the boats lie on the sand, the mountain smokes, and they leave |
+| The end | 24 days later | The sea runs out, the gardens wither, the boats lie on the sand, the mountain smokes, and they leave |
 
 - **Boats are real.** Each stays where it was left, and whoever needs one walks to it. If there's none, they build one where they are. One boat too many is taken apart for its wood. A boat shut in by new planks is dragged over them.
 - **Storms** take the place of sand and high water. A pier breaks, sometimes a house is carried off, and they mend the pier afterward.
@@ -65,7 +65,7 @@ It begins on the dry sea bed with the seven who stayed, and ends when the last o
 | The ring falls | Partway through | It lies as rubble until people have carried it off |
 | Golden age | The last stone | The eyes light up and the river of lava goes still. People take down the old houses, dig canals, bridge them and raise pale houses. Then lava runs from the furnace's door into the canals, one after another |
 | The lantern festival | Halfway through that | Every evening they carry paper lanterns to the square and let them go |
-| The end | 19 days later | Ash covers the sun, the mushrooms turn gray one by one, the canals go dark from the far ends inward, the first snow falls, and they leave |
+| The end | 24 days later | Ash covers the sun, the mushrooms turn gray one by one, the canals go dark from the far ends inward, the first snow falls, and they leave |
 
 - **Lava creeps a tile at a time**, and everyone can outrun it. The town is planned clear of every way the rivers can take. Every two weeks or so a river goes cold and another finds a new path.
 - **A breakout** is the exception: lava leaves its bed and heads for a house. People pile stones in its way. A little under half the time that saves the house.
@@ -89,7 +89,7 @@ It begins long after, in a green valley where the old Furnace still smokes. A fe
 | The bubble | About 14 people | Stone from the pit for a low wall, then glass, fired in the old furnace, and in a kiln once that has fallen. It's set pane by pane from ladders |
 | The furnace falls | Partway through | It's carried off by hand |
 | Golden age | The last pane | Outside, they open a geyser, wall it in and glaze it. When it's finished they take down the glass between, and it joins the first bubble. They dig a stream to it, and add houses and a field. Then the next one |
-| The end | 19 days later | One giant geyser breaks the top of the bubble, rains down its sides, and washes the valley clean |
+| The end | 24 days later | One giant geyser breaks the top of the bubble, rains down its sides, and washes the valley clean |
 
 - **The lake decides what comes next.** The water it leaves in the middle leaks away, by a different amount each time, and leaves mud and then rich ground, which people plant. The green age begins there, around what's left of it. About one time in three it never drains. It rises until people take to rafts, and the age of water begins, with the broken bubble as its ruin.
 - **No two are alike.** `polluted-plan.ts` places everything from the seed: the bubble, its shape and the pattern of its panes, the pit, and where each geyser is and which way its bubble joins on. There are two to four of them.
@@ -143,20 +143,20 @@ Sixteen days go by in the valley for each real one, so every real day is two yea
 
 | In the valley | On the wall |
 |---|---|
-| A day | 3 hours |
-| The great wave crossing the map | 3 hours |
-| Sandstorm | 4 hours |
-| Waterspout | 5 hours |
-| Fog | 7 hours |
-| Blizzard | 10 hours |
-| High water | 13 hours |
-| From one harvest of a field to the next | 16 hours |
-| Red tide | 17 hours |
-| Famine | 19 hours |
-| Fever | 22 hours |
-| Clearing the fallen wonder | A day |
+| A day | An hour and a half |
+| The great wave crossing the map | An hour and a half |
+| Sandstorm | 2 hours |
+| Waterspout | 3 hours |
+| Fog | 4 hours |
+| Blizzard | 5 hours |
+| High water | 7 hours |
+| From one harvest of a field to the next | 8 hours |
+| Red tide | 8 hours |
+| Famine | 9 hours |
+| Fever | 11 hours |
+| Clearing the fallen wonder | Half a day |
 | Golden age | A day and a half |
-| A life | 12 days |
+| A life | 3 to 4 days |
 | An age | Six to seven days |
 
 - `HOUR_MS` in `real.ts` sets the speed of everything. `LONG` in `sim.ts` stretches only the slow things: lives, growth, the pyramid and the golden age.
@@ -315,13 +315,14 @@ It starts close on the first two people, steps back to watch the sand blow in, a
 - `src/city/layout.ts` decides where things go: houses, footpaths, graves, and the golden city.
 - `src/city/golden.ts` turns the golden city's houses into real ones, and keeps track of what has to be built again.
 - `src/city/trails.ts` decides where footpaths go, and `src/city/wood.ts` which trees are cut.
-- `src/city/crew.ts` holds the people you see working. Nothing is shown as built until one of them has done it.
+- `src/city/folk.ts` holds the people you see working, in every age: how they take on work and leave it, build a house, bring in the harvest, stand on the scaffolding, eat, sleep, come and go. Nothing is shown as built until one of them has done it. `people-view.ts` draws them, and `seen.ts` tells the message bar what they've been seen to do.
+- `src/city/crew.ts` adds what only the first age needs: sand, canals, the golden streets and the climb in the last flood. `sailors.ts` adds boats and swimming.
+- `src/city/keys.ts` names every piece of work, `home.ts` finds the pot, the store and wild food, and `plans.ts` finds the plan of any age.
 - `src/city/walkers.ts` is what the people of the ages of magma, poison and trees share, and `src/city/land-view.ts` how their land is drawn. `diggers.ts`, `glaziers.ts` and `wardens.ts`, and `magma-view.ts`, `polluted-view.ts` and `green-view.ts`, add only what's different.
 - `src/city/bar.ts` is the message bar.
 - `src/city/camera.ts` decides what the picture shows.
 - `src/city/view.ts` draws the valley, `src/city/side.ts` the panel, `src/city/seats.ts` decides who sits where in it, `src/city/real.ts` keeps time and saves, and `src/city/main.ts` runs the page and its menu.
 
-It borrows its ground plan, its stone-by-stone wonders and lettering from the first wonder trial in `src/wonders`.
 
 ## Not here yet
 

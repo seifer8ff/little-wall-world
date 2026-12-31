@@ -2,7 +2,8 @@
   "compilerOptions": {
     "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler",
     "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": ["vite/client", "node"],
-    "strict": true, "noEmit": true, "skipLibCheck": true, "isolatedModules": true
+    "strict": true, "noEmit": true, "skipLibCheck": true, "isolatedModules": true,
+    "noUnusedLocals": true, "noUnusedParameters": true
   },
-  "include": ["vite.rules.ts", "src", "test", "tools/*.ts", "vite.config.ts"]
+  "include": ["vite.rules.ts", "src", "test", "vite.config.ts"]
 }

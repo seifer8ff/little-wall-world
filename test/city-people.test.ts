@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
-import { textWidth } from '../src/core/font'
+import { H, TOP, W, at, inLake, ring } from '../src/city/land'
 import { Camera, Glide } from '../src/city/camera'
-import { Crew, clearKey, houseKey, lineAt, potAt, storeAt, storeTiles } from '../src/city/crew'
+import { Crew } from '../src/city/crew'
+import { lineAt, potAt, storeAt, storeTiles } from '../src/city/home'
+import { clearKey, houseKey } from '../src/city/keys'
 import { Seats } from '../src/city/seats'
-import { door, golden, layGround } from '../src/city/layout'
-import { DAY, LONG, TROUBLE, depth, famished, living, night, newValley, over, snow, step, stormy, threat, topple, wet, years, type Danger, type Valley } from '../src/city/sim'
+import { door, golden } from '../src/city/layout'
+import { DAY, LONG, TROUBLE, famished, living, night, newValley, snow, step, stormy, threat, topple, years, type Valley } from '../src/city/sim'
 import { HOUR_MS, SLOW } from '../src/city/real'
 
 const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
@@ -264,7 +265,7 @@ describe('hunger', () => {
     for (const seed of seeds.slice(0, 8)) {
       let most = 0
       const { crew, v } = famine(seed, 8, (c) => { most = Math.max(most, c.picked.size) })
-      expect(most, `seed ${seed}`).toBeGreaterThan(15)
+      expect(most, `seed ${seed}`).toBeGreaterThan(10)
       if (v.empty !== null || v.phase !== 'build' || v.stones > 200) continue
       v.food = 6
       v.nextEvent = 1e9

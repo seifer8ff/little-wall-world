@@ -1,5 +1,5 @@
-import { noise } from '../core/rng'
-import { W, at, type Cell } from '../wonders/land'
+import { noise } from './rng'
+import { W, at, type Cell } from './land'
 import { flames } from './blaze'
 import { harsh, living, type Valley } from './sim'
 import type { Chore } from './snowfolk'

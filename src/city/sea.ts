@@ -1,8 +1,8 @@
-import { noise, span } from '../core/rng'
-import { H, TOP, W, at, ring, route, type Cell } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, TOP, W, at, ring, route, type Cell, SIDES } from './land'
 import { laySea, struck, tip, type SeaPlan } from './sea-plan'
 import { drawn, shred, type Perils } from './perils'
-import { DAY, LASTS, LONG, blank, living, say, once, roll, sound, type Person, type Spell, type Valley } from './sim'
+import { DAY, LASTS, LONG, blank, living, say, once, roll, sound, carryOff, strength, type Person, type Spell, type Valley } from './sim'
 
 /** What the age of water has that the age before it didn't. */
 export interface Sea extends Perils {
@@ -90,11 +90,7 @@ export function deck(v: Valley, plot: number) {
 // ---- Storms -----------------------------------------------------------------
 export const galing = (v: Valley) => !!v.sea?.gale && v.hour >= v.sea.gale.from && v.hour < v.sea.gale.to
 /** How hard it's blowing, from 0 to 1. */
-export function blow(v: Valley): number {
-  const s = v.sea?.gale
-  if (!s || v.hour < s.from || v.hour >= s.to) return 0
-  return v.hour < s.peak ? (v.hour - s.from) / (s.peak - s.from) : Math.min(1, (s.to - v.hour) / ((s.to - s.peak) * 0.5))
-}
+export const blow = (v: Valley) => strength(v, v.sea?.gale, v.hour, 0.5)
 export function gale(v: Valley) {
   v.sea!.gale = { from: v.hour, peak: v.hour + 14, to: v.hour + 32, deadly: false }
   v.sea!.torn = []
@@ -123,7 +119,7 @@ export function storm(v: Valley) {
   if (!s) return
   if (v.hour === s.peak && v.phase === 'gold') {
     // It eats into the garden that lies farthest out.
-    const all = planOf(v).isles.filter((o, n) => n !== planOf(v).grave && v.hour > begins(v, n) + 3 * DAY)
+    const all = planOf(v).isles.filter((_, n) => n !== planOf(v).grave && v.hour > begins(v, n) + 3 * DAY)
     const c = v.site
     if (all.length) { const o = all.reduce((a, b) => (span(b.x - c.x, b.y - c.y) > span(a.x - c.x, a.y - c.y) ? b : a)); shred(v, 'The storm eats into a garden', (x) => (x + 0.5 > o.x) === (roll(v, 'side') < 0.5), new Set(o.cells.map((q) => at(...q)))) }
   } else if (v.hour === s.peak) {
@@ -138,8 +134,7 @@ export function storm(v: Valley) {
     // The house farthest out, never one that has just been built.
     const c = v.plots[0]
     const h = sound(v).filter((o) => o.burning === undefined && v.hour - o.since > 2 * DAY).reduce((a, b) => (span(v.plots[b.plot].x - c.x, v.plots[b.plot].y - c.y) > span(v.plots[a.plot].x - c.x, v.plots[a.plot].y - c.y) ? b : a), sound(v)[0])
-    h.burning = v.hour
-    v.washed = [...v.washed.filter((o) => v.hour - o.hour < 3 * DAY), { plot: h.plot, hour: v.hour }]
+    carryOff(v, h)
     say(v, 'A house is washed away', 'water')
   }
   if (v.hour === s.to) {
@@ -171,7 +166,7 @@ function reach(v: Valley) {
     // Is it still joined to the fire?
     const seen = new Set([at(...door)])
     const next = [at(...door)]
-    for (let n = 0; n < next.length; n++) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const [x, y] = [(next[n] % W) + dx, Math.floor(next[n] / W) + dy]; if (x >= 0 && x < W && planks.has(at(x, y)) && !seen.has(at(x, y))) { seen.add(at(x, y)); next.push(at(x, y)) } }
+    for (let n = 0; n < next.length; n++) for (const [dx, dy] of SIDES) { const [x, y] = [(next[n] % W) + dx, Math.floor(next[n] / W) + dy]; if (x >= 0 && x < W && planks.has(at(x, y)) && !seen.has(at(x, y))) { seen.add(at(x, y)); next.push(at(x, y)) } }
     if (seen.has(at(...hearth))) continue
     const store = (x: number, y: number) => x >= plan.store.x && x < plan.store.x + 2 && y >= plan.store.y && y < plan.store.y + 2
     const way = route(v.seed, hearth, door, (x, y) => y <= TOP || y >= H || (v.fell !== null && struck(v.old!, x, y)) || tip(v.old!, x, y) || ring(v.site, x, y) <= 1 || houses.has(at(x, y)) || store(x, y) || kept.has(at(x, y)) || fields.has(at(x, y)), planks)

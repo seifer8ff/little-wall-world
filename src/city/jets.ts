@@ -1,5 +1,5 @@
-import { noise } from '../core/rng'
-import { canvas, type Pic } from '../view/art'
+import { noise } from './rng'
+import { canvas, type Pic } from './art'
 
 /** Clean water thrown into the air, in the pack's white and two blues, the way the waterspout at sea is drawn. */
 const WHITE = 'rgba(249,245,239,.92)'

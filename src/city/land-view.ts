@@ -1,10 +1,10 @@
-import { hash, noise } from '../core/rng'
-import { H, SIZE, TOP, W, at, ring, type Cell } from '../wonders/land'
-import { ART, Standing } from '../wonders/view'
-import { canvas, pic, type Pic } from '../view/art'
-import { clearKey, fieldKey, graveKey, houseKey, roadKey } from './crew'
-import { DAY, crop, living, type Valley } from './sim'
-import { joined, trailKey } from './trails'
+import { hash, noise } from './rng'
+import { H, SIZE, TOP, W, at, ring, type Cell } from './land'
+import { ART, Standing } from './monument'
+import { canvas, pic, type Pic } from './art'
+import { graveKey, houseKey, roadKey } from './keys'
+import { DAY, living, type Valley } from './sim'
+import { trailKey } from './trails'
 import type { View } from './view'
 import type { Walker, Walkers } from './walkers'
 
@@ -13,7 +13,6 @@ export const PH = H * 16
 /** The ground is painted in blocks of two pixels. */
 export const GW = PW / 2
 export const GH = PH / 2
-export const N = W * H
 export type RGB = number[]
 export const mix = (a: RGB, b: RGB, t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 export const pack = (c: RGB, m = 1) => (255 << 24) | (Math.min(255, Math.round(c[2] * m)) << 16) | (Math.min(255, Math.round(c[1] * m)) << 8) | Math.min(255, Math.round(c[0] * m))
@@ -37,6 +36,8 @@ export function mountains(kind: 'bare' | 'white' | 'dry' = 'bare'): Pic {
   return p
 }
 /** A puff of smoke or cloud, lit from above, in four colors from light to dark. */
+/** Has this mountain turned white yet? They do it one by one. */
+export const whitens = (n: number, cold: number) => cold > 0 && noise('peak', n) < cold * 1.1
 export function cloud(cols: RGB[], r: number): Pic {
   const [p, g] = canvas(r * 2 + 4, r * 2 + 4)
   for (let y = -r; y < r; y += 2) for (let x = -r; x < r; x += 2) {
@@ -51,8 +52,6 @@ export function cloud(cols: RGB[], r: number): Pic {
 export type Queue = { y: number; draw: () => void }[]
 
 /** What people hold up while they carry it, and what they bring along to each kind of work. */
-const LOADS: Record<string, string> = { pail: '=pail', stone: 'T0,30@BgbhIW', sand: '=sack@NSnN', glass: 'T0,30@BIbB' }
-const BRING: Record<string, string> = { brick: 'T0,30', kiln: 'T0,30', raft: 'T8,28', pane: 'T0,30@BIbB', mend: 'T0,30@BIbB', lantern: '=sack', dike: 'T0,30', fill: 'T0,30', bridge: 'T8,28', stake: 'T8,28', house: 'T8,28', raise: 'T8,28', patch: 'T8,28', field: '=sack', scrub: '=pail', plant: '=sack' }
 
 /** What the ages on foot have in common to draw: ground made of blocks, whatever flows over it, the old wonder coming down, and the people. */
 export abstract class LandView<C extends Walkers = Walkers> {
@@ -116,20 +115,11 @@ export abstract class LandView<C extends Walkers = Walkers> {
     crew.onDig = (x, y) => this.view.billows.push({ x: x * 16 + 8, y: y * 16 + 13, t: 1, n: hash('dig', x, y) % 2 })
   }
   /** Is it on the screen yet? Null if it's something only one age has. */
-  protected seen(v: Valley, what: string, n: string | undefined): boolean | null {
+  protected seen(what: string): boolean | null {
     const { crew } = this
-    if (what === 'house') { const h = v.houses.find((o) => o.plot === Number(n)); return !!h && crew.house(houseKey(h.plot, h.since)) >= 0 }
-    if (what === 'field') return crew.has(fieldKey(Number(n), 0))
-    if (what === 'joined') return v.houses.slice(0, 4).every((h) => joined(v, h.plot, (key) => crew.has(key)))
     if (what === 'quarry') return crew.workers.some((w) => (w.job?.what === 'cut' && w.working) || w.load === 'stone')
-    if (what === 'store') return crew.stock === 0
-    if (what === 'picked') return crew.picked.size > 3
-    if (what === 'berries') return crew.regrown || !crew.picked.size
-    if (what === 'dying' || what === 'green') return v.farms.some((f) => f.cells.some((_, k) => { const c = crop(v, f, k); return what === 'dying' ? c === 'dead' : typeof c === 'number' && c > 0.1 }))
-    if (what === 'alight') return crew.brigade.caught
     if (what === 'shelter') return crew.workers.some((w) => !w.hidden)
     if (what === 'rubble') return this.settled
-    if (what === 'clear') return v.rubble.some((c) => crew.has(clearKey(at(...c))))
     if (what === 'leave') return crew.leaving
     return null
   }
@@ -275,25 +265,16 @@ export abstract class LandView<C extends Walkers = Walkers> {
   protected figure(name: string, _w: Walker, x: number, y: number) { this.view.g.drawImage(pic(name), x, y) }
   /** Anything only this age's people carry. */
   protected carries(_w: Walker, _x: number, _y: number) {}
-  protected person(_v: Valley, w: Walker, n: number, queue: Queue, frame: number, t: number) {
+  protected person(v: Valley, w: Walker, n: number, queue: Queue, frame: number, t: number, dt: number) {
     if (w.hidden) return
-    const g = this.view.g
-    const beat = (frame + n) % 2
-    const walking = w.path.length > 0
-    const what = w.job?.what
-    const pose = w.down ? 5 : w.ablaze !== undefined ? 3 + (Math.floor(t * 6.6 + n) % 2) : w.working && w.bucket ? 3 : w.working && !walking && what !== 'queue' && what !== 'stroll' && what !== 'lantern' ? 3 + (w.job?.key || what === 'cut' ? beat : 0) : walking ? 1 + beat : 1
-    const [x, y] = [w.x * 16, w.y * 16 - 3]
-    queue.push({ y: y + 16, draw: () => {
-      this.figure(`C${pose},${w.look}${w.ill ? '@SZWZBZOZYZRzrzbzkz' : ''}`, w, Math.round(x), Math.round(y))
-      const bring = w.load && LOADS[w.load] ? LOADS[w.load] : walking && !w.working && what && w.load !== what && !this.crew.woodfolk.empty(w) ? BRING[what] : ''
-      if (bring) g.drawImage(pic(bring), Math.round(x) + 3, Math.round(y) - 7, 10, 10)
-      if (w.load === 'in' || w.load === 'home') for (let k = 0; k < (w.sacks ?? 1); k++) g.drawImage(pic(w.load === 'in' ? '=crate' : '=sack'), Math.round(x) + 2 + [0, -4, 4][k], Math.round(y) - 9, 12, 12)
-      if (w.going) g.drawImage(pic('=sack'), Math.round(x) + 4, Math.round(y) - 8, 11, 11)
+    const { people } = this.view
+    const { x, y, up } = people.place(w, dt)
+    const art = people.art(w, n, frame, t)
+    queue.push({ y: up ? Math.max(y + 16, people.scaffold!.base) : y + 16, draw: () => {
+      this.figure(art, w, Math.round(x), Math.round(y))
+      people.carries(w, x, y, this.crew.woodfolk)
       this.carries(w, x, y)
     } })
-    this.view.flames.person(w, x, y, queue, t)
-    this.view.snows.person(w, x, y, queue, t)
-    this.view.woods.person(_v, w, x, y, queue, t)
-    if (w.ill) queue.push({ y: 990, draw: () => { for (let k = 0; k < 4; k++) { const q = (t * 0.45 + k / 4 + n * 0.21) % 1; g.fillStyle = `rgb(${200 - q * 60},${240 - q * 70},100)`; g.fillRect(Math.round(x + 8 + Math.sin(q * 7 + k) * 5), Math.round(y + 4 - q * 24), k % 2 ? 2 : 3, k % 2 ? 2 : 3) } } })
+    people.around(v, w, n, x, y, queue, t)
   }
 }

@@ -1,5 +1,6 @@
-import { hash, noise, span } from '../core/rng'
-import { H, SIZE, TOP, W, at, findSite, inLake, most, ring, route, settle, type Cell, type City, type Field, type Plot, type Wonder } from '../wonders/land'
+import { hash, noise, span } from './rng'
+import { H, SIZE, TOP, W, at, findSite, inLake, most, ring, route, settle, type Cell, type City, type Field, type Plot, type Wonder, SIDES, inside } from './land'
+import { remembered } from './remember'
 
 /** Where everything in the valley goes, decided before anyone arrives. */
 export interface Ground {
@@ -18,22 +19,11 @@ export interface Ground {
   sphinx: Cell | null
 }
 
-export const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y < H
 export const door = (p: Plot): Cell => [p.x, Math.min(H - 1, p.y + 2)]
 const far = (a: Cell, b: Cell) => span(a[0] - b[0], a[1] - b[1])
 
-const plans = new Map<string, Ground>()
 /** Plans a valley, or remembers the plan if it was needed not long ago. Nobody may change a plan: a valley makes its own copies. */
-export function layGround(seed: number, tree?: Wonder): Ground {
-  const key = `${seed}:${tree ? `${tree.x},${tree.y}` : ''}`
-  let plan = plans.get(key)
-  if (!plan) {
-    plan = planGround(seed, tree)
-    if (plans.size >= 40) plans.delete(plans.keys().next().value!)
-    plans.set(key, plan)
-  }
-  return plan
-}
+export const layGround = remembered((seed, tree?: Wonder) => `${seed}:${tree ? `${tree.x},${tree.y}` : ''}`, planGround)
 
 function planGround(seed: number, tree = findSite(seed + 202, 'tree', [], [])): Ground {
   const standing = [tree]
@@ -106,7 +96,7 @@ function planGround(seed: number, tree = findSite(seed + 202, 'tree', [], [])): 
 /** Everywhere that can be walked to from here. */
 function spread(from: Cell, wall: (x: number, y: number) => boolean): Set<number> {
   const out = new Set(wall(...from) ? [] : [at(...from)])
-  for (const i of out) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const [x, y] = [(i % W) + a, Math.floor(i / W) + b]; if (inside(x, y) && !wall(x, y)) out.add(at(x, y)) }
+  for (const i of out) for (const [a, b] of SIDES) { const [x, y] = [(i % W) + a, Math.floor(i / W) + b]; if (inside(x, y) && !wall(x, y)) out.add(at(x, y)) }
   return out
 }
 

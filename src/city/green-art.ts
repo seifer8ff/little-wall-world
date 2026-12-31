@@ -1,6 +1,6 @@
-import { hash, noise } from '../core/rng'
-import { building } from '../wonders/view'
-import { canvas, pic, type Pic } from '../view/art'
+import { hash, noise } from './rng'
+import { building } from './monument'
+import { canvas, pic, type Pic } from './art'
 import { mix, type RGB } from './land-view'
 
 /**
@@ -123,7 +123,6 @@ function inked(name: string, id: string, f: (c: RGB, x: number, y: number) => RG
   for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) g.drawImage(e, x + a * q, y + b * q, z, z)
   g.drawImage(turned(name, id, f), x, y, z, z)
 }
-const barky = (up: number) => (c: RGB, x: number, y: number) => ((15 - y) / 14 + noise('bk', x, y) * 0.16 - 0.08 < up ? BARK[lum(c) < 55 ? 0 : lum(c) < 125 ? 1 : 2] : c)
 
 /** Dark, middle and light, for leaves: what's planted, what the seasons make of it, and what the tree does. */
 const PAL: Record<string, RGB[]> = {

@@ -1,7 +1,7 @@
-import { textWidth } from '../core/font'
-import { letters } from '../wonders/view'
-import { canvas, css, type Pic } from '../view/art'
-import type { Kind, News, Valley } from './sim'
+import { textWidth } from './font'
+import { letters } from './monument'
+import { canvas, css, type Pic } from './art'
+import { DAY, type Kind, type News, type Valley } from './sim'
 
 const INK: Record<Kind, string> = { good: 'Y', gold: 'S', bad: 'O', sad: 'B', water: 'B', sick: 'Z' }
 /** News that can't wait. */
@@ -30,7 +30,13 @@ export class Bar {
   /** `ready` says whether what a message waits for is on the screen yet. */
   update(v: Valley, now: number, ready: (waits: string) => boolean) {
     const t = now / 1000
-    if (v !== this.valley) { this.valley = v; this.seen = 0; this.queue = [] }
+    if (v !== this.valley) {
+      this.valley = v
+      this.queue = []
+      this.seen = v.news.length
+      // When the page is opened, only what has just happened is news, or what's still waiting to be seen.
+      for (const news of v.news) if (v.hour - news.hour < (news.waits ? DAY : 2)) this.queue.push({ news, ready: null, since: t })
+    }
     // After a jump, only the newest is worth telling.
     if (v.news.length - this.seen > 6) { this.seen = v.news.length - 1; this.queue = []; this.shown = -99 }
     for (; this.seen < v.news.length; this.seen++) this.queue.push({ news: v.news[this.seen], ready: null, since: t })
@@ -42,11 +48,15 @@ export class Bar {
     if (t - this.shown < (URGENT.has(next.news.kind) ? RUSH : STAY)) return
     this.queue.splice(this.queue.indexOf(next), 1)
     this.shown = t
+    this.write(next.news.text, INK[next.news.kind])
+  }
+  /** Fades out what's there, and puts this in its place. */
+  write(text: string, ink = 'W') {
     this.pic.style.opacity = '0'
     setTimeout(() => {
       this.g.clearRect(0, 0, 1120, 94)
-      const text = next.news.text.toUpperCase()
-      letters(this.g, text, 560, 24, Math.min(7, Math.floor(1100 / textWidth(text))), css(INK[next.news.kind]))
+      const big = text.toUpperCase()
+      if (big) letters(this.g, big, 560, 24, Math.min(7, Math.floor(1100 / textWidth(big))), css(ink))
       this.pic.style.opacity = '1'
     }, 350)
   }

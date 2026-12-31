@@ -1,9 +1,9 @@
-import { noise, span } from '../core/rng'
-import { H, SIZE, TOP, W, at, inLake, type Cell } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, SIZE, TOP, W, at, inLake, ring, type Cell, inside } from './land'
 import { raging } from './blaze'
 import { paved } from './golden'
-import { door, inside } from './layout'
-import { DAY, LONG, SAND, famished, living, once, rehome, roll, say, sow, stormy, wet, years, bury, type Farm, type Valley } from './sim'
+import { door } from './layout'
+import { DAY, LONG, SAND, famished, living, once, rehome, roll, say, sow, stormy, wet, years, die, type Farm, type Valley } from './sim'
 import { taken } from './winter'
 
 /**
@@ -247,7 +247,7 @@ function tended(v: Valley): Care[] {
   const add = (c: Cell, order: number, most: number) => { if (inside(...c) && !inLake(...c) && !out.has(at(...c))) out.set(at(...c), { i: at(...c), order, most }) }
   const s = v.sand!
   if (s.siege) for (const c of front(v, s.siege.plot)) add(c, 0, s.siege.lost ? 99 : 1.2)
-  if (v.phase === 'gold') for (let i = TOP * W; i < W * H; i++) { const what = paved(v, i); if (what) add([i % W, Math.floor(i / W)], what === 'avenue' || what === 'plaza' ? 3 : 5, what === 'avenue' || what === 'plaza' ? 0.9 : 1.8) }
+  if (v.phase === 'gold') for (let i = TOP * W; i < W * H; i++) { const what = ring(v.site, i % W, Math.floor(i / W)) ? paved(v, i) : null; if (what) add([i % W, Math.floor(i / W)], what === 'avenue' || what === 'plaza' ? 3 : 5, what === 'avenue' || what === 'plaza' ? 0.9 : 1.8) }
   v.canals.forEach((c, n) => c.slice(0, v.dug[n]).forEach((t) => add(t, 1, 1.4)))
   for (const h of v.houses) if (!h.worn) { const [x, y] = door(v.plots[h.plot]); add([x, y], 2, 1); add([x + 1, y], 2, 1.6) }
   for (const t of v.trails ?? []) for (const c of t.cells) add(c, 3, 1.3)
@@ -358,7 +358,7 @@ function search(v: Valley) {
     s.under = null
     if (!p) return
     if (o.saved) say(v, 'They dig them out alive', 'good', `freed:${o.hour}`)
-    else { mourn(v, p.id); say(v, 'They were too late', 'sad', `freed:${o.hour}`) }
+    else { die(v, p); say(v, 'They were too late', 'sad', `freed:${o.hour}`) }
     return
   }
   if (!v.storm || v.hour !== v.storm.to || living(v).length < 14 || roll(v, 'caught') > 0.6) return
@@ -373,13 +373,6 @@ function search(v: Valley) {
   const R = dice(v.hour)
   stir(v, () => { for (let n = 0; n < 1500; n++) settle(blockOf(i % W, Math.floor(i / W)) + (1 + ((R() * 6) | 0)) * COLS + 1 + ((R() * 6) | 0), R) })
   say(v, 'Somebody is buried in the sand!', 'bad', 'buried')
-}
-/** Somebody has died out there. */
-function mourn(v: Valley, id: number) {
-  const k = v.people.findIndex((p) => p?.id === id)
-  v.people[k] = null
-  bury(v)
-  v.lost = [...v.lost, { id, hour: v.hour }]
 }
 
 /** What the sand does to the fields, and to whatever lies in the ground. */

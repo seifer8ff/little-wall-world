@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { lull } from '../src/city/winter'
-import { TOP, W, at, inLake, ring } from '../src/wonders/land'
+import { TOP, W, at, inLake, ring } from '../src/city/land'
 import { flames } from '../src/city/blaze'
 import { Crew } from '../src/city/crew'
 import { fromText, toText } from '../src/city/real'

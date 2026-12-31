@@ -44,6 +44,7 @@ const carried = !!text
 if (text) {
   // Before anyone sees it, make sure the new rules can take this world on through the next age.
   try {
+    if (!rules.fits(rules.fromText(text).valley)) throw new Error('the ground would be laid out differently')
     rules.catchUp(rules.fromText(text), now + 40 * 86_400_000, () => false)
     // If the new rules run faster, this is where it jumps ahead, and not on every screen.
     const r = rules.fromText(text)

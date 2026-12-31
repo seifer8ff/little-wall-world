@@ -1,4 +1,4 @@
-import { noise, span } from '../core/rng'
+import { noise, span } from './rng'
 
 /** Lays out an age: where the wonder goes, then a city around it, fields around that, and quarries at the end of the roads. */
 export const W = 35
@@ -24,7 +24,15 @@ export const at = (x: number, y: number) => y * W + x
 const lake = (x: number, y: number) => ((x - 3) * (x - 3)) / 9 + ((y - 12) * (y - 12)) / 3 < 1.1
 const LAKE = Uint8Array.from({ length: W * H }, (_, i) => (lake(i % W, Math.floor(i / W)) ? 1 : 0))
 export const inLake = (x: number, y: number) => (x >= 0 && y >= 0 && x < W && y < H && Number.isInteger(x) && Number.isInteger(y) ? LAKE[y * W + x] === 1 : lake(x, y))
-const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y < H
+/** How many tiles there are, sky and all. */
+export const N = W * H
+export const cellOf = (i: number): Cell => [i % W, Math.floor(i / W)]
+/** The tiles beside a tile. */
+export const SIDES: Cell[] = [[1, 0], [-1, 0], [0, 1], [0, -1]]
+/** The tiles a house stands on, from its corner. */
+export const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
+/** Is this a tile of the map, below the sky? */
+export const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y < H
 const covers = (w: Wonder, x: number, y: number, edge = 0) => {
   const [a, b] = SIZE[w.kind]
   return x >= w.x - edge && x < w.x + a + edge && y >= w.y - edge && y < w.y + b + edge
@@ -94,7 +102,6 @@ function roughness(seed: number) {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) rough[at(x, y)] = x & 1 || y & 1 ? rough[at(x & ~1, y & ~1)] : 0.5 + noise(seed, 'rough', x >> 1, y >> 1) * 2.4
   return rough
 }
-const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const COST = new Float64Array(W * H)
 const BACK = new Int32Array(W * H)
 
@@ -147,7 +154,7 @@ export function route(seed: number, from: Cell, to: Cell, blocked: (x: number, y
     const last = BACK[i]
     const x = i % W
     const y = Math.floor(i / W)
-    for (const [dx, dy] of STEPS) {
+    for (const [dx, dy] of SIDES) {
       const a = x + dx
       const b = y + dy
       if (!inside(a, b)) continue
@@ -313,7 +320,7 @@ export function settle(seed: number, standing: Wonder[], site: Wonder, count: nu
       if (!free(a, b) || used.has(at(a, b))) { clear = false; break }
       cells.push([a, b])
       if (besideLake(a, b)) { banks += 1.4; lakeside = true }
-      for (const [dx, dy] of STEPS) {
+      for (const [dx, dy] of SIDES) {
         const u = a + dx
         const c = u >= 0 && u < W && wet.get(at(u, b + dy))
         if (c) { banks++; if (canal < 0 || c[1] < reach) [canal, reach] = c }

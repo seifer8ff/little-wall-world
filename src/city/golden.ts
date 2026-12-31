@@ -1,5 +1,5 @@
-import { hash, noise } from '../core/rng'
-import { H, TOP, W, at, type Cell } from '../wonders/land'
+import { hash, noise } from './rng'
+import { H, TOP, W, at, type Cell, HOUSE } from './land'
 import { golden, type Golden } from './layout'
 import { buildable, planOf as magmaPlan } from './magma'
 import { planOf as pollutedPlan } from './polluted'
@@ -22,7 +22,6 @@ export interface Lot {
   step: number
   look: number
 }
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 /** Days nothing goes wrong, so it can be seen finished, and days at the end when trouble comes faster than they can mend. */
 export const QUIET = 8
 export const LAST_DAYS = 6

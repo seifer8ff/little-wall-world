@@ -1,6 +1,6 @@
-import { hash, noise } from '../core/rng'
-import { W } from '../wonders/land'
-import { pic, type Pic } from '../view/art'
+import { hash, noise } from './rng'
+import { W } from './land'
+import { pic, type Pic } from './art'
 import type { Hand } from './brigade'
 import type { Queue } from './land-view'
 import type { Valley } from './sim'
@@ -80,7 +80,7 @@ export class WoodView {
       if (fell < REST) {
         // Slowly at first, and then all at once.
         const q = Math.min(1, fell / FALL)
-        if (q === 1 && fell - dt < FALL) for (let k = 0; k < 4; k++) view.puff(x + way * (6 + k * 4), y - 2, 0.1, k + i)
+        if (q === 1 && fell - dt < FALL) for (let k = 0; k < 4; k++) view.puff(x + way * (6 + k * 4), y - 2, 0.1, k + i, 'earth')
         queue.push({ y: y + 1, draw: () => { g.save(); g.translate(x + way * 2, y - 1); g.rotate(way * (Math.PI / 2) * q * q * q); g.drawImage(o.pic, Math.round(-o.z / 2 - way * 2), -o.z + 1, o.z, o.z); g.restore() } })
       }
       if (!tree.lost && size < 0.5) queue.push({ y: y - 1, draw: () => this.stump(x, y, v) })

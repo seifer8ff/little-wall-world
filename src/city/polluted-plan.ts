@@ -1,5 +1,6 @@
-import { hash, noise, span } from '../core/rng'
-import { H, TOP, W, at, ring, route, type Cell, type Field, type Plot, type Wonder } from '../wonders/land'
+import { hash, noise, span } from './rng'
+import { H, TOP, W, at, ring, route, type Cell, type Field, type Plot, type Wonder, HOUSE, SIDES, inside } from './land'
+import { remembered } from './remember'
 import { cut, edge, rim, type Bubble, type Lobe } from './bubble'
 import type { Ground } from './layout'
 
@@ -21,7 +22,6 @@ export interface PollutedPlan extends Ground {
   bubble: Bubble
   rooms: Room[]
   /** Which of the eight pairs of colors the poison has this time. */
-  hue: number
   pot: Cell
   store: { x: number; y: number; w: number; h: number }
   /** The one clean spring there is at first, and the pond around it. */
@@ -47,10 +47,7 @@ export interface PollutedPlan extends Ground {
   lake: (x: number, y: number) => number
 }
 export interface Site { x: number; y: number; size: number; plots: number[]; bed: Cell[] }
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
-const SIDES: Cell[] = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const GOODS = ['T4,28', '=crate', 'T8,28', '=sack', 'T4,28', 'T8,28']
-const inside = (x: number, y: number) => x >= 0 && y >= TOP && x < W && y < H
 const same = (a: Cell, b: Cell) => a[0] === b[0] && a[1] === b[1]
 /** Smooth noise from the same exact arithmetic as everything else here. */
 export function swell(id: string, x: number, y: number, z: number): number {
@@ -61,21 +58,7 @@ export function swell(id: string, x: number, y: number, z: number): number {
   return (noise(id, a, b) * (1 - u) + noise(id, a + 1, b) * u) * (1 - v) + (noise(id, a, b + 1) * (1 - u) + noise(id, a + 1, b + 1) * u) * v
 }
 
-const plans = new Map<string, PollutedPlan>()
-export function layPolluted(seed: number, old: Wonder): PollutedPlan {
-  const key = `${seed}:${old.x},${old.y}`
-  let plan = plans.get(key)
-  if (!plan) {
-    // Some come out cramped, so then it's worth another try.
-    const roomy = (p: PollutedPlan) => (p.rooms.length < 2 ? -6 : 0) + (p.sites.filter((s) => s.plots.length > 1).length < 2 ? -5 : 0) + Math.min(12, p.plots.length) + Math.min(5, p.fields.length) + Math.min(4, p.rooms.length) * 3 - (p.roads[0].length < 3 ? 6 : 0)
-    plan = planPolluted(seed, old)
-    for (let n = 1; n < 10 && roomy(plan) < 24; n++) { const other = planPolluted(seed + n * 7919, old); if (roomy(other) > roomy(plan)) plan = other }
-    plan.hue = seed % 8
-    if (plans.size >= 40) plans.delete(plans.keys().next().value!)
-    plans.set(key, plan)
-  }
-  return plan
-}
+export const layPolluted = remembered((seed, old: Wonder) => `${seed}:${old.x},${old.y}`, planPolluted, (p) => (p.rooms.length < 2 ? -6 : 0) + (p.sites.filter((s) => s.plots.length > 1).length < 2 ? -5 : 0) + Math.min(12, p.plots.length) + Math.min(5, p.fields.length) + Math.min(4, p.rooms.length) * 3 - (p.roads[0].length < 3 ? 6 : 0), 24, 10)
 
 // ---- The bubbles -----------------------------------------------------------------
 const fits = (l: Lobe) => l.x - l.rx > 0.35 && l.x + l.rx < W - 0.35 && l.y - l.ry > TOP + 0.7 && l.y + l.ry < H - 0.45
@@ -93,7 +76,9 @@ function layMain(seed: number, old: Wonder): Bubble {
     const b: Bubble = { ...how, lobes }
     let clear = true
     let size = 0
-    for (let y = TOP; y < H && clear; y++) for (let x = 0; x < W; x++) { const q = rim(b, x + 0.5, y + 0.5); if (q < 1.1 && ring(old, x, y) <= 1) { clear = false; break } if (q < 0.92) size++ }
+    // Nothing this far out can be in it, dents and all.
+    const far = (x: number, y: number) => lobes.every((o) => Math.abs(x + 0.5 - o.x) > o.rx * 1.7 || Math.abs(y + 0.5 - o.y) > o.ry * 1.7)
+    for (let y = TOP; y < H && clear; y++) for (let x = 0; x < W; x++) { if (far(x, y)) continue; const q = rim(b, x + 0.5, y + 0.5); if (q < 1.1 && ring(old, x, y) <= 1) { clear = false; break } if (q < 0.92) size++ }
     if (!clear) continue
     // Not at the very edge, where there'd be no room for more on that side.
     const score = Math.min(size, 86) * 0.12 + r('luck') * 5 - Math.abs(l.x - W / 2) * 0.12
@@ -134,10 +119,15 @@ function layRooms(seed: number, b: Bubble, shut: (x: number, y: number) => boole
 }
 
 // ---- The ground --------------------------------------------------------------------
+/** Works something out once for every tile. */
+function each(f: (x: number, y: number) => number) {
+  const known = new Float64Array(W * H).fill(-1)
+  return (x: number, y: number) => { if (x < 0 || x >= W || y < 0 || y >= H) return f(x, y); const i = at(x, y); return known[i] < 0 ? (known[i] = f(x, y)) : known[i] }
+}
 function planPolluted(seed: number, old: Wonder): PollutedPlan {
   const bubble = layMain(seed, old)
   const first = bubble.lobes.slice()
-  const main = (x: number, y: number) => rim(bubble, x + 0.5, y + 0.5, first)
+  const main = each((x, y) => rim(bubble, x + 0.5, y + 0.5, first))
   const home = first[0]
 
   // ---- The river of poison, out of the furnace's door and away from the bubble.
@@ -158,7 +148,7 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
   // The way out of the door is kept clear.
   bubble.lobes.push(...layRooms(seed, bubble, (x, y) => oozy(x, y) || (y > low - 1 && Math.abs(x - door) < 3)))
   const part = (n: number) => bubble.lobes[first.length + n]
-  const whole = (x: number, y: number) => rim(bubble, x + 0.5, y + 0.5)
+  const whole = each((x, y) => rim(bubble, x + 0.5, y + 0.5))
 
   const used = new Uint8Array(W * H)
   const free = (x: number, y: number) => inside(x, y) && !used[at(x, y)]
@@ -218,7 +208,7 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
 
   // ---- Two or three places outside where they'll keep the grass alive, each with room for a field and some houses.
   const sites: Site[] = []
-  const on = (s: Site, x: number, y: number) => [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => span(x + a - s.x, (y + b - s.y) * 1.35) < s.size - 0.35)
+  const on = (s: Site, x: number, y: number) => HOUSE.every(([a, b]) => span(x + a - s.x, (y + b - s.y) * 1.35) < s.size - 0.35)
   const tries: { s: Site; score: number }[] = []
   for (let k = 0; k < 260; k++) {
     const r = (id: string) => noise(seed, 'site', id, k)
@@ -353,6 +343,6 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
 
   return {
     site: { kind: 'bubble', x: Math.max(0, Math.min(W - 8, Math.round(home.x - 4))), y: Math.round(home.y - 5) }, standing: [old], plots, paths, fields, canals: [], roads: [road], lanes: [], graves, sphinx: null,
-    bubble, rooms, hue: 0, pot, store, spring, pond, gate, pit, kiln, river, outside, growth, sites, arrives, front, lake,
+    bubble, rooms, pot, store, spring, pond, gate, pit, kiln, river, outside, growth, sites, arrives, front, lake,
   }
 }

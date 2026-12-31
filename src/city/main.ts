@@ -1,4 +1,4 @@
-import { loadArt } from '../view/art'
+import { loadArt } from './art'
 import { Bar } from './bar'
 import { calm } from './perils'
 import { hush } from './polluted'
@@ -26,8 +26,10 @@ async function ask(): Promise<World | null> {
   if (!location.protocol.startsWith('http')) return null
   // A new address every minute, so nothing along the way answers from memory.
   const r = await fetch(`./world.json?${Math.floor(Date.now() / 60_000)}`, { cache: 'no-store' })
-  if (r.status === 404 || !(r.headers.get('content-type') ?? '').includes('json')) return null
-  if (!r.ok) throw new Error(`The site answered ${r.status}`)
+  // Only the dev server has no world. Anywhere else, whatever isn't one is a hiccup, and it's asked for again.
+  const found = r.ok && (r.headers.get('content-type') ?? '').includes('json')
+  if (!found && import.meta.env.DEV) return null
+  if (!found) throw new Error(`The site answered ${r.status}`)
   return readWorld(await r.text())
 }
 async function arrive() {
@@ -103,7 +105,10 @@ async function start() {
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-jump]')) b.onclick = () => jumps[b.dataset.jump!]()
   // Trouble on demand, in whatever valley is on the screen.
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-trouble]')) b.onclick = () => {
-    if ((trial!.wild ? trial!.phase !== 'build' : trial!.phase !== 'grow' && trial!.phase !== 'build') || trial!.empty !== null || !trial!.houses.length) jumps.city()
+    const { phase } = trial!
+    // A garden at peace has only the troubles every town has.
+    const fits = phase === 'build' || (phase === 'grow' && !trial!.wild) || (phase === 'gold' && (!trial!.wild || /^(sick|fire|thunder|gone)$/.test(b.dataset.trouble!)))
+    if (!fits || trial!.empty !== null || !trial!.houses.length) jumps.city()
     const id = b.dataset.trouble!
     // It only falls once an age, so go back to when it still stood.
     if (id === 'fall' && trial!.fell !== null) {
@@ -179,6 +184,9 @@ async function start() {
   /** How long drawing takes here, on average. */
   let cost = 8
   let hour = -1
+  let waits = false
+  /** Is there more to catch up on than fits in one frame? */
+  let behind = false
   const tick = (now: number) => {
     requestAnimationFrame(tick)
     view.pan(now)
@@ -190,8 +198,12 @@ async function start() {
     last = now
     // After a night asleep there's a lot to catch up on. It's done a slice at a time, before anything is shown.
     const there = catchUp(real, Date.now(), () => performance.now() - began > 60)
-    if (world && early(real, Date.now())) real = fromText(world.text)
+    // Once is enough: if even the snapshot is ahead of it, this device's clock is slow, and it waits.
+    const ahead = !!world && early(real, Date.now())
+    if (ahead && !waits) real = fromText(world!.text)
+    waits = ahead
     if (there && real.valley.hour !== hour) { hour = real.valley.hour; remember() }
+    if (!trial && there === behind) { behind = !there; bar.write(behind ? 'Catching up' : '') }
     if (trial) {
       if (!paused) carry += dt * speed * Math.min(pace(trial), lull(trial))
       for (; carry >= 1; carry--) step(trial)

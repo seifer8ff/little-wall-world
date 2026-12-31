@@ -1,5 +1,5 @@
-import { noise } from '../core/rng'
-import { H, TOP, W, at, type Cell } from '../wonders/land'
+import { noise } from './rng'
+import { H, TOP, W, at, type Cell, N } from './land'
 import { raging } from './blaze'
 import type { Hand, Ways } from './brigade'
 import { blizzard, isSick, living, stormy, years, type Valley } from './sim'
@@ -21,7 +21,6 @@ export interface Kid extends Hand { home: number; doing: 'roll' | 'fight' | 'hom
 export interface Snowman { x: number; y: number; id: number; /** A castle, on dry sand. */ castle?: boolean; /** From nothing to finished. */ grown: number; /** From standing to a puddle. */ gone: number }
 export interface Snowball { x: number; y: number; tx: number; ty: number; t: number }
 
-const N = W * H
 /** Where the woods and the stacked logs are. */
 const stocked = (v: Valley) => [...(v.wood?.trees ?? []).map((t) => t.i), ...(v.wood?.pile ? [at(...v.wood.pile), at(...v.wood.pile) + 1] : [])]
 const clampX = (x: number) => Math.max(0, Math.min(W - 1, Math.round(x)))
@@ -253,7 +252,7 @@ export class Snowfolk<T extends Hand> {
     const to = g.back ? g.bank : g.to
     const [dx, dy] = [to[0] - w.x, to[1] - w.y]
     const far = Math.hypot(dx, dy)
-    if (g.back && far < 0.25) { [w.x, w.y] = g.bank; this.quit(w); return false }
+    if (g.back && far < Math.max(0.25, 1.4 * dt)) { [w.x, w.y] = g.bank; this.quit(w); return false }
     if (c.what === 'skate' && !g.back && far < (g.out ? 0.7 : 0.15)) { g.out = true; g.to = this.next(w, g, [c.i % W, Math.floor(c.i / W)]); return true }
     // Skaters lean into it, and come round in curves.
     const fast = c.what === 'skate' ? 2.6 : 1.3

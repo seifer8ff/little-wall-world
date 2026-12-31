@@ -1,6 +1,6 @@
-import { H, TOP, W, at, type Cell } from '../wonders/land'
+import { H, TOP, W, at, type Cell } from './land'
 import type { Hand, Ways } from './brigade'
-import { potAt } from './crew'
+import { potAt } from './home'
 import { DAY, type Valley } from './sim'
 import { STUMP, treeAt, type Tree } from './wood'
 

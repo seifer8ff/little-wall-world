@@ -1,9 +1,9 @@
-import { hash, noise } from '../core/rng'
-import { H, SIZE, TOP, W, at } from '../wonders/land'
-import { canvas, pic, type Pic } from '../view/art'
+import { hash, noise } from './rng'
+import { H, SIZE, TOP, W, at, N } from './land'
+import { canvas, pic, type Pic } from './art'
 import { flames } from './blaze'
 import type { Hand } from './brigade'
-import { GH, GW, N, PH, PW, mix, pack, smooth, type Queue, type RGB } from './land-view'
+import { GH, GW, PH, PW, mix, pack, smooth, type Queue, type RGB } from './land-view'
 import { shoe } from './prints'
 import type { Valley } from './sim'
 import { LANTERNS, type Kid, type Snowman } from './snowfolk'
@@ -74,7 +74,7 @@ export class SnowView {
       this.eg.fillRect(Math.round(x * 16 + 5), Math.round(y * 16 + 13), 1, 1)
       this.eg.fillRect(Math.round(u * 16 + 10), Math.round(w * 16 + 13), 1, 1)
     }
-    folk.onDig = (x, y) => { for (let k = 0; k < 2; k++) this.view.puff(x * 16 + 4 + k * 8, y * 16 + 8, 0.45, k + x) }
+    folk.onDig = (x, y) => { for (let k = 0; k < 2; k++) this.view.puff(x * 16 + 4 + k * 8, y * 16 + 8, 0.45, k + x, 'snow') }
   }
 
   // ---- The ground ------------------------------------------------------------------

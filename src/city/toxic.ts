@@ -1,5 +1,5 @@
-import { canvas, pic, type Pic } from '../view/art'
-import { noise } from '../core/rng'
+import { canvas, pic, type Pic } from './art'
+import { noise } from './rng'
 import { mix, smooth, type RGB } from './land-view'
 
 /** Eight looks for poisoned land: two close tints that run into each other, from dark to pale, and the one bright color of poison itself. */

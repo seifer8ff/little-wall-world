@@ -1,9 +1,9 @@
-import { noise, span } from '../core/rng'
-import { H, TOP, W, at, type Cell } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, TOP, W, at, type Cell, HOUSE } from './land'
 import { tear } from './golden'
 import { gardens, lay, planOf } from './sea'
 import { struck, tip } from './sea-plan'
-import { DAY, LONG, die, living, once, roll, say, sound, type House, type Valley } from './sim'
+import { DAY, LONG, die, living, once, roll, say, sound, carryOff, type Valley, NUMBERS } from './sim'
 
 /** What only happens at sea. Each is over in a few days, and only one of them happens at a time. */
 export interface Perils {
@@ -21,7 +21,6 @@ export interface Perils {
 const SPOUT = 44
 const CROSS = 22
 const DRAW = 16
-const NUMBERS = ['Nobody', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
 
 export const adrift = (v: Valley) => { const p = v.sea; return !!p && !!(p.fog || p.tide || p.spout || p.wave) }
 /** Too wild to be out on the water, or to build. */
@@ -105,7 +104,9 @@ export const PERIL: Record<string, (v: Valley) => void> = {
 /** Takes planks and gardens away. The store and the fire are lashed down too well. */
 function rip(v: Valley, hit: (x: number, y: number) => boolean) {
   const { store, pot } = planOf(v)
-  const kept = new Set([at(...pot), ...[[0, 0], [1, 0], [0, 1], [1, 1]].map(([a, b]) => at(store.x + a, store.y + b))])
+  const kept = new Set([at(...pot), ...HOUSE.map(([a, b]) => at(store.x + a, store.y + b))])
+  // In golden times the old walkways and fields have been taken up, whatever the books say.
+  if (v.phase === 'gold') return
   const off = v.sea!.planks.map((p) => p[0]).filter((i) => !kept.has(i) && hit(i % W, Math.floor(i / W)))
   if (off.length) {
     const gone = new Set(off)
@@ -127,14 +128,10 @@ export function shred(v: Valley, text: string, hit: (x: number, y: number) => bo
     if (tear(v, lost) && !v.told.includes(`mend${v.since}:${v.seen.length}`)) { once(v, `torn${v.since}:${v.seen.length}`, text, 'bad'); once(v, `mend${v.since}:${v.seen.length}`, 'They weave it whole again', 'good', `relaid:${v.hour}`) }
   }
 }
-function carryOff(v: Valley, h: House, blown: boolean) {
-  h.burning = v.hour
-  v.washed = [...v.washed.filter((o) => v.hour - o.hour < 3 * DAY), { plot: h.plot, hour: v.hour, blown }]
-}
 /** Whatever was torn up is to be laid again. */
 function mend(v: Valley, from: number) {
   const { torn } = v.sea!
-  if (!torn.length) return
+  if (!torn.length || v.phase === 'gold') return
   lay(v, torn.filter((i) => v.fell === null ? !tip(v.old!, i % W, Math.floor(i / W)) || planOf(v).decks[0].some((c) => at(...c) === i) : !struck(v.old!, i % W, Math.floor(i / W))).map((i): Cell => [i % W, Math.floor(i / W)]))
   if (living(v).length) once(v, `mend${from}`, 'They mend the walkways', 'good', 'mended')
 }

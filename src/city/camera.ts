@@ -1,5 +1,6 @@
-import { H, W } from '../wonders/land'
-import { potAt, type Worker } from './crew'
+import { H, W } from './land'
+import type { Worker } from './crew'
+import { potAt } from './home'
 import { DAY, SAND, ageOf, type Valley } from './sim'
 
 /** What the picture shows: its middle, in tiles, and how close it is. */

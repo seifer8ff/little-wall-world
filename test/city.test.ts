@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
-import { textWidth } from '../src/core/font'
+import { H, SIZE, TOP, W, at, inLake, ring } from '../src/city/land'
+import { textWidth } from '../src/city/font'
 import { readFileSync } from 'node:fs'
 import { HOUR_MS, begin, catchUp, fromText, join, readWorld, steady, toText, type Real } from '../src/city/real'
-import { Camera } from '../src/city/camera'
-import { Crew, clearKey, houseKey } from '../src/city/crew'
-import { Seats } from '../src/city/seats'
 import { golden, layGround } from '../src/city/layout'
-import { DAY, TROUBLE, depth, living, newValley, over, snow, step, threat, topple, wet, years, type Danger, type Valley } from '../src/city/sim'
+import { DAY, TROUBLE, living, newValley, over, step, threat, type Danger, type Valley } from '../src/city/sim'
 
 const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
 const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
@@ -176,7 +173,12 @@ describe('the clock on the wall', () => {
 
 describe('one world for everyone', () => {
   it('is worked out only with arithmetic that every browser does alike', () => {
-    for (const f of ['src/city/sim.ts', 'src/city/layout.ts', 'src/city/sea.ts', 'src/city/sea-plan.ts', 'src/city/blaze.ts', 'src/city/perils.ts', 'src/city/magma.ts', 'src/city/magma-plan.ts', 'src/city/bubble.ts', 'src/city/polluted.ts', 'src/city/green.ts', 'src/city/green-plan.ts', 'src/city/fort.ts', 'src/city/winter.ts', 'src/city/sand.ts', 'src/city/trails.ts', 'src/city/wood.ts', 'src/city/patches.ts', 'src/city/polluted-plan.ts', 'src/wonders/land.ts']) {
+    // Everything that the world on the wall is worked out with, however it's split up.
+    const files = new Set(['src/city/real.ts'])
+    for (const f of files) for (const [, to] of readFileSync(f, 'utf8').matchAll(/^import (?!type).* from '\.\/(\w[\w-]*)'/gm)) files.add(`src/city/${to}.ts`)
+    expect(files.size).toBeGreaterThan(18)
+    files.delete('src/city/real.ts')
+    for (const f of files) {
       const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '')
       expect(code.match(/Math\.(?!min|max|floor|ceil|round|abs|sqrt|sign|trunc|imul)\w+|\*\*|\bDate\b|toLocale|\bIntl\b/g), f).toBe(null)
     }

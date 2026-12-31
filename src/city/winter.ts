@@ -1,12 +1,10 @@
-import { noise, span } from '../core/rng'
-import { H, TOP, W, at, type Cell } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, TOP, W, at, type Cell, N } from './land'
 import { fireproof, ignite } from './blaze'
 import { WALLED, YEAR, frost, planOf as greenPlan } from './green'
-import { planOf as magmaPlan } from './magma'
-import { planOf as pollutedPlan } from './polluted'
+import { planFor } from './plans'
 import { fortsOf, within } from './fort'
-import { paved } from './golden'
-import { planOf as seaPlan } from './sea'
+import { QUIET, paved } from './golden'
 import { DAY, ageOf, crop, living, once, say, snow, sow, troubled, type House, type Valley } from './sim'
 
 /**
@@ -82,7 +80,7 @@ export function taken(v: Valley): Uint8Array {
   for (const t of v.wood?.trees ?? []) take(t.i % W, Math.floor(t.i / W))
   if (v.wood?.pile) for (const a of [0, 1]) take(v.wood.pile[0] + a, v.wood.pile[1])
   for (const c of [...v.farms.flatMap((f) => f.cells), ...v.canals.flat(), ...v.roads.flat(), ...v.lanes, ...v.graves, ...v.rubble]) take(...c)
-  const plan = v.sea ? seaPlan(v) : v.magma ? magmaPlan(v) : v.polluted ? pollutedPlan(v) : v.wild ? greenPlan(v) : null
+  const plan = planFor(v)
   if (plan) { block(plan.store.x, plan.store.y); take(...plan.pot) }
   if (v.wild) for (const f of fortsOf(greenPlan(v))) for (const c of f.wall) take(...c)
   for (let y = TOP; y < H; y++) { take(0, y); take(W - 1, y) }
@@ -130,7 +128,6 @@ function green(v: Valley, fires: number[]): number | null {
   }
   return best
 }
-const N = W * H
 
 /** One hour of it. */
 export function winter(v: Valley) {
@@ -159,7 +156,7 @@ export function winter(v: Valley) {
   if (v.empty !== null) { o.fires = []; o.tree = null; return }
   if (deep > 0.7 && !o.bitten) {
     o.bitten = true
-    const all = v.farms.filter((f) => f.opened !== null && !f.weeds).flatMap((f) => f.cells.filter((c, k) => typeof crop(v, f, k) === 'number'))
+    const all = v.farms.filter((f) => f.opened !== null && !f.weeds).flatMap((f) => f.cells.filter((_, k) => typeof crop(v, f, k) === 'number'))
     const lost = all.filter((c) => !thawed(v, at(...c)))
     if (lost.length) {
       v.nipped = [...(v.nipped ?? []), ...lost.map((c): [number, number] => [at(...c), v.hour])]
@@ -168,7 +165,9 @@ export function winter(v: Valley) {
   }
   // Nobody is careless while the wall is going up.
   const walls = !!v.wild && v.wild.war !== null && (!v.wild.fort || v.hour < v.wild.fort.since[v.wild.fort.ring] + WALLED + 12)
-  if (o.sparks.includes(v.hour) && !v.blaze && o.fires.length && !walls) {
+  // Nor in the first days of a golden age.
+  const quiet = v.phase === 'gold' && v.hour - v.since < QUIET * DAY
+  if (o.sparks.includes(v.hour) && !v.blaze && o.fires.length && !walls && !quiet) {
     // The one closest to somebody's house, more often than not.
     const near = [...o.fires].sort((a, b) => toHouse(v, a.i % W, Math.floor(a.i / W)) - toHouse(v, b.i % W, Math.floor(b.i / W)))
     ignite(v, near[Math.floor(noise(v.seed, v.hour, 'which') * noise(v.seed, v.hour, 'one') * near.length)].i)

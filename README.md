@@ -1,6 +1,6 @@
 # Little Wall World
 
-A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). Two people walk into a green valley and build a cabin, and then the sand blows in. If the weather, hunger and fever let them, their valley grows into a city that builds a pyramid, has its golden age, and is lost to a flood. Then the few who are left begin again on the water, on rafts tied to the drowned pyramid, and end up with a floating garden. When the sea runs out, seven stay on in the ash and lava, and build a furnace that lights a city of mushrooms and lanterns. Long after, poison leaks out of that furnace, and people build a bubble of glass around the last clean spring, until a giant geyser washes the valley clean. The ruins of the age before stand beside them, until they fall.
+A slow, cozy pixel-art world for a wall-mounted Amazon Fire HD 8 (10th gen). Two people walk into a green valley and build a cabin, and then the sand blows in. If the weather, hunger and fever let them, their valley grows into a city that builds a pyramid, has its golden age, and is lost to a flood. Then the few who are left begin again on the water, on rafts tied to the drowned pyramid, and end up with a floating garden. When the sea runs out, seven stay on in the ash and lava, and build a furnace that lights a city of mushrooms and lanterns. Long after, poison leaks out of that furnace, and people build a bubble of glass around the last clean spring, until a giant geyser washes the valley clean. In the green that follows they plant without end, until the garden turns on them. The ruins of the age before stand beside them, until they fall.
 
 It keeps time with the real clock, even while nobody has it open. **Every real day is two years there:** sixteen days, about an hour and a half each. An age takes six or seven days.
 
@@ -24,9 +24,7 @@ npm run dev
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the site and reloads as you edit |
-| `npm test` | Checks the valley, its people, and that whatever is told is shown. Takes about half a minute |
-| `npm run test:all` | The same, and the family valley too. Run it after changing `src/core` or `src/view` |
-| `npm run sim -- --years 50 --seed 7` | Simulates years of the family version without a screen and reports the balance. Add `--log` for the story, or `--event birds` to force an event |
+| `npm test` | Checks the valley, its people, and that whatever is told is shown. Takes several minutes |
 | `npm run build` | Builds the site into `dist` |
 | `npm run deploy` | Publishes what you have now. The world everyone sees carries on |
 | `npm run restart` | Publishes what you have now, with a new world for everyone. Add `-- --seed 7` to choose which |
@@ -60,19 +58,6 @@ https://iknowkingrabbit.itch.io/
 
 The code is under the [MIT License](LICENSE). **The artwork is not.** It belongs to Aleksandr Makarov, and may not be taken from this project or its site. See [ARTWORK.md](ARTWORK.md).
 
-## Older versions
+## An older version
 
-Both still run from here.
-
-- **The family version** this began as is at `/family.html`: one family through the seasons, on the real clock, with saving. It's described in [PLAN.md](PLAN.md) and [docs/ADDING.md](docs/ADDING.md), and is also kept as it was on the `family-valley` branch.
-- **Ages of wonders** is at `/wonders.html`: one city, a wonder, and a flood. The main version still uses its ground plan (`src/wonders/land.ts`) and stone-by-stone wonders (`src/wonders/view.ts`).
-
-### The family valley on the wall
-
-- **The portraits** show whoever lives in the main house. People who move out leave the wall, but stay in the valley and in the news.
-- **Tap a portrait** to see who it is.
-- **Drag the map** to look around, on screens that can't show the whole valley.
-- **Tap the message bar** for recent history.
-- **Hold the message bar** for the hidden menu: a fast-forward test copy, event triggers, backups, and screen and speed readings.
-
-The family is saved in the tablet's browser. Clearing the browser's data ends it, so make a backup from the hidden menu now and then. The address matters too: a family started on the dev server doesn't appear on the published site until you move it with a backup.
+The first one was [one family through the seasons](../../tree/e203521). It is still there in the history.

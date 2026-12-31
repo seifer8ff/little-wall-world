@@ -1,6 +1,7 @@
-import { hash, noise } from '../core/rng'
-import { H, TOP, W, at } from '../wonders/land'
-import { canvas, css, pic, type Pic } from '../view/art'
+import { hash, noise } from './rng'
+import { unknown } from './seen'
+import { H, TOP, W, at } from './land'
+import { canvas, css, pic, type Pic } from './art'
 import { front, mist, spoutAt, stain } from './perils'
 import { stranded, type Boat, type Sailor } from './sailors'
 import { bared } from './sea'
@@ -43,7 +44,7 @@ export class Spectacle {
     if (what === 'drawn') return this.bare > 12
     if (what === 'crest') { const f = front(v, crew.soft); return f !== null && f > 0 && f < W }
     if (what === 'swept') return !v.sea!.wave || crew.swept >= v.sea!.wave.swept.length
-    return true
+    return unknown(what)
   }
   /** Where the waterspout is on the screen. */
   private foot(v: Valley): [number, number] | null { const c = spoutAt(v, this.sea.crew.soft); return c && [c[0] * 16, c[1] * 16 + 6] }

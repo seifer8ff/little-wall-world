@@ -1,13 +1,14 @@
 import { doorOf, lotOf } from './golden'
 import { raging } from './blaze'
-import { noise } from '../core/rng'
-import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
-import { clearKey, fieldKey, graveKey, houseKey, patchKey, roadKey } from './crew'
+import { noise } from './rng'
+import { H, TOP, W, at, ring, type Cell, HOUSE, N } from './land'
+import { clearKey, fieldKey, graveKey, houseKey, patchKey, roadKey } from './keys'
 import { FESTIVAL, LETS, ashen, ashy, capAt, lava, planOf } from './magma'
 import type { MagmaPlan } from './magma-plan'
 import { DAY, cleared, famished, harsh, hauling, living, type Valley } from './sim'
 import { laying } from './trails'
-import { HOUSE, N, Walkers, type Task, type Walker, type What } from './walkers'
+import { nearest } from './folk'
+import { Walkers, type Task, type Walker, type What } from './walkers'
 
 export const dikeKey = (from: number, i: number) => `k${from}:${i}`
 export const fillKey = (hour: number, i: number) => `c${hour}:${i}`
@@ -155,6 +156,8 @@ export class Diggers extends Walkers {
     return out.length ? out : this.doors(v)
   }
 
+  protected stations(v: Valley) { return this.masons(v, (i) => this.foot[i] === 1) }
+  protected most(v: Valley) { return super.most(v) + (v.phase === 'build' ? 3 : 0) }
   protected choose(v: Valley, w: Walker, luck: number) {
     if (this.feast(v) && !w.ill) {
       // Each lets go of one or two a night, never all at the same moment.
@@ -163,7 +166,7 @@ export class Diggers extends Walkers {
     } else if (w.load === 'lantern') w.load = undefined
     if (this.night(v, w, luck)) return
     if (w.load === 'stone') { this.stack(v, w); return }
-    if (this.work(w)) return
+    if (this.man(v, w) || this.work(v, w)) return
     if (this.scrape(v, w, luck)) return
     const cutters = this.workers.filter((o) => o !== w && (o.job?.what === 'cut' || o.load === 'stone')).length
     if (hauling(v) && !w.ill && cutters < Math.min(9, Math.ceil(living(v).length / 10)) && harsh(v) < 0.4) { if (this.task(w, 'cut', this.pick(this.face(), w, 'cut'), 2.5)) return }
@@ -184,7 +187,7 @@ export class Diggers extends Walkers {
   private stack(v: Valley, w: Walker) {
     const { x, y } = v.site
     const spots = ([[x + 1, y + 6], [x + 3, y + 6], [x + 5, y + 6], [x + 7, y + 6], [x - 1, y + 4], [x + 9, y + 4], [x - 1, y + 2], [x + 9, y + 2]] as Cell[]).filter(([a, b]) => a >= 0 && a < W && b < H && this.foot[at(a, b)])
-    if (spots.length && this.task(w, 'stack', this.near(spots, w), 1.2, true)) return
+    if (spots.length && this.task(w, 'stack', nearest(spots, w), 1.2, true)) return
     w.load = undefined
   }
 

@@ -1,14 +1,15 @@
 import { raging } from './blaze'
-import { hash, noise } from '../core/rng'
-import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
+import { hash, noise } from './rng'
+import { H, TOP, W, at, ring, type Cell, HOUSE, N, SIDES } from './land'
 import { rim } from './bubble'
-import { fieldKey, graveKey, houseKey, lookOf, patchKey, roadKey } from './crew'
+import { fieldKey, graveKey, houseKey, patchKey, roadKey } from './keys'
 import { fortsOf, type Fort } from './fort'
-import { GRABS, LIES, PLANTED, asleep, behind, drowned, far, planOf, poured, scarred, whereabouts, type Foe } from './green'
+import { LIES, PLANTED, asleep, behind, drowned, far, planOf, poured, scarred, whereabouts, type Foe } from './green'
 import { FLOWERS, TREES, type GreenPlan, type Sort } from './green-plan'
 import { DAY, famished, harsh, living, type Valley } from './sim'
 import { laying } from './trails'
-import { HOUSE, N, SIDES, Walkers, type Task, type Walker, type What } from './walkers'
+import { lookOf, nearest } from './folk'
+import { Walkers, type Task, type Walker, type What } from './walkers'
 
 export const plantKey = (k: number) => `g${k}`
 export const againKey = (k: number) => `ga${k}`
@@ -122,8 +123,7 @@ export class Wardens extends Walkers {
 
   // ---- The map as it is now ------------------------------------------------
   private takes(v: Valley, i: number) { return v.wild!.hold > 0 && this.grasp[i] < v.wild!.hold && !scarred(v, i) && !behind(v, i) }
-  protected settle(v: Valley, jump: boolean) {
-    if (!jump) return
+  protected settle(v: Valley) {
     this.charred.clear()
     this.pods.clear()
     this.shoots.clear()
@@ -283,14 +283,14 @@ export class Wardens extends Walkers {
     }
   }
   /** They aren't seen to die: a root has them. */
-  protected fate(w: Walker) { for (const o of this.turning.values()) if (o.who === w.who) return o.t < TURNED ? 'stays' : 'gone'; return this.known?.wild?.foes.some((f) => f.who === w.who) ? 'stays' : null }
+  protected fate(_v: Valley, w: Walker): 'stays' | 'gone' | null { for (const o of this.turning.values()) if (o.who === w.who) return o.t < TURNED ? 'stays' : 'gone'; return this.known?.wild?.foes.some((f) => f.who === w.who) ? 'stays' : null }
   /** Has this one got up yet, as far as anyone can see? */
   awake(f: Foe) { return f.kind !== 'turned' || (this.turning.get(f.id)?.t ?? 99) >= TURNED }
   /** Someone who was indoors steps out of the door nearest to where they're needed. */
   private comes(v: Valley, id: number, to: Cell) {
     if (!living(v).some((p) => p.id === id)) return
     const w = this.enter(v, id, false)
-    const door = this.near(this.doors(v), { x: to[0], y: to[1] })
+    const door = nearest(this.doors(v), { x: to[0], y: to[1] })
     if (this.foot[at(...door)]) [w.x, w.y] = door
   }
   /** By night, with torches and axes, along the way they burn. */
@@ -300,12 +300,12 @@ export class Wardens extends Walkers {
     const flee = !r.wins && this.soft > r.to - 3
     // One after another, out of every door.
     const next = flee ? undefined : r.who.find((id) => !this.workers.some((o) => o.who === id))
-    if (next !== undefined && this.clock - this.stepped > 0.25) { this.stepped = this.clock; this.comes(v, next, this.near(this.doors(v), { x: r.trail[0] % W, y: Math.floor(r.trail[0] / W) })) }
+    if (next !== undefined && this.clock - this.stepped > 0.25) { this.stepped = this.clock; this.comes(v, next, nearest(this.doors(v), { x: r.trail[0] % W, y: Math.floor(r.trail[0] / W) })) }
     for (const w of this.workers) {
       if (!r.who.includes(w.who) || w.going) continue
       w.leaving = false
       if (w.hidden) { w.hidden = false; w.busy = 0 }
-      if (flee) { if (w.job?.what === 'raid') { this.drop(w); this.go(w, this.near(this.doors(v), w), true) } continue }
+      if (flee) { if (w.job?.what === 'raid') { this.drop(w); this.go(w, nearest(this.doors(v), w), true) } continue }
       for (const i of r.trail) if (Math.hypot((i % W) - w.x, Math.floor(i / W) - w.y) < 1.3 && !this.charred.has(i)) { this.charred.set(i, this.soft); this.lost[i] = 0 }
       if (w.job?.what === 'raid') continue
       this.drop(w)
@@ -315,14 +315,13 @@ export class Wardens extends Walkers {
       // Around its foot: half of them cut, and the others burn.
       const ringed: Cell[] = [[x + 1, y + 6], [x + 7, y + 6], [x - 1, y + 5], [x + 9, y + 5], [x + 2, y + 7], [x + 6, y + 7], [x + 4, y + 7], [x - 1, y + 4], [x + 9, y + 4], [x, y + 6], [x + 8, y + 6], [x + 3, y + 7], [x + 5, y + 7], [x + 4, y + 6]]
       const spot = ringed.slice(place % ringed.length).concat(ringed).find(([a, b]) => a >= 0 && a < W && b < H && this.foot[at(a, b)])
-      if (spot) this.task(w, 'raid', spot, 9e5, true, undefined, place % 2)
+      if (spot) this.task(w, 'raid', spot, 9e5, true, { cap: place % 2 })
     }
   }
 
   // ---- What there is to do -------------------------------------------------
   protected wanted(v: Valley, past = false): Task[] {
     const out: Task[] = []
-    const { plan } = this
     const w = v.wild!
     const add = (what: What, key: string, [x, y]: Cell, takes: number, on = false) => {
       if (this.done.has(key)) return false
@@ -467,7 +466,7 @@ export class Wardens extends Walkers {
     const paving = v.phase === 'gold' && v.rings < PLANTED * 0.8
     const cutters = this.workers.filter((o) => o !== w && (o.job?.what === 'cut' || o.load === 'stone')).length
     if (paving && !w.ill && (luck < 0.3 || !cutters) && cutters < 5 && this.task(w, 'cut', this.plan.quarry, 2.5)) return
-    if (this.work(w)) return
+    if (this.work(v, w)) return
     if (this.scrape(v, w, luck)) return
     const plots = v.phase === 'build' ? [] : v.farms.flatMap((f, n) => (f.opened !== null && !f.weeds ? f.cells.filter((_, k) => this.done.has(fieldKey(n, k))) : []))
     if (plots.length && luck < 0.45 && !w.ill && this.task(w, 'tend', this.pick(plots, w, 'hoe'), this.slow > 1 ? 14 + luck * 40 : 2)) return
@@ -494,7 +493,7 @@ export class Wardens extends Walkers {
       if (p < 0 || p >= W || q < TOP || q >= H || d < r - 0.6 || d > r + 0.7 || !this.foot[at(p, q)] || taken.has(at(p, q))) continue
       spots.push([[p, q], Math.hypot(p - w.x, q - w.y) + noise('spot', w.who, p, q) * 2])
     }
-    return spots.sort((a, b) => a[1] - b[1]).slice(0, 4).some(([c]) => this.task(w, what, c, takes, true, undefined, cap))
+    return spots.sort((a, b) => a[1] - b[1]).slice(0, 4).some(([c]) => this.task(w, what, c, takes, true, { cap }))
   }
   /** Trees that have come too near, someone in the vines, or dinner. */
   private battle(v: Valley, w: Walker, luck: number): boolean {
@@ -503,7 +502,7 @@ export class Wardens extends Walkers {
     if (w.load) return false
     // What can't wait, and what's already on the ground.
     const now = this.jobs.filter((j) => (this.urgent(j.what) || ((j.what === 'hack' || j.what === 'chop') && Math.hypot(j.x - w.x, j.y - w.y) < 12)) && !this.taken.has(j.key) && !this.done.has(j.key)).sort((a, b) => Math.hypot(a.x - w.x, a.y - w.y) - Math.hypot(b.x - w.x, b.y - w.y))
-    for (const j of now.slice(0, 2)) if (this.go(w, [j.x, j.y], j.on)) { this.taken.add(j.key); w.job = j; return true }
+    for (const j of now.slice(0, 2)) if (this.go(w, [j.x, j.y], j.on ?? true)) { this.taken.add(j.key); w.job = j; return true }
     // Everyone sees to the one that's nearest to coming down.
     const prey = this.prey(v).sort((a, b) => a.due! - b.due!)
     for (const f of prey) {

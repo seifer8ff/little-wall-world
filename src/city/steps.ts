@@ -1,7 +1,5 @@
-import { H, TOP, W, at, type Cell } from '../wonders/land'
+import { H, TOP, W, at, type Cell, N, SIDES } from './land'
 
-const N = W * H
-const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const TALL = [[0, 1], [0, -1], [1, 0], [-1, 0]]
 const BACK = new Int16Array(N)
 const COST = new Int32Array(N)

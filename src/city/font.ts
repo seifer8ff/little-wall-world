@@ -1,5 +1,4 @@
-// The message bar's 5x7 capitals. It lives in core so news can be measured
-// when it is written, not only when it is drawn.
+// The message bar's 5x7 capitals.
 const GLYPHS: Record<string, string> = {
   'A': '01110 10001 10001 11111 10001 10001 10001',
   'B': '11110 10001 10001 11110 10001 10001 11110',

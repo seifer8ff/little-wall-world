@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { H, SIZE, TOP, W, at, inLake, ring } from '../src/wonders/land'
-import { textWidth } from '../src/core/font'
-import { Camera } from '../src/city/camera'
-import { Crew, fieldKey, graveKey, houseKey, lineAt, potAt, storeAt } from '../src/city/crew'
-import { Seats } from '../src/city/seats'
-import { golden, layGround } from '../src/city/layout'
-import { DAY, TROUBLE, depth, famished, living, newValley, over, snow, step, threat, topple, wet, years, type Danger, type Valley } from '../src/city/sim'
+import { H, TOP, W, at, inLake } from '../src/city/land'
+import { Crew } from '../src/city/crew'
+import { fieldKey, graveKey, houseKey } from '../src/city/keys'
+import { golden } from '../src/city/layout'
+import { DAY, TROUBLE, depth, living, newValley, over, step, threat, wet, type Valley } from '../src/city/sim'
 
 const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
 const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {

@@ -1,9 +1,10 @@
-import { noise, span } from '../core/rng'
-import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, TOP, W, at, inLake, ring, type Cell, N, inside } from './land'
 import { flames, raging } from './blaze'
 import { atWar, planOf as greenPlan } from './green'
-import { door, inside, shore } from './layout'
+import { door, shore } from './layout'
 import { lava, planOf as magmaPlan } from './magma'
+import { planFor } from './plans'
 import { planOf as pollutedPlan, poison } from './polluted'
 import { planOf as seaPlan } from './sea'
 import { struck } from './sea-plan'
@@ -22,7 +23,6 @@ export interface Wood { trees: Tree[]; /** Where logs are stacked: this tile, an
 /** Days until a stump sends up a new shoot, and until that's a tree that can be cut again. */
 export const STUMP = 4
 export const GROWN = 11
-const N = W * H
 const HOUSE = [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2]]
 
 /** Woods in the first age: in clumps, and on nobody's plans. Only some of them outlast the sand. */
@@ -34,7 +34,7 @@ function plant(v: Valley): Wood {
   const take = (x: number, y: number) => { if (inside(x, y)) shut[at(x, y)] = 1 }
   for (const p of v.plots) { for (const [a, b] of HOUSE) take(p.x + a, p.y + b); for (const o of p.yard) take(o.x, o.y) }
   for (const c of [...v.farms.flatMap((f) => f.cells), ...v.canals.flat(), ...v.roads.flat(), ...v.lanes, ...v.graves, ...v.paths.flat()]) take(...c)
-  const plan = v.magma ? magmaPlan(v) : v.polluted ? pollutedPlan(v) : v.wild ? greenPlan(v) : null
+  const plan = v.sea ? null : planFor(v)
   if (plan) { take(...plan.pot); for (const [a, b] of HOUSE) take(plan.store.x + a, plan.store.y + b) }
   if (v.sphinx) take(...v.sphinx)
   if (v.magma) for (const [x, y] of magmaPlan(v).springs) for (let b = -1; b < 3; b++) for (let a = -1; a < 4; a++) take(x + a, y + b)

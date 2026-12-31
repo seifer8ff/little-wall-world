@@ -1,4 +1,4 @@
-import { hash } from '../core/rng'
+import { hash } from './rng'
 import { living, type Person, type Valley } from './sim'
 
 /** How big faces are, for how many people. */

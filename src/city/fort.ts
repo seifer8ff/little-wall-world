@@ -1,5 +1,5 @@
-import { span } from '../core/rng'
-import { H, SIZE, TOP, W, at, type Cell } from '../wonders/land'
+import { span } from './rng'
+import { H, SIZE, TOP, W, at, type Cell, HOUSE, SIDES } from './land'
 import type { GreenPlan } from './green-plan'
 
 /** A wall of logs around part of the town, with one gate. It can run off the map, or up against the mountains. */
@@ -16,7 +16,6 @@ export interface Fort {
 }
 export const within = (f: Fort, i: number) => { const [x, y] = [i % W, Math.floor(i / W)]; return x >= f.x0 && x <= f.x1 && y >= f.y0 && y <= f.y1 }
 
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 type Box = [number, number, number, number]
 const forts = new WeakMap<GreenPlan, Fort[]>()
 /** The big fort, and the small one inside it to fall back to, if there's room for one. */
@@ -100,7 +99,7 @@ function lay(plan: GreenPlan, [w0, w1]: [number, number], [h0, h1]: [number, num
     if (!start) return seen
     const open = [start]
     seen.add(at(...start))
-    for (const [x, y] of open) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    for (const [x, y] of open) for (const [a, b] of SIDES) {
       const [p, q] = [x + a, y + b]
       if (!dry(p, q) || seen.has(at(p, q)) || p === x0 || p === x1 || q === y0 || q === y1) continue
       if ((p > x0 && p < x1 && q > y0 && q < y1) !== (x > x0 && x < x1 && y > y0 && y < y1)) continue
@@ -110,7 +109,7 @@ function lay(plan: GreenPlan, [w0, w1]: [number, number], [h0, h1]: [number, num
     return seen
   }
   const sides = ([x, y]: Cell): [Cell, Cell] => { const n: Cell = x === x0 ? [1, 0] : x === x1 ? [-1, 0] : y === y0 ? [0, 1] : [0, -1]; return [[x + n[0], y + n[1]], [x - n[0], y - n[1]]] }
-  const from1 = around && walk([[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]): Cell => [around.gate[0] + a, around.gate[1] + b]).find(([x, y]) => x > around.x0 && x < around.x1 && y > around.y0 && y < around.y1))
+  const from1 = around && walk(SIDES.map(([a, b]): Cell => [around.gate[0] + a, around.gate[1] + b]).find(([x, y]) => x > around.x0 && x < around.x1 && y > around.y0 && y < around.y1))
   const cost = (c: Cell) => { const [i, o] = sides(c); return span(c[0] - heart[0], c[1] - heart[1]) - (roads.has(at(...c)) ? 3 : 0) - walk(i).size * 0.6 + (from1 && !from1.has(at(...o)) ? 60 : 0) }
   const [gate] = gates.map((c): [Cell, number] => [c, cost(c)]).reduce((a, b) => (b[1] < a[1] ? b : a))
   const from = ringed.indexOf(gate)

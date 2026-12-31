@@ -1,5 +1,6 @@
-import { noise, span } from '../core/rng'
-import { H, TOP, W, at, ring, route, type Cell, type Field, type Plot, type Wonder } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, TOP, W, at, ring, route, type Cell, type Field, type Plot, type Wonder, HOUSE, SIDES } from './land'
+import { remembered } from './remember'
 import type { Ground } from './layout'
 
 /** A round garden island, by its middle and how far it reaches, in tiles. */
@@ -49,20 +50,7 @@ export const tip = (o: Wonder, x: number, y: number) => x >= o.x + 1 && x <= o.x
 /** Everything the old pyramid takes with it when it goes down. */
 export const struck = (o: Wonder, x: number, y: number) => { const [a, b] = [(x + 0.5 - o.x - 4) / 5.2, (y + 0.5 - o.y - 3.4) / 3.5]; return a * a + b * b < 1 }
 
-const plans = new Map<string, SeaPlan>()
-export function laySea(seed: number, old: Wonder): SeaPlan {
-  const key = `${seed}:${old.x},${old.y}`
-  let plan = plans.get(key)
-  if (!plan) {
-    // Some towns come out cramped, so then it's worth another try.
-    const roomy = (p: SeaPlan) => Math.min(18, p.plots.length) + Math.min(8, p.fields.length)
-    plan = planSea(seed, old)
-    for (let n = 1; n < 8 && roomy(plan) < 24; n++) { const other = planSea(seed + n * 7919, old); if (roomy(other) > roomy(plan)) plan = other }
-    if (plans.size >= 40) plans.delete(plans.keys().next().value!)
-    plans.set(key, plan)
-  }
-  return plan
-}
+export const laySea = remembered((seed, old: Wonder) => `${seed}:${old.x},${old.y}`, planSea, (p) => Math.min(18, p.plots.length) + Math.min(8, p.fields.length), 24, 8)
 
 /** The ring goes on whichever side of the pyramid has more room. */
 function siteOf(old: Wonder): Wonder {
@@ -176,7 +164,6 @@ function laySpans(isles: Isle[], site: Wonder): Span[] {
 }
 
 // ---- The town on planks ---------------------------------------------------
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 function planSea(seed: number, old: Wonder): SeaPlan {
   const site = siteOf(old)
   const { isles, spans } = layIsles(site, old)
@@ -211,8 +198,8 @@ function planSea(seed: number, old: Wonder): SeaPlan {
     const wall = (x: number, y: number) => x < 0 || y < TOP || x >= W || y >= H || shut.has(at(x, y)) || tip(old, x, y) || ring(site, x, y) === 0
     const seen = new Set([at(...quarry[0])])
     const next = [quarry[0]]
-    for (let n = 0; n < next.length; n++) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const [x, y] = [next[n][0] + dx, next[n][1] + dy]; if (!wall(x, y) && !seen.has(at(x, y))) { seen.add(at(x, y)); next.push([x, y]) } }
-    const beside = (cells: Cell[]) => cells.some(([x, y]) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => seen.has(at(x + a, y + b)) && x + a >= 0 && x + a < W))
+    for (let n = 0; n < next.length; n++) for (const [dx, dy] of SIDES) { const [x, y] = [next[n][0] + dx, next[n][1] + dy]; if (!wall(x, y) && !seen.has(at(x, y))) { seen.add(at(x, y)); next.push([x, y]) } }
+    const beside = (cells: Cell[]) => cells.some(([x, y]) => SIDES.some(([a, b]) => seen.has(at(x + a, y + b)) && x + a >= 0 && x + a < W))
     return seen.has(at(site.x + 4, site.y - 1)) && seen.has(at(site.x + 4, site.y + 6)) && [...first, grave].every((n) => beside(isles[n].cells)) && fields.every((f) => beside(f.cells))
   }
   const clear = (x: number, y: number) => HOUSE.every(([a, b]) => !bad(x + a, y + b) && !larder.has(at(x + a, y + b)) && !gardens.has(at(x + a, y + b)) && !planks.has(at(x + a, y + b))) && [x, x + 1].every((a) => !bad(a, y + 2) && !larder.has(at(a, y + 2)) && !gardens.has(at(a, y + 2)) && !houses.has(at(a, y + 2)))

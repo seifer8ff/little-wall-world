@@ -1,7 +1,7 @@
-import { hash, noise } from '../core/rng'
-import { H, SIZE, TOP, W, at } from '../wonders/land'
-import { canvas, pic, type Pic } from '../view/art'
-import { fenceKey, palmKey, houseKey, digKey } from './crew'
+import { hash, noise } from './rng'
+import { H, SIZE, TOP, W, at } from './land'
+import { canvas, pic, type Pic } from './art'
+import { fenceKey, palmKey, houseKey, digKey } from './keys'
 import { PH, PW, mix, pack, type Queue, type RGB } from './land-view'
 import { COLS, ROWS, windOf, type Sand } from './sand'
 import { wet, type Valley } from './sim'
@@ -80,7 +80,7 @@ export class SandView {
   }
 
   /** Brings what's seen closer to what is, no faster than the wind blows. */
-  private follow(v: Valley, s: Sand, now: number, dt: number) {
+  private follow(s: Sand, now: number, dt: number) {
     const crew = this.view.crew.now
     const held = new Set(s.dug.flatMap((o) => o.cells.map((c) => at(...c)).filter((i) => !crew.has(digKey(i, o.hour)))))
     // Whatever nobody got to is left to the wind.
@@ -169,7 +169,7 @@ export class SandView {
   ground(v: Valley, now: number, dt: number, slow: number) {
     const s = v.sand
     if (!s) return
-    this.follow(v, s, now, dt)
+    this.follow(s, now, dt)
     const crew = this.view.crew.now
     const white = Math.round(Math.min(1, cover(v) * 1.1) * 8) / 8
     const hidden = v.phase === 'gold' || v.phase === 'flood' || v.phase === 'after' || v.high ? `${v.hour}:${Math.floor(now / 700)}` : ''
@@ -252,22 +252,28 @@ export class SandView {
       y += gain
     }
   }
-  /** As much of it as has been carried there. */
+  private bank: { key: string; pic: Pic } | null = null
+  /** As much of it as has been carried there. Painted again only when there's more or less of it. */
   ramp(v: Valley, rise: number) {
     if (rise < 5) return
-    const g = this.view.g
-    let last: [number, number] | null = null
-    for (let up = 0; up <= rise; up += SLOPE) {
-      const [x, y] = this.climb(v, up).map(Math.round) as [number, number]
-      if (last && last[0] === x) continue
-      last = [x, y]
-      const q = noise('ramp', x, y)
-      for (let b = 0; b < 9; b++) {
-        const c = b < 1 ? GRAINS[0] : b < 4 ? GRAINS[q + b * 0.2 < 0.5 ? 1 : 2] : b < 8 - q * 3 ? GRAINS[noise('rb', x, b) < 0.5 ? 3 : 4] : GRAINS[5]
-        g.fillStyle = `rgb(${c.join()})`
-        g.fillRect(x, y - 3 + b, 1, 1)
+    const key = `${v.seed}:${v.site.x},${v.site.y}:${Math.round(rise)}`
+    if (this.bank?.key !== key) {
+      const [pic, g] = canvas(PW, PH)
+      let last = -1
+      for (let up = 0; up <= rise; up += SLOPE) {
+        const [x, y] = this.climb(v, up).map(Math.round) as [number, number]
+        if (last === x) continue
+        last = x
+        const q = noise('ramp', x, y)
+        for (let b = 0; b < 9; b++) {
+          const c = b < 1 ? GRAINS[0] : b < 4 ? GRAINS[q + b * 0.2 < 0.5 ? 1 : 2] : b < 8 - q * 3 ? GRAINS[noise('rb', x, b) < 0.5 ? 3 : 4] : GRAINS[5]
+          g.fillStyle = `rgb(${c.join()})`
+          g.fillRect(x, y - 3 + b, 1, 1)
+        }
       }
+      this.bank = { key, pic }
     }
+    this.view.g.drawImage(this.bank.pic, 0, 0)
   }
 
   /** What's flying off the shovels. */

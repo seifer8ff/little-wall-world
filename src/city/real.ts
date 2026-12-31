@@ -1,3 +1,4 @@
+export { fits } from './plans'
 import { ageOf, follow, newValley, over, step, type Valley } from './sim'
 
 /** Sixteen days go by in the valley for each one here, so every real day is two years: a valley hour is just under four minutes. */

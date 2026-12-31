@@ -1,11 +1,11 @@
-import { noise, span } from '../core/rng'
-import { H, TOP, W, at, ring, route, type Cell } from '../wonders/land'
+import { noise, span } from './rng'
+import { H, TOP, W, at, ring, route, type Cell, HOUSE } from './land'
 import { edge, rim } from './bubble'
 import { greened, newPatches, tend, type Patch, type Stray } from './patches'
 import { pour, setOut, spent, type Flow } from './magma'
 import { kindle } from './blaze'
 import { layPolluted, swell, type PollutedPlan } from './polluted-plan'
-import { DAY, arrive, blank, living, once, progress, roll, say, sound, type House, type Spell, type Valley } from './sim'
+import { DAY, arrive, blank, living, once, progress, roll, say, sound, carryOff, strength, type House, type Spell, type Valley } from './sim'
 
 /** A pane of the bubble: the ground under it, and which part it's in, where 0 is the first. */
 interface Pane { x: number; y: number; low: number; part: number }
@@ -49,7 +49,6 @@ export interface Polluted {
 }
 
 export const planOf = (v: Valley): PollutedPlan => layPolluted(v.seed, v.old!)
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
 /** How many come back when the ash has blown away. */
 const COME = 4
 /** How many wait on their rafts when the water doesn't stop rising. */
@@ -107,11 +106,7 @@ export const under = (v: Valley, h: { plot: number }) => h.plot >= planOf(v).out
 /** Is the bubble closed? */
 export const sealed = (v: Valley) => progress(v) >= 1
 /** How thick the smog is outside, from 0 to 1. */
-export function smoggy(v: Valley): number {
-  const s = v.polluted?.smog
-  if (!s || v.hour < s.from || v.hour >= s.to) return 0
-  return v.hour < s.peak ? (v.hour - s.from) / (s.peak - s.from) : Math.min(1, (s.to - v.hour) / ((s.to - s.peak) * 0.35))
-}
+export const smoggy = (v: Valley) => strength(v, v.polluted?.smog)
 /** The same, for whoever has to breathe it. The finished bubble keeps it out. */
 export const choking = (v: Valley) => (v.polluted && !sealed(v) ? smoggy(v) : 0)
 /** When a wave gets to this point, from 0 to 1, or Infinity if it never does. It breaks on the bubble, parts, and runs on around both sides. */
@@ -275,7 +270,7 @@ export function weather(v: Valley) {
       const { way } = p.wave
       const out = sound(v).filter((h) => h.plot && !under(v, h) && h.burning === undefined).sort((a, b) => way * (v.plots[a.plot].x - v.plots[b.plot].x))
       const h = out[0]
-      if (h && v.houses.length > 6 && roll(v, 'takes') < 0.6) { h.burning = v.hour; v.washed = [...v.washed.filter((o) => v.hour - o.hour < 3 * DAY), { plot: h.plot, hour: v.hour }]; say(v, 'The wave takes a house', 'sad') }
+      if (h && v.houses.length > 6 && roll(v, 'takes') < 0.6) { carryOff(v, h); say(v, 'The wave takes a house', 'sad') }
     }
     if (v.hour >= p.wave.to) { if (here) say(v, 'The wave drains away', 'good'); p.wave = null }
   }

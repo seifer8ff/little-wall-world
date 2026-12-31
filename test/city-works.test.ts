@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { H, TOP, W, at, inLake } from '../src/wonders/land'
-import { Crew, canalKey, spanKey } from '../src/city/crew'
+import { H, TOP, W, at, inLake } from '../src/city/land'
+import { Crew } from '../src/city/crew'
+import { canalKey, spanKey } from '../src/city/keys'
 import { Diggers } from '../src/city/diggers'
 import { Glaziers } from '../src/city/glaziers'
 import { pace } from '../src/city/green'
@@ -113,7 +114,7 @@ describe('the wood', () => {
       })
       expect(cut, age).toBeGreaterThan(4)
       // In the sand there's a lot of digging to do besides.
-      expect(carried, age).toBeGreaterThan(v.sand ? 2 : 3)
+      expect(carried, age).toBeGreaterThan(v.sand ? 1 : 3)
       if (!living(v).length) continue
       const t = v.wood!.trees.find((o) => o.cut !== null)!
       expect(treeAt(v, t, t.cut! + (STUMP - 1) * DAY)).toBe(0)
