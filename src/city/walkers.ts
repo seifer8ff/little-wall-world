@@ -113,7 +113,6 @@ export abstract class Walkers {
   abstract up(v: Valley): number[]
   protected abstract plant(k: number): Cell
   /** Doorsteps besides those of the village, and where to shelter when there isn't one. */
-  protected extra(): Cell[] { return [] }
   protected shelter(_v: Valley): Cell[] { return [] }
   /** Those who have left for good, and when. */
   protected abstract left(v: Valley): { id: number; hour: number }[]
@@ -246,7 +245,6 @@ export abstract class Walkers {
   /** Every doorstep there is, old and new. */
   protected doors(v: Valley): Cell[] {
     const out = this.built(v).map((h): Cell => [v.plots[h.plot].x, Math.min(H - 1, v.plots[h.plot].y + 2)])
-    out.push(...this.extra())
     const good = out.filter((c) => this.foot[at(...c)])
     if (good.length) return good
     const lee = this.shelter(v)
@@ -350,7 +348,7 @@ export abstract class Walkers {
     this.clock += dt
     this.now = v
     this.time(v, dt / this.haste)
-    this.roofs = this.built(v).length + this.extra().length
+    this.roofs = this.built(v).length
     this.alarm = !!v.blaze || this.workers.some((w) => this.hot[at(clampX(Math.round(w.x)), Math.round(w.y))])
     this.brigade.slow = this.slow
     this.brigade.look(v, dt)

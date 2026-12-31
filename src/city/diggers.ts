@@ -1,3 +1,4 @@
+import { doorOf, lotOf } from './golden'
 import { raging } from './blaze'
 import { noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
@@ -13,7 +14,6 @@ export const fillKey = (hour: number, i: number) => `c${hour}:${i}`
 export const sweepKey = (from: number, i: number) => `a${from}:${i}`
 export const digKey = (n: number, k: number) => `d${n}:${k}`
 export const bridgeKey = (n: number, k: number) => `b${n}:${k}`
-export const raiseKey = (n: number) => `g${n}`
 const stripKey = (plot: number) => `s${plot}`
 /** Which canal each one is filled from, and how far that one has to be full first. */
 const FEEDS: [number, number][] = [[-1, 0], [0, 1], [1, 0.5], [2, 0.45], [2, 0.45], [2, 0.7], [2, 0.7]]
@@ -42,7 +42,6 @@ export class Diggers extends Walkers {
   protected hearth() { return this.plan }
   protected left(v: Valley) { return v.magma!.left }
   protected urgent(what?: What) { return what === 'dike' }
-  protected extra(): Cell[] { return this.plan.homes.flatMap((_, k) => (this.done.has(raiseKey(k)) ? [this.step(k)] : [])) }
   /** Before there is a house, in the shelter of the ring. */
   protected shelter(v: Valley): Cell[] {
     const o = v.old!
@@ -81,8 +80,8 @@ export class Diggers extends Walkers {
     for (let i = TOP * W; i < N; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (!(v.stones > 0 && ring(v.site, x, y) === 0) && !v.standing.some((o) => ring(o, x, y) === 0)) foot[i] = 1 }
     plan.springs.forEach(([x, y], n) => { const o = v.magma!.open[n]; if (o !== null && this.soft >= o) for (let k = 0; k < 6; k++) { const i = at(x + (k % 3), y + Math.floor(k / 3)); foot[i] = 0; pool[i] = 1 } })
     const wall = (x: number, y: number) => { if (x >= 0 && x < W && y >= TOP && y < H) foot[at(x, y)] = 0 }
-    for (const h of v.houses) if (this.house(houseKey(h.plot, h.since)) === 1 && !this.stripped(h.plot)) { const p = v.plots[h.plot]; for (const [a, b] of HOUSE) wall(p.x + a, p.y + b) }
-    plan.homes.forEach(([x, y], k) => { if (this.done.has(raiseKey(k))) for (let b = Math.floor(y); b <= y + 2; b++) for (let a = Math.floor(x); a <= x + 2; a++) if (a + 0.5 > x && a + 0.5 < x + 2 && b + 0.5 > y + 0.2 && b + 0.5 < y + 2) wall(a, b) })
+    for (const h of v.houses) if (!lotOf(v, h.plot) && this.house(houseKey(h.plot, h.since)) === 1 && !this.stripped(h.plot)) { const p = v.plots[h.plot]; for (const [a, b] of HOUSE) wall(p.x + a, p.y + b) }
+    for (const h of v.houses) { const lot = lotOf(v, h.plot); if (!lot || !this.done.has(houseKey(h.plot, h.since))) continue; const [x, y] = lot.spot; for (let b = Math.floor(y); b <= y + 2; b++) for (let a = Math.floor(x); a <= x + 2; a++) if (a + 0.5 > x && a + 0.5 < x + 2 && b + 0.5 > y + 0.2 && b + 0.5 < y + 2) wall(a, b) }
     this.bridged.clear()
     plan.bridges.forEach((b, n) => { if (b.cells.every((_, k) => this.done.has(bridgeKey(n, k)))) for (const k of b.cells) this.bridged.add(at(...plan.ducts[b.canal].cells[k])) })
     plan.ducts.forEach((c, n) => { if (this.full[n] > 0) for (const o of c.cells) if (!this.bridged.has(at(...o))) { foot[at(...o)] = 0; hot[at(...o)] = 1 } })
@@ -116,7 +115,7 @@ export class Diggers extends Walkers {
     for (const h of v.houses) {
       const p = v.plots[h.plot]
       const door: Cell = [p.x, Math.min(H - 1, p.y + 2)]
-      if (golden && this.stripped(h.plot)) continue
+      if (golden && (this.stripped(h.plot) || lotOf(v, h.plot))) continue
       add('house', houseKey(h.plot, h.since), door, 3, true)
       if (!h.worn && v.again) add('patch', patchKey(h.plot, v.again), door, 2, true)
     }
@@ -128,15 +127,15 @@ export class Diggers extends Walkers {
     const clear = (c: Cell) => !v.houses.some((h) => !this.stripped(h.plot) && HOUSE.some(([a, b]) => v.plots[h.plot].x + a === c[0] && v.plots[h.plot].y + b === c[1]))
     plan.ducts.forEach((d, n) => { if (v.rings >= m.digs[n]) some(d.cells.flatMap((c, k): [What, string, Cell, number][] => (clear(c) || past ? [['dig', digKey(n, k), c, 0.7]] : [])), 5) })
     plan.bridges.forEach((b, n) => { if (this.dug(b.canal)) some(b.cells.map((k, j) => ['bridge', bridgeKey(n, j), plan.ducts[b.canal].cells[k], 1]), 3) })
-    plan.homes.forEach(([x, y], k) => {
-      if (v.rings < m.raises[k]) return
-      if (!past && v.houses.some((h) => !this.stripped(h.plot) && Math.abs(v.plots[h.plot].x - x) < 2.1 && Math.abs(v.plots[h.plot].y - y) < 2.3)) return
-      add('raise', raiseKey(k), this.step(k), 3)
-    })
+    for (const o of v.houses) {
+      const lot = lotOf(v, o.plot)
+      if (!lot) continue
+      const [x, y] = lot.spot
+      if (!past && v.houses.some((h) => !lotOf(v, h.plot) && !this.stripped(h.plot) && Math.abs(v.plots[h.plot].x - x) < 2.1 && Math.abs(v.plots[h.plot].y - y) < 2.3)) continue
+      add('raise', houseKey(o.plot, o.since), doorOf(v, o.plot), 3)
+    }
     return out
   }
-  /** The doorstep of a golden house. */
-  private step(k: number): Cell { const [x, y] = this.plan.homes[k]; return [Math.min(W - 1, Math.round(x + 0.5)), Math.min(H - 1, Math.floor(y + 2.2))] }
   dug(n: number) { return this.plan.ducts[n].cells.every((_, k) => this.done.has(digKey(n, k))) }
   /** The ground around the houses, where ash is swept up. */
   private swept(v: Valley): number[] {

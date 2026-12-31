@@ -1,6 +1,7 @@
 import { noise, span } from '../core/rng'
 import { H, TOP, W, at, type Cell } from '../wonders/land'
-import { lay, planOf } from './sea'
+import { tear } from './golden'
+import { gardens, lay, planOf } from './sea'
 import { struck, tip } from './sea-plan'
 import { DAY, LONG, die, living, once, roll, say, sound, type House, type Valley } from './sim'
 
@@ -114,6 +115,18 @@ function rip(v: Valley, hit: (x: number, y: number) => boolean) {
   const lost = v.farms.flatMap((f) => (f.opened === null ? [] : f.cells)).filter((c) => hit(...c)).map((c) => at(...c)).filter((i) => !v.sea!.spoiled?.some((s) => s[0] === i && v.hour - s[1] < 30))
   if (lost.length) { v.sea!.spoiled = [...(v.sea!.spoiled ?? []), ...lost.map((i): [number, number] => [i, v.hour])]; v.food = Math.max(Math.min(v.food, 1.8), v.food - lost.length * 0.04) }
 }
+/** Tears pieces out of the floating gardens, but never from under a house that's still there, nor most of any of them. */
+export function shred(v: Valley, text: string, hit: (x: number, y: number) => boolean, only?: Set<number>) {
+  const kept = new Set(v.houses.filter((h) => h.burning === undefined).flatMap((h) => { const p = v.plots[h.plot]; return [0, 1, 2].flatMap((b) => [0, 1].map((a) => at(p.x + a, p.y + b))) }))
+  const ripe = new Set(gardens(v))
+  const old = new Set(v.broken?.map(([i]) => i))
+  for (const o of planOf(v).isles) {
+    const mine = o.cells.map((c) => at(...c)).filter((i) => ripe.has(i) && (!only || only.has(i)))
+    const most = Math.floor(o.cells.length * 0.4) - mine.filter((i) => old.has(i)).length
+    const lost = mine.filter((i) => !kept.has(i) && !old.has(i) && hit(i % W, Math.floor(i / W))).slice(0, Math.max(0, most))
+    if (tear(v, lost) && !v.told.includes(`mend${v.since}:${v.seen.length}`)) { once(v, `torn${v.since}:${v.seen.length}`, text, 'bad'); once(v, `mend${v.since}:${v.seen.length}`, 'They weave it whole again', 'good', `relaid:${v.hour}`) }
+  }
+}
 function carryOff(v: Valley, h: House, blown: boolean) {
   h.burning = v.hour
   v.washed = [...v.washed.filter((o) => v.hour - o.hour < 3 * DAY), { plot: h.plot, hour: v.hour, blown }]
@@ -168,7 +181,8 @@ export function perils(v: Valley) {
       if (!c) continue
       const near = (x: number, y: number, r: number) => { const [a, b] = [x + 0.5 - c[0], y + 0.5 - c[1]]; return a * a + b * b < r * r }
       rip(v, (x, y) => near(x, y, 1.45))
-      for (const h of sound(v)) { const p = v.plots[h.plot]; if (h.burning === undefined && near(p.x + 0.5, p.y + 0.5, 1.7) && s.spout.homes < Math.min(3, Math.floor(v.houses.length / 3))) { s.spout.homes++; carryOff(v, h, true) } }
+      for (const h of sound(v)) { const p = v.plots[h.plot]; if (h.burning === undefined && near(p.x + 0.5, p.y + 0.5, 1.7) && s.spout.homes < Math.min(3, Math.floor(sound(v).length / 3))) { s.spout.homes++; carryOff(v, h, true) } }
+      shred(v, 'It tears a garden apart', (x, y) => near(x, y, 1.9))
     }
     if (s.torn.length > 1) once(v, `rip${s.spout.from}`, 'It tears the walkways apart', 'bad', 'ripped')
     if (v.hour >= s.spout.to) { if (people.length) say(v, 'The waterspout moves on', 'good'); mend(v, s.spout.from); s.spout = null }
@@ -185,12 +199,13 @@ export function perils(v: Valley) {
       rip(v, (x, y) => over(x) && noise(w.from, 'smash', x >> 1, y >> 1) * 0.7 + noise(w.from, 'splinter', x, y) * 0.3 < 0.46)
       for (const h of sound(v)) {
         const p = v.plots[h.plot]
-        if (h.burning !== undefined || !over(p.x + 0.5) || w.homes >= Math.floor(v.houses.length * 0.32) || roll(v, 'smash', h.plot) > 0.42) continue
+        if (h.burning !== undefined || !over(p.x + 0.5) || w.homes >= Math.floor(sound(v).length * 0.32) || roll(v, 'smash', h.plot) > 0.42) continue
         w.homes++
         const home = people.filter((o) => o.home === h.plot)
         carryOff(v, h, false)
         for (const o of home) if (w.swept.length < Math.max(1, Math.floor(people.length * 0.06)) && roll(v, 'swept', o.id) < 0.3) { w.swept.push({ id: o.id, plot: h.plot }); die(v, o) }
       }
+      shred(v, 'The wave tears the gardens apart', (x, y) => over(x) && noise(w.from, 'smash', x >> 1, y >> 1) < 0.5)
     }
     if (v.hour === w.hit + CROSS + 2 && w.swept.length && living(v).length) say(v, `${NUMBERS[w.swept.length] ?? 'Many'} ${w.swept.length === 1 ? 'is' : 'are'} swept away`, 'sad', 'swept')
     if (v.hour >= w.to) { if (living(v).length) say(v, 'The sea settles', 'good'); mend(v, w.from); s.wave = null }

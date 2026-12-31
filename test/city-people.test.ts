@@ -196,7 +196,7 @@ describe('the old wonder', () => {
       // New houses stand clear of the wonder, the water, and one another.
       expect(v.quarter).not.toBe(null)
       const solid = new Set<number>()
-      for (const p of v.plots) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      for (const p of v.plots.slice(0, v.lots)) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
         const i = at(p.x + a, p.y + b)
         expect(solid.has(i), `seed ${seed}`).toBe(false)
         solid.add(i)

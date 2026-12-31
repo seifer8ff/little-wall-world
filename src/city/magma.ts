@@ -2,7 +2,7 @@ import { noise, span } from '../core/rng'
 import { H, SIZE, TOP, W, at, ring, route, type Cell, type Wonder } from '../wonders/land'
 import { layMagma, away, type MagmaPlan } from './magma-plan'
 import { kindle } from './blaze'
-import { DAY, LONG, blank, die, living, once, roll, say, sound, type House, type Person, type Spell, type Valley } from './sim'
+import { DAY, LONG, blank, die, living, once, rehome, roll, say, sound, type House, type Person, type Spell, type Valley } from './sim'
 
 /** Lava on its way over the ground, a tile at a time. */
 export interface Flow {
@@ -132,7 +132,9 @@ export const spent = (v: Valley, f: Flow) => f.stop !== null && v.hour >= cooled
 export function breakout(v: Valley): boolean {
   const { hot } = lava(v)
   const plan = planOf(v)
-  const from: Cell[] = []
+  // In golden times it's led past everybody's door, and that's where it gets out.
+  const from: Cell[] = canals(v)
+  const led = new Set(from.map((c) => at(...c)))
   for (let i = TOP * W; i < W * H; i++) if (hot[i] > 2) from.push([i % W, Math.floor(i / W)])
   if (!from.length) return false
   const homes = sound(v).filter((h) => h.burning === undefined)
@@ -140,7 +142,7 @@ export function breakout(v: Valley): boolean {
   const graves = new Set(v.graves.slice(0, v.yard.length).map((c) => at(...c)))
   const walls = new Set(v.houses.flatMap((h) => HOUSE.map(([a, b]) => at(v.plots[h.plot].x + a, v.plots[h.plot].y + b))))
   const { store, pot } = plan
-  const shut = (x: number, y: number) => y < TOP || ring(v.site, x, y) <= 1 || v.standing.some((o) => ring(o, x, y) === 0) || plan.springs.some(([a, b]) => x >= a && x < a + 3 && y >= b && y < b + 2) || fields.has(at(x, y)) || graves.has(at(x, y)) || (x === pot[0] && y === pot[1]) || (x >= store.x && x < store.x + 2 && y >= store.y && y < store.y + 2)
+  const shut = (x: number, y: number) => y < TOP || led.has(at(x, y)) || ring(v.site, x, y) <= 1 || v.standing.some((o) => ring(o, x, y) === 0) || plan.springs.some(([a, b]) => x >= a && x < a + 3 && y >= b && y < b + 2) || fields.has(at(x, y)) || graves.has(at(x, y)) || (x === pot[0] && y === pot[1]) || (x >= store.x && x < store.x + 2 && y >= store.y && y < store.y + 2)
   const near = homes.map((h) => {
     const p = v.plots[h.plot]
     const start = from.reduce((a, b) => (span(b[0] - p.x, b[1] - p.y) < span(a[0] - p.x, a[1] - p.y) ? b : a))
@@ -216,7 +218,8 @@ export function quake(v: Valley) {
   const plan = planOf(v)
   const homes = sound(v).filter((h) => h.burning === undefined)
   const seat = homes.length ? v.plots[homes[Math.floor(roll(v, 'seat') * homes.length)].plot] : v.plots[0]
-  const no = (x: number, y: number) => y < TOP || ring(v.site, x, y) === 0 || v.standing.some((o) => ring(o, x, y) === 0) || plan.springs.some(([a, b]) => x >= a && x < a + 3 && y >= b && y < b + 2) || v.graves.some((g) => g[0] === x && g[1] === y)
+  const led = new Set(canals(v).map((c) => at(...c)))
+  const no = (x: number, y: number) => y < TOP || led.has(at(x, y)) || ring(v.site, x, y) === 0 || v.standing.some((o) => ring(o, x, y) === 0) || plan.springs.some(([a, b]) => x >= a && x < a + 3 && y >= b && y < b + 2) || v.graves.some((g) => g[0] === x && g[1] === y)
   const way = roll(v, 'lean') < 0.5 ? 1 : -1
   const arms: number[][] = []
   // A jagged line past one house, longer on one side than the other.
@@ -242,8 +245,7 @@ export function quake(v: Valley) {
   const lived = living(v).filter((p) => hit.some((h) => h.plot === p.home))
   const dead = living(v).length > 20 ? lived.filter((p) => roll(v, 'under', p.id) < 0.16).slice(0, 2) : []
   for (const p of dead) die(v, p)
-  const rest = sound(v)
-  living(v).filter((p) => hit.some((h) => h.plot === p.home)).forEach((p, k) => { p.soot = v.hour + DAY; if (rest.length) p.home = rest[k % rest.length].plot })
+  for (const p of rehome(v, hit.map((h) => h.plot))) p.soot = v.hour + DAY
   if (hit.length) say(v, hit.length > 1 ? 'Two houses fall in' : 'A house falls in', 'sad')
 }
 /** Burning stones out of the mountain. Most hit nothing. */
@@ -285,7 +287,8 @@ export function buildable(v: Valley) {
 /** One hour of the mountain's life. */
 export function stir(v: Valley) {
   const m = v.magma!
-  rivers(v)
+  const golden = v.phase === 'gold'
+  if (!golden) rivers(v)
   bursts(v)
   for (const o of m.rocks?.lands ?? []) if (o.hour === v.hour && o.plot !== undefined) {
     const h = v.houses.find((q) => q.plot === o.plot && q.burning === undefined)
@@ -298,7 +301,7 @@ export function stir(v: Valley) {
     if (v.hour > m.ash.to + 5 * DAY) m.ash = null
   }
   // When everything that can be watered has been planted, it's only a matter of days until the ground gives more.
-  if (v.empty === null && living(v).length > 10 && v.hour % (3 * DAY) === 0 && v.farms.every((f, n) => (f.opened !== null && !f.weeds) || !watery(v, n))) geyser(v)
+  if (!golden && v.empty === null && living(v).length > 10 && v.hour % (3 * DAY) === 0 && v.farms.every((f, n) => (f.opened !== null && !f.weeds) || !watery(v, n))) geyser(v)
 }
 
 // ---- The ring -----------------------------------------------------------------------
@@ -321,6 +324,8 @@ export function shards(v: Valley): Cell[] {
 const DIGS = [0.15, 0.5, 0.9, 1.5, 1.7, 2.6, 2.8]
 /** Hours of golden time until lava is let into each canal. */
 export const LETS = [1.3, 1.7, 2.1, 2.9, 3.1, 4.2, 4.4]
+/** Every tile of the canals that lava runs in by now. */
+const canals = (v: Valley): Cell[] => (v.phase === 'gold' ? planOf(v).ducts.flatMap((d, n) => (v.rings > LETS[n] + 1.2 ? d.cells : [])) : [])
 export const FESTIVAL = 5.4
 /** Everything is decided the day the furnace is finished: the old houses in the way of a canal or a new house come down first. */
 export function redraw(v: Valley) {

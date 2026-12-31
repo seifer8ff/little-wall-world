@@ -81,7 +81,7 @@ const STAY = 7
 export const YEAR = 8
 /** In thirds of the golden age's days: when the garden is finished, and when the tree comes up. */
 export const PLANTED = 7.6
-export const SPROUTS = 9.1
+export const SPROUTS = 11.8
 /** Days it burns or drinks, then the days of peace, or of leaving. */
 export const LASTS_GREEN = { fire: 4, drink: 4.5, peace: 17, leaving: 4.5 }
 /** How long a tree that has been brought down lies there, in hours. */
@@ -382,12 +382,12 @@ function plot(v: Valley) {
   if (v.hour % DAY !== 20 || !asleep(v) || yearDay(v) > 7.4 || w.war === null || w.caught || w.struck || v.blaze) return
   const winters = Math.floor((v.hour - w.war) / DAY / YEAR)
   const strong = living(v).filter((p) => years(v, p) === 'grown')
-  if (strong.length < 9 || winters < 2 || (w.failed && yearOf(v) === yearOf(v, w.war) + winters && v.seen.includes(`raid${yearOf(v)}`))) return
+  if (strong.length < 7 || winters < 2 || (w.failed && yearOf(v) === yearOf(v, w.war) + winters && v.seen.includes(`raid${yearOf(v)}`))) return
   const last = progress(v) > 0.82
-  if (v.seen.includes(`raid${yearOf(v)}`) || (!last && roll(v, 'dare') > 0.34)) return
+  if (v.seen.includes(`raid${yearOf(v)}`) || (!last && roll(v, 'dare') > 0.75)) return
   v.seen.push(`raid${yearOf(v)}`)
   // The tree wins about two times in three. Burning it down twice in a row is less likely.
-  const odds = 0.048 + Math.min(0.14, winters * 0.03) + Math.min(0.12, living(v).length * 0.0016) + w.failed * 0.05 - (v.last === 'fire' ? 0.14 : 0)
+  const odds = 0.18 + Math.min(0.14, winters * 0.03) + Math.min(0.12, living(v).length * 0.0016) + w.failed * 0.05 - (v.last === 'fire' ? 0.14 : 0)
   const who = strong.sort((a, b) => noise(v.hour, 'bold', a.id) - noise(v.hour, 'bold', b.id)).slice(0, Math.min(14, Math.ceil(strong.length * 0.55))).map((p) => p.id)
   const d = far(v)
   const ok = openly(v)
@@ -563,8 +563,8 @@ export function tend(v: Valley, part: number) {
   if (w.sprout !== null) {
     v.stones = Math.min(80, Math.round(((v.hour - w.sprout) / (5.6 * DAY)) * 80))
     if (part > SPROUTS + 0.5) once(v, 'water', 'They water it anyway', 'good', 'watering')
-    if (part > 10.6) once(v, 'odd', 'The flowers near it are dying', 'bad', 'wilting')
-    if (part > 10.3) w.hold = Math.min(1.8, w.hold + 0.04)
+    if (part > SPROUTS + 1.5) once(v, 'odd', 'The flowers near it are dying', 'bad', 'wilting')
+    if (part > SPROUTS + 1.2) w.hold = Math.min(1.8, w.hold + 0.04)
   }
 }
 /** It opens its eyes. */

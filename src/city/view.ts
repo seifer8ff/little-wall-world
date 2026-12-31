@@ -2,6 +2,7 @@ import { hash, noise } from '../core/rng'
 import { H, SIZE, TOP, W, at, inLake, ring, type Cell, type Wonder } from '../wonders/land'
 import { ART, Standing, building, dustcloud } from '../wonders/view'
 import { canvas, css, pic, type Pic } from '../view/art'
+import { cityOf, lotOf } from './golden'
 import { Camera, Glide } from './camera'
 import { SeaView } from './sea-view'
 import { GreenView } from './green-view'
@@ -17,7 +18,7 @@ import { joined, trailKey } from './trails'
 import { hardy } from './wood'
 import { WoodView } from './wood-view'
 import { cover } from './winter'
-import { Crew, canalKey, clearKey, fenceKey, fieldKey, foot, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, potAt, raiseKey, roadKey, shrub, spanKey, storeAt, STORE, storeTiles, type Worker } from './crew'
+import { Crew, canalKey, clearKey, fenceKey, fieldKey, foot, graveKey, houseKey, laneKey, lakeside, lookOf, patchKey, potAt, raiseKey, relayKey, roadKey, shrub, spanKey, storeAt, STORE, storeTiles, type Worker } from './crew'
 import { door, golden, rafts, type Golden } from './layout'
 import { ageOf, DAY, LASTS, LONG, SAND, STONES, crop, depth, famished, hauling, hunger, living, night, progress, blizzard, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
@@ -190,7 +191,7 @@ export class View {
   /** The golden city is planned once the graves are known, so it can go around them. */
   private pave(v: Valley) {
     this.paved = true
-    this.fine = golden(v.seed, v.site, v.standing, v.graves.slice(0, Math.min(v.graves.length, v.yard.length + 5)))
+    this.fine = cityOf(v)
   }
 
   /** The age of water has its own people and its own way of drawing them. */
@@ -220,6 +221,7 @@ export class View {
     const crew = this.crew.now
     if (what === 'house') { const h = v.houses.find((o) => o.plot === Number(n)); return !!h && crew.house(houseKey(h.plot, h.since)) >= 0 }
     if (what === 'field') return crew.has(fieldKey(Number(n), 0))
+    if (what === 'relaid') return !!v.broken?.some(([i, hour]) => hour === Number(n) && crew.has(relayKey(i, hour)))
     if (what === 'joined') return v.houses.slice(0, 4).every((h) => joined(v, h.plot, (key) => crew.has(key)))
     if (what === 'quarry') return v.roads.some((r, k) => crew.has(roadKey(k, r.length - 1)))
     if (what === 'climb') return crew.climbed
@@ -466,7 +468,7 @@ export class View {
     this.dunes.ground(v, now, dt, slow)
     if (v.sand) this.dunes.plants(this.tall)
     this.prints.draw(v, now / 1000)
-    this.snows.ground(v, now, (i) => (this.cover.has(i) && !this.crew.now.has(clearKey(i)) ? ROUGH : inLake(i % W, Math.floor(i / W)) || wet(v, i) || (this.canal.has(i) && this.crew.now.has(canalKey(...this.canal.get(i)!))) ? ICE : LAND))
+    this.snows.ground(v, now, (i) => (this.cover.has(i) && !this.crew.now.has(clearKey(i)) ? ROUGH : this.crew.now.pond(i) || wet(v, i) || (this.canal.has(i) && this.crew.now.has(canalKey(...this.canal.get(i)!))) ? ICE : LAND))
     if (cover(v) > 0.05) for (const [i, art] of this.tall) g.drawImage(pic(art), (i % W) * 16, Math.floor(i / W) * 16)
     this.flames.ground(v, dt)
     const built = progress(v)
@@ -700,7 +702,16 @@ export class View {
       return true
     })
   }
+  /** Where on the screen a house stands. An old one is a little off the grid. */
+  corner(v: Valley, plot: number): [number, number] {
+    const lot = lotOf(v, plot)
+    if (lot) return [Math.round(lot.spot[0] * 16), Math.round(lot.spot[1] * 16) - 2]
+    const { x, y } = v.plots[plot]
+    return [x * 16 + (hash(v.seed, 'dx', at(x, y)) % 7) - 3, y * 16 + (hash(v.seed, 'dy', at(x, y)) % 5) - 2]
+  }
   houseLook(v: Valley, plot: number): string {
+    const lot = lotOf(v, plot)
+    if (lot && !v.magma && !v.polluted) return `T5,${4 + (lot.look % 2)}${lot.look % 3 === 1 ? '@RBrb' : v.sea && lot.look % 3 === 2 ? '@RG' : ''}`
     if (v.magma) return this.magma.look(v, plot)
     if (v.polluted) return this.polluted.roof(v, plot)
     const id = at(v.plots[plot].x, v.plots[plot].y)
@@ -713,11 +724,11 @@ export class View {
     const crew = this.hands(v)
     const built = crew.house(houseKey(h.plot, h.since))
     const p = v.plots[h.plot]
-    if (built < 0 || [[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => crew.golden(at(p.x + a, p.y + b))) || (v.washed.some((o) => o.plot === h.plot && v.hour - o.hour < 4) && !(v.sea && this.sea.crew.holds(v, h.plot)))) return
+    const lot = lotOf(v, h.plot)
+    if (built < 0 || (!lot && [[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => crew.golden(at(p.x + a, p.y + b)))) || (v.washed.some((o) => o.plot === h.plot && v.hour - o.hour < 4) && !(v.sea && this.sea.crew.holds(v, h.plot)))) return
     const still = !!v.sea && v.washed.some((o) => o.plot === h.plot && v.hour - o.hour < 4)
     const id = at(p.x, p.y)
-    const x = p.x * 16 + (hash(v.seed, 'dx', id) % 7) - 3
-    const y = p.y * 16 + (hash(v.seed, 'dy', id) % 5) - 2
+    const [x, y] = this.corner(v, h.plot)
     const plain = this.houseLook(v, h.plot)
     const fresh = Math.min((v.hour - h.since) / DAY, built)
     if (this.ruins.has(h.plot) && !h.worn && crew.has(h.mended ? roofKey(h.plot, h.mended) : patchKey(h.plot, v.again))) this.ruins.delete(h.plot)
@@ -979,15 +990,15 @@ export class View {
     const g = this.g
     const crew = this.crew.now
     this.fine.things.forEach((o, n) => {
-      const big = o.what === 'house' || o.what === 'palace'
+      if (o.what === 'house') return
+      const big = o.what === 'palace'
       const fresh = big ? crew.house(raiseKey(n)) : crew.golden(at(o.x, o.y)) ? 1 : -1
       if (fresh < 0) return
       const [x, y] = [o.x * 16, o.y * 16]
       const tile = at(o.x, Math.min(H - 1, o.y + (big ? 1 : 0)))
       const add = (name: string, a: number, b: number, z = 1) => queue.push({ y: b + 16 * z - 1, draw: () => this.sink(v, tile, a, b, 16 * z, 16 * z, () => g.drawImage(pic(name), a, b, 16 * z, 16 * z)) })
-      if (big && fresh >= 1 && this.lit(n * 7 + 3)) this.lamp(x + (o.what === 'house' ? 16 : 24), y + 24, o.what === 'house' ? 30 : 40, 0.8)
-      if (o.what === 'house') add(fresh < 0.5 ? 'T6,28' : fresh < 1 ? 'T2,2' : `T5,${4 + (o.look % 2)}${o.look === 1 ? '@RBrb' : ''}`, x, y - 2, 2)
-      else if (o.what === 'palace') {
+      if (big && fresh >= 1 && this.lit(n * 7 + 3)) this.lamp(x + 24, y + 24, 40, 0.8)
+      if (o.what === 'palace') {
         if (fresh < 1) { add('T6,28', x, y + 16); add('T7,28', x + 16, y + 16); add('T6,28', x + 32, y + 16) }
         else queue.push({ y: y + 31, draw: () => this.sink(v, tile, x, y, 48, 32, () => { for (let b = 0; b < 2; b++) for (let a = 0; a < 3; a++) g.drawImage(pic(`T${6 + a},${14 + b}`), x + a * 16, y + b * 16) }) })
       } else if (o.what === 'gate') return

@@ -1,3 +1,4 @@
+import { doorOf, lotOf } from './golden'
 import { raging } from './blaze'
 import { noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
@@ -20,7 +21,6 @@ export const paneKey = (room: number, k: number) => `n${room}:${k}`
 export const joinKey = (room: number) => `j${room}`
 export const runKey = (room: number, k: number) => `u${room}:${k}`
 export const plankKey = (room: number, k: number) => `b${room}:${k}`
-export const homeKey = (room: number, k: number) => `g${room}:${k}`
 export const bedKey = (room: number, k: number) => `v${room}:${k}`
 export const raftKey = (k: number) => `z${k}`
 export const lampKey = (k: number) => `l${k}`
@@ -137,7 +137,6 @@ export class Glaziers extends Walkers {
   protected most(v: Valley): number { return v.phase === 'gold' || v.phase === 'flood' ? 36 : v.phase === 'after' ? 28 : 30 }
   /** Nobody idles on a doorstep that's out in it, if there's a better one. */
   protected doors(v: Valley): Cell[] { const all = super.doors(v); const good = all.filter((c) => !this.foul[at(...c)]); return good.length ? good : all }
-  protected extra(): Cell[] { return this.plan.rooms.flatMap((r, k) => r.homes.flatMap(([x, y], n): Cell[] => (this.done.has(homeKey(k, n)) ? [[x, Math.min(H - 1, y + 2)]] : []))) }
   /** Before there's a cabin, beside the spring. */
   protected shelter(): Cell[] { return SIDES.map(([a, b]): Cell => [this.plan.pot[0] + a, this.plan.pot[1] + b]).filter(([x, y]) => x >= 0 && x < W && y < H && this.foot[at(x, y)]) }
   /** Nobody goes back to the houses outside once they've moved in under the glass. */
@@ -204,7 +203,6 @@ export class Glaziers extends Walkers {
     if (this.done.has(KILN)) foot[at(...plan.kiln)] = 0
     const wall = ([x, y]: Cell) => { for (const [a, b] of HOUSE) foot[at(x + a, y + b)] = 0 }
     for (const h of v.houses) if (this.house(houseKey(h.plot, h.since)) === 1) wall([v.plots[h.plot].x, v.plots[h.plot].y])
-    plan.rooms.forEach((r, k) => r.homes.forEach((c, n) => { if (this.done.has(homeKey(k, n))) wall(c) }))
     if (p.flows.length) {
       const [now, soon] = [lava(v, this.soft).hot, lava(v, this.soft + 2.5).hot]
       for (let i = TOP * W; i < N; i++) { if (now[i] >= 0) hot[i] = 1; if (now[i] >= 0 || soon[i] >= 0) foot[i] = 0 }
@@ -366,7 +364,7 @@ export class Glaziers extends Walkers {
     const golden = v.phase !== 'grow' && v.phase !== 'build'
     if (p.drains === null && v.phase === 'after') { some(this.rafts.map((c, k) => ['raft', raftKey(k), c, 0.6]), 8); if (!past) return out }
     const graves = () => v.yard.forEach((_, k) => add('grave', graveKey(k), v.graves[k], 1))
-    if (p.hole && (past ? v.hour > p.hole.hour + 26 : this.soft > p.hole.hour + 3)) add('mend', mendKey(p.hole.hour), this.foot2([p.hole.x, p.hole.y], 0), 3)
+    if (p.hole && (past ? v.hour > p.hole.hour + 26 : this.soft > p.hole.hour + 3)) add('mend', mendKey(p.hole.hour), this.foot2([p.hole.x, p.hole.y], p.hole.part), 3)
     if (v.phase === 'flood' && !past) return out
     if (famished(v) && !past) { graves(); return out }
     if ((raging(v) || choking(v) > 0.4) && !past) return out
@@ -374,6 +372,7 @@ export class Glaziers extends Walkers {
     if (v.fell !== null) some(v.rubble.slice(0, golden ? v.rubble.length : cleared(v)).map((c) => ['clear', clearKey(at(...c)), c, 0.5]), 7)
     if (v.phase !== 'grow') v.roads.forEach((r, n) => some(r.map((c, k) => ['road', roadKey(n, k), c, 0.4]), 4))
     for (const h of v.houses) {
+      if (lotOf(v, h.plot)) continue
       if (h.mended) add('patch', roofKey(h.plot, h.mended), [v.plots[h.plot].x, Math.min(H - 1, v.plots[h.plot].y + 2)], 2.5, true)
       const q = v.plots[h.plot]
       const door: Cell = [q.x, Math.min(H - 1, q.y + 2)]
@@ -407,7 +406,7 @@ export class Glaziers extends Walkers {
       if (!past && !this.joined(k)) return
       some(this.planks[k].map((n) => ['bridge', plankKey(k, n), r.run[n], 0.5]), 4)
       some(r.run.map((c, n) => ['dig', runKey(k, n), c, 0.4]), 6)
-      r.homes.forEach(([x, y], n) => add('raise', homeKey(k, n), [x, Math.min(H - 1, y + 2)], 3, true))
+      for (const h of v.houses) { const lot = lotOf(v, h.plot); if (lot && r.homes.some(([x, y]) => x === lot.x && y === lot.y)) add('raise', houseKey(h.plot, h.since), doorOf(v, h.plot), 3, true) }
       if (k === this.plan.rooms.length - 1) some(this.posts.map((c, n) => ['lantern', lampKey(n), c, 0.5]), 3)
       some(r.bed.map((c, n) => ['field', bedKey(k, n), c, 0.8]), 2)
     })

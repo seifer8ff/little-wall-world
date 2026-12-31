@@ -155,13 +155,24 @@ Sixteen days go by in the valley for each real one, so every real day is two yea
 | Famine | 19 hours |
 | Fever | 22 hours |
 | Clearing the fallen wonder | A day |
-| Golden age | 4 days |
+| Golden age | A day and a half |
 | A life | 12 days |
-| An age | About 2 weeks |
+| An age | Six to seven days |
 
 - `HOUR_MS` in `real.ts` sets the speed of everything. `LONG` in `sim.ts` stretches only the slow things: lives, growth, the pyramid and the golden age.
 - Work takes longer here than in the sped-up copy. A house takes about 20 minutes, and rubble several minutes a tile. Between jobs, people hoe the fields and gather beside the lake.
 - When the page opens, it runs through whatever was missed before it shows anything.
+
+## Golden ages
+
+A golden age lasts a day and a half, and nothing about it is safe.
+
+- **For the first half day nothing goes wrong,** so the city can be seen going up. The avenues, houses and gardens around the pyramid are all there by then. The islands, canals and bubbles of later ages go on being added.
+- **Then the weather and the trouble of that age come as they always do:** wind and drifting sand, snow, fever, fires, high water, waterspouts, lava, broken panes. One big thing at most, and a few small ones. In the last days they come closer together, and some of it is never mended.
+- **A golden house is a house like any other.** `golden.ts` gives each one a plot when the wonder is finished, so it burns, floods, falls in and is built again by the same rules as every house before it. The old town's houses are marked as `left` and taken down.
+- **Ground can be lost too.** High water lifts the paving, and storms and waves tear pieces out of the garden islands. `broken` keeps what was torn up and when, and the people lay it again tile by tile. Sand lies on the avenues until somebody sweeps it off.
+- **About a third of the houses can be gone at once,** and never more than that by much. While more than a fifth of them are missing, nothing new happens. Nobody goes hungry, and the wonder itself is never harmed.
+- **When there's nothing to mend,** people look after the gardens and walk the avenues, and in the evening they gather at the foot of the pyramid.
 
 ## One world for everyone
 
@@ -302,6 +313,7 @@ It starts close on the first two people, steps back to watch the sand blow in, a
 
 - `src/city/sim.ts` runs the valley an hour at a time and knows nothing about drawing. The same seed always tells the same story.
 - `src/city/layout.ts` decides where things go: houses, footpaths, graves, and the golden city.
+- `src/city/golden.ts` turns the golden city's houses into real ones, and keeps track of what has to be built again.
 - `src/city/trails.ts` decides where footpaths go, and `src/city/wood.ts` which trees are cut.
 - `src/city/crew.ts` holds the people you see working. Nothing is shown as built until one of them has done it.
 - `src/city/walkers.ts` is what the people of the ages of magma, poison and trees share, and `src/city/land-view.ts` how their land is drawn. `diggers.ts`, `glaziers.ts` and `wardens.ts`, and `magma-view.ts`, `polluted-view.ts` and `green-view.ts`, add only what's different.

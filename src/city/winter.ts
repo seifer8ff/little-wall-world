@@ -5,8 +5,9 @@ import { WALLED, YEAR, frost, planOf as greenPlan } from './green'
 import { planOf as magmaPlan } from './magma'
 import { planOf as pollutedPlan } from './polluted'
 import { fortsOf, within } from './fort'
+import { paved } from './golden'
 import { planOf as seaPlan } from './sea'
-import { DAY, crop, living, once, say, snow, sow, troubled, type House, type Valley } from './sim'
+import { DAY, ageOf, crop, living, once, say, snow, sow, troubled, type House, type Valley } from './sim'
 
 /**
  * Winter, the same in every age: snow lies on everything, people keep fires
@@ -72,6 +73,8 @@ export function flurry(v: Valley, gentle: boolean, deadly = false, wait = false)
 /** Tiles somebody has plans for, or that nothing can stand on. */
 export function taken(v: Valley): Uint8Array {
   const out = fireproof(v)
+  // In the golden city only the lawns are free.
+  if (v.phase === 'gold' && ageOf(v) === 'land') for (let i = TOP * W; i < N; i++) if ((paved(v, i) ?? 'lawn') !== 'lawn') out[i] = 1
   const take = (x: number, y: number) => { if (x >= 0 && x < W && y >= TOP && y < H) out[at(x, y)] = 1 }
   const block = (x: number, y: number) => { for (let b = 0; b < 3; b++) for (let a = 0; a < 2; a++) take(x + a, y + b) }
   for (const h of v.houses) { const p = v.plots[h.plot]; block(p.x, p.y); for (const o of p.yard) take(o.x, o.y) }

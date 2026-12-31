@@ -1,10 +1,11 @@
 import { hash, noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
-import { DRAWN, canvas, css, pic, type Pic } from '../view/art'
+import { DRAWN, canvas, pic, type Pic } from '../view/art'
+import { lotOf } from './golden'
 import { rim } from './bubble'
 import { Shell, portrait, shattered, type Gap } from './bubble-view'
 import { clearKey, fieldKey, houseKey } from './crew'
-import { Glaziers, KILN, WALL, bedKey, homeKey, lampKey, mendKey, plankKey, plantKey, raftKey, roofKey, runKey } from './glaziers'
+import { Glaziers, KILN, WALL, bedKey, lampKey, mendKey, plankKey, plantKey, raftKey, roofKey, runKey } from './glaziers'
 import { Giant, geyser } from './jets'
 import { GH, GW, LandView, N, PH, PW, cloud, mix, mountains, pack, seg, smooth, type Queue, type RGB } from './land-view'
 import { lava } from './magma'
@@ -163,7 +164,7 @@ export class PollutedView extends LandView<Glaziers> {
     const edge = spring ? Math.max(0, Math.min(1, near + 1)) * Math.max(0, 1 - (1.02 - this.out[k]) * 2.6) * Math.max(0, Math.min(1, 1 - (progress(v) - WALL) * 5)) : near < 0 ? Math.max(0, 1 + near / 1.8) : 0
     return Math.max(edge, ill, this.burnt * 0.8)
   }
-  roof(v: Valley, plot: number) { return ROOFS[plot ? hash(v.seed, 'roof', plot) % 4 : 0] }
+  roof(v: Valley, plot: number) { const lot = lotOf(v, plot); return ROOFS[lot ? lot.look % 4 : plot ? hash(v.seed, 'roof', plot) % 4 : 0] }
 
   /** How dry the patch here is, from 0 to 1. */
   private ailing(x: number, y: number): number {
@@ -221,7 +222,7 @@ export class PollutedView extends LandView<Glaziers> {
     }
   }
   /** Lines running out from the hole, and pieces lying where they fell. */
-  private cracks(h: { x: number; y: number; hour: number }) {
+  private cracks(h: { x: number; y: number; hour: number; low: number }) {
     const g = this.view.g
     g.fillStyle = 'rgba(255,255,255,.85)'
     for (let k = 0; k < 9; k++) {
@@ -229,7 +230,7 @@ export class PollutedView extends LandView<Glaziers> {
       let [x, y] = [h.x + Math.cos(a) * 1.2, h.y + Math.sin(a) * 1.1]
       for (let q = 0; q < 16; q++) { if (q % 5 === 0) a += (noise('crack', k, q) - 0.5) * 1.2; x += Math.cos(a) * 0.09; y += Math.sin(a) * 0.09; if (this.main.over(x, y)) g.fillRect(Math.round(x * 16), Math.round(y * 16), 1, 1) }
     }
-    const low = this.plan.bubble.lobes[0].y
+    const { low } = h
     g.fillStyle = 'rgba(214,234,246,.8)'
     for (let k = 0; k < 8; k++) { const [x, y, z] = [(h.x + (noise('sx', k, h.hour) - 0.5) * 3) * 16, (low + 0.4 + noise('sy', k, h.hour) * 1.5) * 16, 2 + (k % 3)]; for (let b = 0; b < z; b++) g.fillRect(Math.round(x), Math.round(y) + b, b + 1, 1) }
   }
@@ -325,7 +326,7 @@ export class PollutedView extends LandView<Glaziers> {
       const far = poison(v, x + 0.5, y + 0.5, hour, this.arrives[(y * 8 + 4) * GW + x * 8 + 4])
       const held = tended.find((s) => Math.hypot(x + 0.5 - s.x, (y + 0.5 - s.y) * 1.35) < s.reach! + 1.6)
       let key = this.brink.has(i) ? `B${far > 0}${front((y * 8 + 4) * GW + x * 8 + 4)}` : far > 1.6 ? 'F' : far < -2.4 ? 'C' : `E${Math.floor(hour / 1.5)}`
-      if (hole && Math.abs(x + 0.5 - p.hole!.x) < 3.4 && Math.abs(y - plan.bubble.lobes[0].y) < 3.4) key = `H${hole}`
+      if (hole && Math.abs(x + 0.5 - p.hole!.x) < 3.4 && Math.abs(y - p.hole!.low) < 3.4) key = `H${hole}`
       if (key[0] !== 'F') key += `a${Math.round(this.parched((y * 8 + 4) * GW + x * 8 + 4) * 8)}`
       if (held) key += `q${held.reach!.toFixed(1)}`
       if (key[0] !== 'F') for (const o of greens) if (Math.hypot(x + 0.5 - o.x - 0.5, (y - o.y) * 1.35) < o.reach + 1) key += `g${Math.round(o.wilt * 10)}`
@@ -363,7 +364,7 @@ export class PollutedView extends LandView<Glaziers> {
         continue
       }
       let foul = sure ? dirty : poison(v, x, y, hour, this.arrives[k]) > 0
-      if (hole && !foul && Math.hypot(x - p.hole!.x, (y - l.y - 0.8) * 1.5) + (smooth('spill', x, y, 0.8) - 0.5) * 0.9 < 2.5 * hole) foul = true
+      if (hole && !foul && Math.hypot(x - p.hole!.x, (y - p.hole!.low - 0.8) * 1.5) + (smooth('spill', x, y, 0.8) - 0.5) * 0.9 < 2.5 * hole) foul = true
       const trod = mySteps.find((s) => seg(x, y, s[0], s[1], s[2], s[3]) < s[5] + (noise('tr', a >> 1, b >> 1) - 0.5) * 0.12)
       if (foul) {
         const e = Math.abs(((((smooth('rg', x, y, 2.4) * 4.6 + hash('rgx', tx >> 2) % 1) % 1) + 1) % 1) - 0.5) * 2
@@ -608,23 +609,10 @@ export class PollutedView extends LandView<Glaziers> {
   }
   /** A roof seen through the water. */
   private drowned(queue: Queue, x: number, y: number) { const g = this.view.g; queue.push({ y: 1, draw: () => { g.globalAlpha = 0.34; g.drawImage(pic('T5,4@OBYBRbrb'), x * 16, y * 16, 32, 32); g.globalAlpha = 1 } }) }
-  /** The houses in the rooms, planks, rafts, and lanterns along the lanes. */
+  /** Planks, rafts, and lanterns along the lanes. */
   private rooms(v: Valley, queue: Queue) {
     const { view, crew, plan } = this
     const g = view.g
-    plan.rooms.forEach((r, k) => r.homes.forEach(([x, y], n) => {
-      const up = crew.house(homeKey(k, n))
-      if (up < 0) return
-      if (pooled(v, x, y + 1)) { this.drowned(queue, x, y); return }
-      const lit = up === 1 && view.dark > 0.2 && view.lit(hash('home', k, n) % 997)
-      if (lit) view.lamp(x * 16 + 16, y * 16 + 26, 34, 0.8)
-      queue.push({ y: y * 16 + 31, draw: () => {
-        g.fillStyle = 'rgba(4,3,3,.28)'
-        g.fillRect(x * 16 + 2, y * 16 + 28, 30, 5)
-        g.drawImage(pic(up < 0.5 ? 'T6,28' : up < 1 ? 'T2,2' : ROOFS[(k * 2 + n + 1) % 4]), x * 16, y * 16, 32, 32)
-        if (lit) { g.fillStyle = css('O'); g.fillRect(x * 16 + 10, y * 16 + 20, 11, 8); g.fillStyle = css('S'); g.fillRect(x * 16 + 12, y * 16 + 22, 7, 6) }
-      } })
-    }))
     // Seedlings, until the grass has spread over them.
     v.polluted!.patches?.forEach((o, k) => { if (o.planted !== null && o.reach < 2.4) seedbed(v, k).forEach(([x, y], n) => { if (crew.has(plantKey(k, o.planted!, n))) queue.push({ y: y * 16 + 12, draw: () => { g.fillStyle = 'rgb(84,60,44)'; g.fillRect(x * 16 + 2, y * 16 + 9, 12, 5); g.fillStyle = 'rgb(62,44,34)'; g.fillRect(x * 16 + 4, y * 16 + 12, 9, 2); g.drawImage(pic('=seedling'), x * 16, y * 16 - 2) } }) }) })
     crew.rafts.forEach(([x, y], k) => { if (crew.has(raftKey(k))) queue.push({ y: y * 16 + 1, draw: () => { g.fillStyle = 'rgba(8,12,40,.55)'; g.fillRect(x * 16, y * 16 + 14, 16, 4); g.drawImage(pic('T4,26'), x * 16, y * 16) } }) })

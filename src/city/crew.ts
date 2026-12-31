@@ -7,6 +7,7 @@ import { planOf as magmaPlan } from './magma'
 import { planOf as pollutedPlan } from './polluted'
 import { raging } from './blaze'
 import { Brigade, type Hand, type Ways } from './brigade'
+import { lotOf } from './golden'
 import { Snowfolk } from './snowfolk'
 import { OPEN as GROUND, PATH, way } from './steps'
 import { Footing, laying } from './trails'
@@ -90,7 +91,8 @@ export class Crew {
   readonly woodfolk: Woodfolk<Worker> = new Woodfolk<Worker>(this.ways)
   readonly snowfolk: Snowfolk<Worker> = new Snowfolk<Worker>(this.ways, this.woodfolk)
   private now: Valley | null = null
-  private pond(i: number) { return inLake(i % W, Math.floor(i / W)) || this.water.has(i) }
+  /** Is there water here, besides what a flood brings? */
+  pond(i: number) { return inLake(i % W, Math.floor(i / W)) || this.water.has(i) }
   /** They leave their work as it is. A house half built stays half built. */
   private leave(w: Worker) {
     w.chore = w.timber = undefined
@@ -155,8 +157,11 @@ export class Crew {
   golden(i: number) { return this.laid.has(i) }
 
   /** The golden city, stretch by stretch. A house goes up once all the ground under it is laid. */
-  private renewal(v: Valley, g: Golden): Job[] {
-    const out: Job[] = []
+  private renewal(v: Valley, g: Golden, past = false): Job[] {
+    const out: Job[] = this.shovel(v)
+    this.undo(v)
+    // Nobody builds while something burns.
+    if (raging(v) && !past) return out
     if (this.ramp > 0) out.push({ key: `q${Math.ceil(this.ramp * LAYERS)}`, ...foot(v), takes: 1.4, dust: true, what: 'level' })
     v.yard.forEach((_, k) => { if (!this.done.has(graveKey(k))) out.push({ key: graveKey(k), x: v.graves[k][0], y: v.graves[k][1], takes: 0.9, dust: true, what: 'grave' }) })
     for (let i = 0; i < g.ring.length; i++) if (g.tiles[i] && v.rings > g.ring[i] + 0.5 && (g.ring[i] === 0 || given(v.standing, i % W, Math.floor(i / W)))) this.laid.add(i)
@@ -164,12 +169,25 @@ export class Crew {
       if (s.ring > v.rings || this.done.has(`s${n}`)) return
       out.push({ key: `s${n}`, x: s.cells[0][0], y: s.cells[0][1], takes: 0, dust: true, what: 'lay', cells: s.cells })
     })
-    g.things.forEach((o, n) => {
-      if ((o.what !== 'house' && o.what !== 'palace') || this.done.has(raiseKey(n))) return
-      const w = o.what === 'house' ? 2 : 3
-      for (let k = 0; k < w * 2; k++) if (!this.laid.has(at(o.x + (k % w), o.y + Math.floor(k / w)))) return
-      out.push({ key: raiseKey(n), x: o.x, y: Math.min(H - 1, o.y + 2), takes: 3, dust: false, what: 'raise' })
-    })
+    for (const [i, hour] of v.broken ?? []) if (!this.laid.has(i) && !this.done.has(relayKey(i, hour))) out.push({ key: relayKey(i, hour), x: i % W, y: Math.floor(i / W), takes: 0, dust: true, what: 'lay', cells: [[i % W, Math.floor(i / W)]] })
+    const raise = (key: string, x: number, y: number, w: number) => {
+      if (this.done.has(key)) return
+      for (let k = 0; k < w * 2; k++) if (!this.laid.has(at(x + (k % w), y + Math.floor(k / w)))) return
+      out.push({ key, x, y: Math.min(H - 1, y + 2), takes: 3, dust: false, what: 'raise' })
+    }
+    g.things.forEach((o, n) => { if (o.what === 'palace') raise(raiseKey(n), o.x, o.y, 3) })
+    for (const h of v.houses) if (lotOf(v, h.plot)) raise(houseKey(h.plot, h.since), v.plots[h.plot].x, v.plots[h.plot].y, 2)
+    return out
+  }
+  /** What the water tore up is gone until somebody has laid it again. */
+  private undo(v: Valley) { for (const [i, hour] of v.broken ?? []) if (!this.done.has(tornKey(i, hour))) { this.done.add(tornKey(i, hour)); this.laid.delete(i) } }
+  /** Whoever is under the sand comes first, and then the sand itself. */
+  private shovel(v: Valley): Job[] {
+    const s = v.sand
+    const out: Job[] = []
+    if (!s) return out
+    if (s.under) { const { i, hour } = s.under; for (const [k, [x, y]] of beside(v, i).entries()) if (!this.done.has(rescueKey(hour, k))) out.push({ key: rescueKey(hour, k), x, y, takes: 2.4, dust: true, what: 'rescue' }) }
+    for (const o of s.dug) { const cells = o.cells.filter((c) => !this.done.has(digKey(at(...c), o.hour))); if (cells.length) out.push({ key: `d${o.hour}:${at(...o.cells[0])}`, x: cells[0][0], y: cells[0][1], takes: 0, dust: true, what: 'dig', cells, hour: o.hour }) }
     return out
   }
   /** How far along a house looks, from 0 to 1, or -1 if nobody has started. */
@@ -194,8 +212,8 @@ export class Crew {
       for (let k = 0, open = 0; k < cells.length && k < upTo && open < gangs; k++) if (!under.has(at(...cells[k])) && add(what, key(k), cells[k], takes)) open++
     }
     const s = v.sand
-    // Whoever is under it comes before everything.
-    if (s?.under) { const { i, hour } = s.under; for (const [k, c] of beside(v, i).entries()) add('rescue', rescueKey(hour, k), c, 2.4) }
+    const sand = this.shovel(v)
+    out.push(...sand.filter((j) => j.what === 'rescue'))
     // Nobody has the strength to build, or the time while something burns. They still bury their dead.
     if ((famished(v) || raging(v)) && !past) { v.yard.forEach((_, k) => add('grave', graveKey(k), v.graves[k], 0.9)); return out }
     for (const h of v.houses) {
@@ -206,7 +224,7 @@ export class Crew {
       if (!h.worn && !this.done.has(patchKey(h.plot, v.again)) && v.again) add('patch', patchKey(h.plot, v.again), door(p), 2)
     }
     if (s) {
-      for (const o of s.dug) { const cells = o.cells.filter((c) => !this.done.has(digKey(at(...c), o.hour))); if (cells.length) out.push({ key: `d${o.hour}:${at(...o.cells[0])}`, x: cells[0][0], y: cells[0][1], takes: 0, dust: true, what: 'dig', cells, hour: o.hour }) }
+      out.push(...sand.filter((j) => j.what === 'dig'))
       s.fences.forEach((f, n) => { line('fence', (k) => fenceKey(n, k), f.cells, 9, 0.9); if (past || this.done.has(fenceKey(n, f.cells.length - 1))) line('palm', (k) => palmKey(n, k), f.palms, 9, 0.8) })
     }
     let open = 0
@@ -242,7 +260,7 @@ export class Crew {
       if (hunger(v) > 0.3) { const wild = this.wild(v); for (const c of wild.slice(0, Math.round(wild.length * hunger(v) * 0.6))) this.picked.add(at(...c)) }
       for (const w of this.workers) w.load = undefined
     }
-    if (golden) for (let more = this.renewal(v, golden); more.length; more = this.renewal(v, golden)) for (const j of more) this.finish(j)
+    if (golden) for (let more = this.renewal(v, golden, true); more.length; more = this.renewal(v, golden, true)) for (const j of more) this.finish(j)
     for (let more = this.wanted(v, true); more.length; more = this.wanted(v, true)) for (const j of more) { this.done.add(j.key); if (j.what === 'clear' || j.what === 'dig') for (const c of j.cells!) this.tread(j, c) }
     if (jump) { this.now = v; this.snowfolk.skip(v); this.woodfolk.skip(v) }
     this.waiting.clear()
@@ -353,7 +371,7 @@ export class Crew {
   }
 
   /** Houses somebody has finished building. */
-  private built(v: Valley) { return v.houses.filter((h) => !(h.burning !== undefined && v.blaze) && this.done.has(houseKey(h.plot, h.since))) }
+  private built(v: Valley) { return v.houses.filter((h) => h.left === undefined && !(h.burning !== undefined && v.blaze) && this.done.has(houseKey(h.plot, h.since))) }
   private roofs = 0
 
   /** Is this person in bed? Everyone goes at a time of their own, and a few sit up by the fire. */
@@ -390,7 +408,14 @@ export class Crew {
       // Nothing left to build just now, so they enjoy it.
       if (!this.jobs.some((j) => !this.taken.has(j.key) && !this.done.has(j.key))) {
         const walks = golden.tiles.flatMap((t, i): Cell[] => ((t === 'avenue' || t === 'plaza' || t === 'bridge') && golden.ring[i] && this.laid.has(i) ? [[i % W, Math.floor(i / W)]] : []))
-        go('forage', walks, 1 + luck * 3, false)
+        const hour = v.hour % DAY
+        // In the evening they come together at the foot of the pyramid. By day there are gardens to see to.
+        const square = hour >= 19 && hour < 23 ? walks.filter(([x, y]) => ring(v.site, x, y) < 4) : []
+        const beds = golden.tiles.flatMap((t, i): Cell[] => ((t === 'lawn' || t === 'field') && this.laid.has(i) ? [[i % W, Math.floor(i / W)]] : []))
+        const slow = this.slow > 1 ? 8 : 1
+        if (square.length) go('queue', square, (2 + luck * 5) * slow, false)
+        else if (luck < 0.45 && beds.length && !w.ill) go('tend', beds, (1.5 + luck * 4) * slow, true)
+        else go('forage', walks, 1 + luck * 3, false)
         return
       }
     }
@@ -402,7 +427,7 @@ export class Crew {
       w.busy = 0.2
       return
     }
-    if (!w.load && !golden && (this.snowfolk.take(v, w) || this.woodfolk.take(v, w))) return
+    if (!w.load && (this.snowfolk.take(v, w) || (!golden && this.woodfolk.take(v, w)))) return
     // A roof comes before anything else, while there are only a few of them.
     const roof = this.workers.length < 4 && !w.load && this.jobs.some((j) => j.what === 'house' && !this.taken.has(j.key) && !this.done.has(j.key))
     if (!roof && (!golden || this.stock || w.load) && (this.dark < 0.6 || w.load) && this.larder(v, w)) return
@@ -458,10 +483,12 @@ export class Crew {
     this.alarm = !!v.blaze || v.houses.some((h) => h.burning !== undefined)
     this.now = v
     this.brigade.slow = this.slow
-    if (v.phase === 'grow' || v.phase === 'build') {
+    if (v.phase !== 'flood' && v.phase !== 'after') {
       this.brigade.look(v, dt)
       this.snowfolk.slow = this.slow
       this.snowfolk.look(v, dt, v.hour, this.dark)
+    }
+    if (v.phase === 'grow' || v.phase === 'build') {
       this.woodfolk.slow = this.slow
       this.woodfolk.look(v, dt, v.hour, this.dark)
     }
@@ -969,3 +996,6 @@ const rescueKey = (hour: number, k: number) => `u${hour}:${k}`
 export const canalKey = (n: number, k: number) => `c${n}:${k}`
 /** A house or palace of the golden city. */
 export const raiseKey = (n: number) => `g${n}`
+/** Golden ground torn up in this hour, and laid again. */
+export const tornKey = (i: number, hour: number) => `torn${i}:${hour}`
+export const relayKey = (i: number, hour: number) => `relay${i}:${hour}`

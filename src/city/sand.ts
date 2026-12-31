@@ -1,8 +1,9 @@
 import { noise, span } from '../core/rng'
 import { H, SIZE, TOP, W, at, inLake, type Cell } from '../wonders/land'
 import { raging } from './blaze'
+import { paved } from './golden'
 import { door, inside } from './layout'
-import { DAY, LONG, SAND, famished, living, once, roll, say, sow, stormy, wet, years, bury, type Farm, type Valley } from './sim'
+import { DAY, LONG, SAND, famished, living, once, rehome, roll, say, sow, stormy, wet, years, bury, type Farm, type Valley } from './sim'
 import { taken } from './winter'
 
 /**
@@ -104,8 +105,10 @@ function sway(seed: number, id: string, x: number, t: number) {
 }
 const wall = new Uint8Array(N)
 const FENCE = 2
-/** Whatever stands in its way. */
+/** Whatever stands in its way, and the water it sinks in. */
 function survey(v: Valley) {
+  const sea = Uint8Array.from({ length: W * H }, (_, i) => (inLake(i % W, Math.floor(i / W)) || (v.phase === 'gold' && /moat|pool|bridge/.test(paved(v, i) ?? '')) ? 1 : 0))
+  for (let i = 0; i < N; i++) water[i] = sea[tileOf(i)]
   wall.fill(0)
   const box = (x: number, y: number, w: number, h: number, kind = 1) => { for (let b = Math.max(0, y); b < Math.min(ROWS, y + h); b++) for (let a = Math.max(0, x); a < Math.min(COLS, x + w); a++) wall[b * COLS + a] = kind }
   for (const h of v.houses) { const p = v.plots[h.plot]; box(p.x * 8 + 2, (p.y - TOP) * 8 + 8, 12, 7) }
@@ -126,6 +129,7 @@ function stir(v: Valley, work: () => void) {
   survey(v)
   if (whose !== s) for (let i = 0; i < N; i++) h[i] = s.h[i]
   whose = s
+  if (v.phase === 'gold') for (let i = 0; i < N; i++) if (water[i]) h[i] = 0
   work()
   for (let i = 0; i < N; i++) s.h[i] = h[i]
   depths.delete(s)
@@ -153,7 +157,8 @@ function slide(i: number, R: () => number) {
     i = to
   }
 }
-const water = Uint8Array.from({ length: N }, (_, i) => (inLake((i % COLS) >> 3, (Math.floor(i / COLS) >> 3) + TOP) ? 1 : 0))
+const tileOf = (i: number) => ((Math.floor(i / COLS) >> 3) + TOP) * W + ((i % COLS) >> 3)
+const water = new Uint8Array(N)
 const settle = (i: number, R: () => number) => { if (!water[i] && !wall[i]) { h[i]++; slide(i, R) } }
 /** Every block with sand on it. */
 const sandy = new Int32Array(N)
@@ -242,6 +247,7 @@ function tended(v: Valley): Care[] {
   const add = (c: Cell, order: number, most: number) => { if (inside(...c) && !inLake(...c) && !out.has(at(...c))) out.set(at(...c), { i: at(...c), order, most }) }
   const s = v.sand!
   if (s.siege) for (const c of front(v, s.siege.plot)) add(c, 0, s.siege.lost ? 99 : 1.2)
+  if (v.phase === 'gold') for (let i = TOP * W; i < W * H; i++) { const what = paved(v, i); if (what) add([i % W, Math.floor(i / W)], what === 'avenue' || what === 'plaza' ? 3 : 5, what === 'avenue' || what === 'plaza' ? 0.9 : 1.8) }
   v.canals.forEach((c, n) => c.slice(0, v.dug[n]).forEach((t) => add(t, 1, 1.4)))
   for (const h of v.houses) if (!h.worn) { const [x, y] = door(v.plots[h.plot]); add([x, y], 2, 1); add([x + 1, y], 2, 1.6) }
   for (const t of v.trails ?? []) for (const c of t.cells) add(c, 3, 1.3)
@@ -328,8 +334,7 @@ function besiege(v: Valley) {
     s.siege = null
     if (!o.lost) { say(v, 'They dig the house free', 'good', `dug:${o.hour}`); return }
     v.houses = v.houses.filter((q) => q !== h)
-    const rest = v.houses.filter((q) => !q.worn && q.burning === undefined)
-    living(v).filter((p) => p.home === o.plot).forEach((p, k) => { if (rest.length) p.home = rest[k % rest.length].plot })
+    rehome(v, [o.plot])
     s.lost.push({ plot: o.plot, hour: v.hour })
     say(v, 'They leave a house to the sand', 'sad')
     return
@@ -340,7 +345,7 @@ function besiege(v: Valley) {
   const hit = v.houses.filter((h) => h.plot && !h.worn && h.burning === undefined && lone(h.plot) < 4 && front(v, h.plot).some((c) => deep[at(...c)] > 7)).sort((a, b) => lone(a.plot) - lone(b.plot))[0]
   const last = s.lost[s.lost.length - 1]
   if (!hit || roll(v, 'dune') > 0.45) return
-  s.siege = { plot: hit.plot, hour: v.hour, lost: v.houses.length > 9 && (!last || v.hour - last.hour > 16 * DAY) && roll(v, 'leave') < 0.5 }
+  s.siege = { plot: hit.plot, hour: v.hour, lost: v.phase !== 'gold' && v.houses.length > 9 && (!last || v.hour - last.hour > 16 * DAY) && roll(v, 'leave') < 0.5 }
   say(v, 'A dune reaches a house', 'bad')
 }
 /** A storm sometimes catches somebody outside. */
@@ -395,7 +400,7 @@ function smother(v: Valley) {
   })
   if (v.storm) {
     const shut = v.canals.some((_, n) => clogged(v, n) < 999)
-    if (shut) once(v, `clog${v.storm.from}`, 'Sand chokes the canal', 'bad', 'clogged')
+    if (v.phase === 'gold') { if (!stormy(v) && drifts(v) > 0.2) once(v, `streets${v.storm.from}`, 'Sand buries the avenues', 'bad') } else if (shut) once(v, `clog${v.storm.from}`, 'Sand chokes the canal', 'bad', 'clogged')
     else if (v.told.includes(`clog${v.storm.from}`)) once(v, `runs${v.storm.from}`, 'The canal runs again', 'good', 'runs')
   }
   for (const o of s.relics) {
@@ -432,10 +437,10 @@ export function sands(v: Valley) {
   const gale = stormy(v)
   if (gale || v.hour % EVERY === 0) stir(v, () => { if (!v.arid && across <= 1) strew(v, across - EVERY / (ARRIVES * DAY), across); if (v.empty === null) dig(v); blow(v, gale) })
   // High water takes it along.
-  if (v.high && v.hour % 6 === 0) stir(v, () => { for (let i = 0; i < N; i++) if (h[i] && wet(v, ((Math.floor(i / COLS) >> 3) + TOP) * W + ((i % COLS) >> 3))) h[i] = 0 })
+  if (v.high && v.hour % 6 === 0) stir(v, () => { for (let i = 0; i < N; i++) if (h[i] && wet(v, tileOf(i))) h[i] = 0 })
   smother(v)
   if (v.empty !== null) { v.sand.siege = null; return }
-  if (v.hour % DAY === 11) shelter(v)
+  if (v.hour % DAY === 11 && v.phase !== 'gold') shelter(v)
   besiege(v)
   search(v)
 }

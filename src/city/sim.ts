@@ -10,6 +10,7 @@ import { livable } from './patches'
 import { SETTLES, burst, choking, erupt, fertile, flourish, foulPlay, FOUL, gush, moveIn, newBed, newPolluted, settle, weather, type Polluted } from './polluted'
 import { LONGEST, THORNY, abandon, asleep, atWar, awaken, embattled, fall, finish, homely, newGreen, rebuild, tend, wild, type Wild } from './green'
 import { burn, raging, singed, spark, type Blaze } from './blaze'
+import { LAST_DAYS, QUIET, adopt, battered, markOut, moveOut, nextLot, washOut } from './golden'
 import { drifts, sands, sunken, type Sand } from './sand'
 import { begins, bitten, flurry, season, winter, type Winter } from './winter'
 import { heaps, layGround, newQuarter, rubbleOf, shore, type Ground } from './layout'
@@ -41,7 +42,9 @@ export const STONES = 1000
 export type Phase = 'grow' | 'build' | 'gold' | 'flood' | 'after'
 export const PHASES: Phase[] = ['grow', 'build', 'gold', 'flood', 'after']
 /** Days each part lasts. Growing and building take as long as they take. */
-export const LASTS: Partial<Record<Phase, number>> = { gold: 11 * LONG, flood: 4, after: 4.5 }
+export const LASTS: Partial<Record<Phase, number>> = { gold: 24, flood: 4, after: 4.5 }
+/** Rings of the golden city that are laid in a slow day. */
+const PAVES = 5.4
 export type Stage = 'camp' | 'hamlet' | 'village' | 'city' | 'golden'
 
 export type Kind = 'good' | 'bad' | 'sad' | 'water' | 'gold' | 'sick'
@@ -118,6 +121,8 @@ export interface House {
   immune?: number
   /** Left empty: 1 is weathered, 2 has lost its roof. */
   worn: 0 | 1 | 2
+  /** When they moved out, to have it taken down for the golden city. */
+  left?: number
   /** When they came back to it after it had been left. */
   mended?: number
 }
@@ -204,6 +209,12 @@ export interface Valley extends Ground {
   /** The footpaths there are, and the trees there were, in the ages on land. */
   trails?: Trail[]
   wood?: Wood
+  /** Set when the golden age begins: the plots of old houses that stay, how many graves the city goes around, and the first plot that's for one of its own houses. */
+  stays?: number[]
+  kept?: number
+  lots?: number
+  /** Ground of the golden city that was torn up, and when. */
+  broken?: [number, number][]
   /** Only in the first age, once there's any. */
   sand?: Sand
   /** Only in the age of water. */
@@ -282,7 +293,14 @@ export const living = (v: Valley) => v.people.filter((p): p is Person => p !== n
 /** How many days there has been a village here, counting the first as 1. */
 export const villageDay = (v: Valley) => (v.founded === null ? null : Math.floor((v.hour - v.founded) / DAY) + 1)
 export const progress = (v: Valley) => v.stones / STONES
-export const sound = (v: Valley) => v.houses.filter((h) => !h.worn)
+export const sound = (v: Valley) => v.houses.filter((h) => !h.worn && h.left === undefined)
+/** Whoever lived in these houses moves in with the neighbors. */
+export function rehome(v: Valley, plots: number[]): Person[] {
+  const rest = sound(v).filter((h) => h.burning === undefined && !plots.includes(h.plot))
+  const out = living(v).filter((p) => plots.includes(p.home))
+  if (rest.length) out.forEach((p, k) => { p.home = rest[k % rest.length].plot })
+  return out
+}
 export function stage(v: Valley): Stage {
   if (v.phase === 'gold') return 'golden'
   const n = v.houses.length
@@ -495,31 +513,30 @@ function homes(v: Valley) {
   v.houses = v.houses.filter((h) => {
     if (h.burning === undefined || v.hour < h.burning) return true
     if (!v.washed.some((o) => o.plot === h.plot && v.hour - o.hour < 3)) v.shells = [...(v.shells ?? []), { plot: h.plot, hour: v.hour }]
-    // Those who lived there move in with the neighbors.
-    const rest = v.houses.filter((o) => o !== h && o.burning === undefined && !o.worn)
-    living(v).filter((p) => p.home === h.plot).forEach((p, k) => { if (rest.length) p.home = rest[k % rest.length].plot })
+    rehome(v, [h.plot])
     return false
   })
   // Empty houses are patched up before new ones are built.
-  const ruin = v.houses.find((h) => h.worn && (!v.polluted || livable(v, h.plot)) && (!v.wild || homely(v, h.plot)))
+  const golden = v.phase === 'gold'
+  const ruin = golden ? undefined : v.houses.find((h) => h.worn && (!v.polluted || livable(v, h.plot)) && (!v.wild || homely(v, h.plot)))
   if (ruin && v.hour % 5 === 0) {
     ruin.worn = 0
     if (v.polluted || v.wild) ruin.mended = v.hour
     if (living(v).every((p) => p.home !== ruin.plot)) living(v).filter((_, k) => k % 4 === 0).slice(0, 4).forEach((p) => { p.home = ruin.plot })
   }
-  if (!ruin && v.hour % 4 === 2 && working(v) && !famished(v) && !raging(v) && v.houses.length < v.plots.length && !harsh(v) && !stormy(v) && !galing(v) && !rough(v) && (v.houses.length === 0 || n > sound(v).length * 3.3 + 0.8)) {
+  if (!ruin && v.hour % 4 === 2 && working(v) && !famished(v) && !raging(v) && v.houses.length < v.plots.length && !harsh(v) && !stormy(v) && !galing(v) && !rough(v) && (golden || v.houses.length === 0 || n > sound(v).length * 3.3 + 0.8)) {
     // The new quarter fills first. Nobody builds on rubble.
     const covered = new Set(v.rubble.slice(cleared(v)).map((c) => at(...c)))
     const dry = v.magma ? buildable(v) : null
     const open = (k: number) => { const p = v.plots[k]; return (!v.polluted || livable(v, k)) && (!v.wild || homely(v, k)) && (!dry || [[0, 0], [1, 0], [0, 1], [1, 1]].every(([a, b]) => dry(p.x + a, p.y + b))) && k !== v.green && !sunken(v, k) && !v.houses.some((h) => h.plot === k) && !wet(v, at(p.x, p.y + 1)) && ![[0, 0], [1, 0], [0, 1], [1, 1]].some(([a, b]) => covered.has(at(p.x + a, p.y + b))) && !(v.sea && v.fell !== null && struck(v.old!, p.x + 0.5, p.y + 1)) }
     const order = v.plots.map((_, k) => k)
-    const plot = [...(v.quarter === null ? [] : order.slice(v.quarter)), ...order].find(open) ?? -1
+    const plot = golden ? nextLot(v) : [...(v.quarter === null ? [] : order.slice(v.quarter)), ...order].find(open) ?? -1
     if (plot >= 0) {
       v.houses.push({ plot, since: v.hour, worn: 0 })
-      if (v.sea) deck(v, plot)
+      if (v.sea && !golden) deck(v, plot)
       if (v.houses.length === 1) living(v).forEach((p) => { p.home = plot })
-      else living(v).filter((p) => crowded(v, p)).slice(0, 4).forEach((p) => { p.home = plot })
-      if (v.quarter !== null && plot >= v.quarter) once(v, 'quarter', 'A new quarter where it stood', 'good', `house:${plot}`)
+      else living(v).filter((p) => crowded(v, p)).slice(0, golden ? Math.ceil(n / sound(v).length) : 4).forEach((p) => { p.home = plot })
+      if (!golden && v.quarter !== null && plot >= v.quarter) once(v, 'quarter', 'A new quarter where it stood', 'good', `house:${plot}`)
       if (v.houses.length === 1) once(v, 'cabin', 'They build a cabin', 'good', `house:${plot}`)
       if (v.houses.length === 4) once(v, 'hamlet', wordsOf(v).hamlet, 'good', v.sea ? `path:${plot}` : 'joined')
     }
@@ -566,7 +583,7 @@ export const TROUBLE: Record<string, (v: Valley) => void> = {
   },
   sick(v) {
     // Seldom, a fever takes a whole city. It takes days about it.
-    v.fever = { from: v.hour, peak: v.hour + 3 * DAY, to: v.hour + 7.5 * DAY, deadly: !v.again && living(v).length > 30 && noise(v.seed, 'plague') < 0.05 }
+    v.fever = { from: v.hour, peak: v.hour + 3 * DAY, to: v.hour + 7.5 * DAY, deadly: !v.again && v.phase !== 'gold' && living(v).length > 30 && noise(v.seed, 'plague') < 0.05 }
     // It starts where people live closest together.
     const lived = sound(v).filter((h) => living(v).some((p) => p.home === h.plot))
     const close = (h: House) => sound(v).filter((o) => apart(v, h, o) < 7).length + noise(v.seed, v.hour, h.plot) * 2
@@ -620,6 +637,8 @@ export const TROUBLE: Record<string, (v: Valley) => void> = {
   },
 }
 
+/** What can take a good part of a golden city. */
+const BIG = ['fire', 'flood', 'wave', 'spout', 'sand']
 function choose(v: Valley) {
   const n = living(v).length
   const seen = (id: string) => v.seen.filter((s) => s === id).length
@@ -652,6 +671,13 @@ function choose(v: Valley) {
     // The snow comes every year here, so a blizzard is rarer.
     if (atWar(v)) { want.cold = want.feast = want.families = want.sick = 0; want.pollen = 1.3; want.seeds = 1.4; want.thunder = 1.1; want.sprouts = v.yard.length > 3 ? 1.2 : 0; want.march = 0.8; want.vines = 0.6; want.fire = 0.5; want.hunger = 0.9; if (asleep(v)) want.pollen = want.seeds = want.thunder = want.sprouts = want.march = want.vines = 0 } else want.thunder = n < 9 ? 0 : 0.8
   }
+  const golden = v.phase === 'gold'
+  if (golden) {
+    // Nobody goes hungry, or has to be won over. One of the big things is enough, and after it only small ones come.
+    for (const id of ['hunger', 'tide', 'geyser', 'families', 'feast']) want[id] = 0
+    want.sick *= 0.6
+    if (v.told.includes('blow')) for (const id of BIG) if (want[id]) want[id] *= 0.08
+  }
   let best = ''
   let top = -1
   for (const [id, w] of Object.entries(want)) {
@@ -659,9 +685,10 @@ function choose(v: Valley) {
     if (score > top) { top = score; best = id }
   }
   v.seen.push(best)
+  if (golden && BIG.includes(best)) v.told.push('blow')
   TROUBLE[best](v)
   // In a war there's something most days.
-  v.nextEvent = v.hour + Math.round((atWar(v) ? 2.2 : n < 9 ? 4.2 : n < 30 ? 8 : 7.5) * DAY + roll(v, 'gap') * (atWar(v) ? 1.6 : 3) * DAY)
+  v.nextEvent = v.hour + Math.round(golden ? (v.hour - v.since < (LASTS.gold! - LAST_DAYS) * DAY ? 3.6 + roll(v, 'gap') * 1.4 : 1 + roll(v, 'gap')) * DAY : (atWar(v) ? 2.2 : n < 9 ? 4.2 : n < 30 ? 8 : 7.5) * DAY + roll(v, 'gap') * (atWar(v) ? 1.6 : 3) * DAY)
 }
 
 function suffer(v: Valley) {
@@ -747,6 +774,7 @@ function suffer(v: Valley) {
         once(v, `washed${from}`, 'A house is washed away', 'water')
       }
     }
+    if (v.hour === peak && v.phase === 'gold') washOut(v)
     if (v.hour === peak) v.farms.forEach((f) => { if (f.opened !== null && f.cells.some((c) => wet(v, at(...c)))) sow(f, to) })
     // It's told while the water can be seen going down.
     if (v.hour >= to - (to - peak) * 0.3) once(v, `ebb${from}`, 'The water goes down', 'good')
@@ -837,8 +865,7 @@ export function topple(v: Valley) {
   v.houses = v.houses.filter((h) => !hit.includes(h))
   for (const p of dead) die(v, p)
   // The rest move in with neighbors, covered in dust.
-  const rest = sound(v)
-  living(v).filter((p) => hit.some((h) => h.plot === p.home)).forEach((p, k) => { p.soot = v.hour + 2 * DAY; if (rest.length) p.home = rest[k % rest.length].plot })
+  for (const p of rehome(v, hit.map((h) => h.plot))) p.soot = v.hour + 2 * DAY
   if (dead.length) say(v, `${NUMBERS[dead.length] ?? dead.length} ${dead.length === 1 ? 'dies' : 'die'} ${v.sea ? 'when it falls' : 'in the rubble'}`, 'sad', 'rubble')
   if (v.sea) wreck(v)
   v.nextEvent = Math.max(v.nextEvent, v.hour + 5 * DAY)
@@ -856,7 +883,9 @@ function enter(v: Valley, phase: Phase) {
     return
   }
   if (phase === 'build') say(v, wordsOf(v).cut, 'gold', 'quarry')
-  if (phase === 'gold') { v.cold = v.blight = v.fever = v.high = null; v.houses.forEach((h) => { h.sick = h.burning = undefined }); v.blaze = null; v.scorch = []; v.shells = []; calm(v); v.food = 6.5; say(v, wordsOf(v).done, 'gold', v.polluted ? 'built:1' : undefined); if (v.sea) regarden(v); if (v.magma) redraw(v); if (v.polluted) moveIn(v) }
+  // What was going on is over, before the best days and before the last ones.
+  if (phase === 'gold' || phase === 'flood') { v.cold = v.blight = v.fever = v.high = null; v.houses.forEach((h) => { h.sick = h.burning = undefined }); v.blaze = null; v.scorch = []; v.shells = []; v.storm = null; calm(v); if (v.sand) v.sand.siege = v.sand.under = null; v.food = 6.5 }
+  if (phase === 'gold') { say(v, wordsOf(v).done, 'gold', v.polluted ? 'built:1' : undefined); if (v.sea) regarden(v); if (v.magma) redraw(v); if (v.polluted) moveIn(v); markOut(v); v.nextEvent = v.hour + QUIET * DAY }
   if (v.sea) {
     if (phase === 'flood') say(v, 'The sea is going out', 'water', 'bare')
     return
@@ -918,17 +947,34 @@ export function step(v: Valley) {
   }
   if (v.phase === 'gold') {
     families(v)
+    v.food = Math.min(6.5, v.food + 0.03)
     if (v.magma || v.polluted || v.wild) works(v)
+    if (v.stays === undefined) adopt(v)
+    moveOut(v)
+    homes(v)
+    // Weather and trouble go on as they always have.
+    if (!v.wild) season(v)
+    winter(v)
+    burn(v)
+    suffer(v)
+    if (v.sea) perils(v)
+    else if (v.magma) stir(v)
+    else if (!v.polluted && !v.wild) sands(v)
+    if (v.hour >= v.nextEvent && days < LASTS.gold! - 1.5 && !troubled(v) && !battered(v)) choose(v)
     const part = days / LONG
-    if (v.sea) { bloom(v, part, days); return }
-    if (v.wild) { tend(v, part); winter(v); burn(v); if (days >= LASTS.gold! && !v.blaze) enter(v, 'build'); return }
-    if (v.polluted) { flourish(v, part); if (days >= LASTS.gold!) enter(v, 'flood'); return }
-    if (v.magma) { glow(v, part); if (days >= LASTS.gold!) enter(v, 'flood'); return }
-    v.rings = Math.max(0, part - 0.1) * 3.1
-    if (part > 0.9) once(v, 'straight', 'The streets are straightened', 'gold', 'ring:3')
-    if (part > 3) once(v, 'gardens', 'Gardens open to everyone', 'gold', 'ring:5')
-    if (part > 7) once(v, 'golden', 'The golden age', 'gold', 'ring:last')
+    // The end waits for a fire to burn out, or a blizzard to pass, but not for long.
+    const over = days >= LASTS.gold! + (raging(v) || harsh(v) > 0.4 ? 1.5 : 0) && !(v.wild && v.blaze)
+    if (v.sea) { bloom(v, part); if (over) enter(v, 'flood'); return }
+    if (v.wild) { tend(v, part); if (over) enter(v, 'build'); return }
+    if (v.polluted) { flourish(v, part); if (over) enter(v, 'flood'); return }
+    if (v.magma) { glow(v, part); if (over) enter(v, 'flood'); return }
+    v.rings = Math.max(0, part - 0.1) * PAVES
+    if (part > 0.6) once(v, 'straight', 'The streets are straightened', 'gold', 'ring:3')
+    if (part > 1.8) once(v, 'gardens', 'Gardens open to everyone', 'gold', 'ring:5')
+    if (part > 4.6) once(v, 'golden', 'The golden age', 'gold', 'ring:last')
     if (days > LASTS.gold! - 0.8) once(v, 'clouds', 'Dark clouds in the west', 'water')
+    if (over) enter(v, 'flood')
+    return
   }
   if (v.wild) {
     if (v.phase === 'flood') { const long = v.wild.end === 'fire' ? 4 : 4.5; fall(v, days / long); if (days >= long) enter(v, 'after') } else if (v.wild.end === 'fire') { v.food = Math.max(v.food, 3); families(v); homes(v); works(v); rebuild(v, days) } else abandon(v, days)
@@ -973,13 +1019,12 @@ export function step(v: Valley) {
   if (days >= LASTS[v.phase]!) enter(v, PHASES[PHASES.indexOf(v.phase) + 1])
 }
 /** The golden age on the water: the town is taken up, and gardens are laid in its place. */
-function bloom(v: Valley, part: number, days: number) {
+function bloom(v: Valley, part: number) {
   v.rings = Math.max(0, part - 0.1) * BRISK
   if (part > 0.4) once(v, 'planks', 'The old planks come up', 'gold', 'lifted')
   if (part > 1) once(v, 'isles', 'They plant gardens on the sea', 'gold', 'isles:3')
   if (part > 4) once(v, 'bridges', 'Bridges join the gardens', 'gold', 'spans:4')
   if (part > 6) once(v, 'golden', 'A garden on the sea', 'gold', 'isles:all')
-  if (days >= LASTS.gold!) enter(v, 'flood')
 }
 /** They plow the rich ground a lake leaves behind. */
 function replant(v: Valley, days: number) {

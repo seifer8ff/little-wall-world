@@ -1,16 +1,17 @@
 import { hash, noise } from '../core/rng'
 import { H, TOP, W, at, type Cell } from '../wonders/land'
 import { Standing, building } from '../wonders/view'
-import { COLOR, DRAWN, canvas, css, pic, type Pic } from '../view/art'
+import { COLOR, DRAWN, canvas, pic, type Pic } from '../view/art'
+import { lotOf } from './golden'
 import { clearKey, fieldKey, houseKey } from './crew'
-import { Diggers, bridgeKey, digKey, dikeKey, fillKey, raiseKey, sweepKey } from './diggers'
+import { Diggers, bridgeKey, digKey, dikeKey, fillKey, sweepKey } from './diggers'
 import { ashen, ashy, capAt, dusted, planOf } from './magma'
 import { GH, GW, LandView, N, PH, PW, mix, pack, seg, smooth, type Queue } from './land-view'
 import type { Walker } from './walkers'
 import { MOUTH, type Cap, type MagmaPlan } from './magma-plan'
 import { laySea } from './sea-plan'
 import { LAND, ROUGH } from './snow-view'
-import { DAY, crop, hunger, living, progress, snow, type House, type Valley } from './sim'
+import { DAY, crop, hunger, progress, snow, type House, type Valley } from './sim'
 import type { View } from './view'
 
 // The springs' blue-green, and the mushrooms' purples, from pale to deep.
@@ -134,7 +135,7 @@ export class MagmaView extends LandView<Diggers> {
     if (what === 'still') return !this.warm.length || crew.full.some(Boolean)
     if (what === 'dug') return crew.has(digKey(Number(n), 0))
     if (what === 'filled') return crew.full[Number(n)] > 0.5
-    if (what === 'homes') return plan.homes.filter((_, k) => crew.has(raiseKey(k))).length >= Math.min(Number(n), plan.homes.length)
+    if (what === 'homes') return v.houses.filter((h) => lotOf(v, h.plot) && crew.has(houseKey(h.plot, h.since))).length >= Math.min(Number(n), plan.homes.length)
     if (what === 'lanterns') return this.lanterns.length > 2
     if (what === 'shows') return this.spots.filter((s) => s.show && this.grown[s.k] > 0.5).length > 12
     return true
@@ -201,8 +202,7 @@ export class MagmaView extends LandView<Diggers> {
     // Trodden ground, soil and moss.
     const built = v.houses.filter((h) => crew.house(houseKey(h.plot, h.since)) >= 0 && !crew.stripped(h.plot))
     const soil: [number, number, number, number][] = []
-    for (const h of built) { const p = v.plots[h.plot]; soil.push([p.x + 1, p.y + 1.4, 2.1, 1.35]); say(p.x, p.y, 3, `h${h.plot}`) }
-    plan.homes.forEach(([x, y], k) => { if (crew.house(raiseKey(k)) >= 0) { soil.push([x + 1, y + 1.4, 2, 1.25]); say(Math.floor(x), Math.floor(y), 3, `g${k}`) } })
+    for (const h of built) { const [x, y] = lotOf(v, h.plot)?.spot ?? [v.plots[h.plot].x, v.plots[h.plot].y]; soil.push([x + 1, y + 1.4, 2.1, 1.35]); say(Math.floor(x), Math.floor(y), 3, `h${h.plot}`) }
     const steps = this.trod(v, say)
     const moss: [number, number, number, number][] = []
     plan.springs.forEach(([x, y], k) => {
@@ -360,7 +360,6 @@ export class MagmaView extends LandView<Diggers> {
     this.wonder(v, queue, frame, t)
     this.dead(v, queue)
     for (const h of v.houses) if (!crew.stripped(h.plot)) { view.house(v, h, queue, frame, t, starving); this.roofed(v, h, queue, t) }
-    this.homes(v, queue)
     view.flames.feed(v, queue, t)
     view.snows.feed(v, queue, t)
     view.woods.feed(v, queue, t, dt)
@@ -479,13 +478,12 @@ export class MagmaView extends LandView<Diggers> {
   private plume = 1
 
   // ---- Houses, bridges and mushrooms ---------------------------------------------------
-  look(v: Valley, plot: number): string { const id = hash(v.seed, 'hut', plot); return HUTS[plot ? id % 4 : 0] + ROOFS[(id >>> 4) % 4] }
+  look(v: Valley, plot: number): string { const lot = lotOf(v, plot); if (lot) return HOMES[(lot.look >> 1) % 4]; const id = hash(v.seed, 'hut', plot); return HUTS[plot ? id % 4 : 0] + ROOFS[(id >>> 4) % 4] }
   /** Lava has reached it, as far as anyone can see. */
   charred(v: Valley, h: House): boolean { const f = v.magma!.flows.find((o) => o.plot === h.plot && (o.stop === null || v.hour - o.stop < 40)); return !!f && this.crew.soft > f.from + (f.cells.length - 3) * f.pace }
   private roofed(v: Valley, h: House, queue: Queue, t: number) {
     const g = this.view.g
-    const p = v.plots[h.plot]
-    const [x, y] = [p.x * 16, p.y * 16]
+    const [x, y] = lotOf(v, h.plot) ? this.view.corner(v, h.plot) : [v.plots[h.plot].x * 16, v.plots[h.plot].y * 16]
     if (this.crew.house(houseKey(h.plot, h.since)) < 1) return
     const f = h.burning === undefined ? null : v.magma!.flows.find((o) => o.plot === h.plot && this.crew.soft > o.from + (o.cells.length - 4) * o.pace)
     if (f) {
@@ -494,24 +492,6 @@ export class MagmaView extends LandView<Diggers> {
     }
     const ash = Math.max(dusted(v), this.gloom * 0.9)
     if (ash > 0.15 && snow(v) < 0.3) queue.push({ y: y + 31.6, draw: () => { g.fillStyle = `rgba(150,146,158,${Math.min(0.8, ash)})`; for (let k = 0; k < 13; k++) g.fillRect(x + 3 + k * 2, y + 5 + Math.floor(noise('ra', h.plot, k) * 4) * 2 - (k > 3 && k < 10 ? 4 : 0), 2, 2 + (k % 2)) } })
-  }
-  private homes(v: Valley, queue: Queue) {
-    const { view, crew } = this
-    const g = view.g
-    const white = snow(v) > 0.35
-    this.plan.homes.forEach(([a, b], k) => {
-      const up = crew.house(raiseKey(k))
-      if (up < 0) return
-      const [x, y] = [Math.round(a * 16), Math.round(b * 16) - 2]
-      const lit = up === 1 && view.dark > 0.2 && living(v).length > k * 2 && view.lit(hash('home', k) % 997)
-      if (lit) view.lamp(x + 16, y + 26, 34, 0.8)
-      queue.push({ y: y + 31, draw: () => {
-        g.fillStyle = 'rgba(4,3,3,.3)'
-        g.fillRect(x + 2, y + 28, 30, 5)
-        g.drawImage(pic(up < 0.5 ? 'T6,28' : up < 1 ? 'T2,2@OIRBrb' : HOMES[(k >> 1) % 4] + (white ? 'bWQW' : '')), x, y, 32, 32)
-        if (lit) { g.fillStyle = css('O'); g.fillRect(x + 10, y + 20, 11, 8); g.fillStyle = css('S'); g.fillRect(x + 12, y + 22, 7, 6) }
-      } })
-    })
   }
   private bridges(v: Valley, g: CanvasRenderingContext2D) {
     if (v.phase === 'grow' || v.phase === 'build') return

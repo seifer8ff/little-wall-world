@@ -1,8 +1,8 @@
 import { noise, span } from '../core/rng'
 import { H, TOP, W, at, ring, route, type Cell } from '../wonders/land'
 import { laySea, struck, tip, type SeaPlan } from './sea-plan'
-import { drawn, type Perils } from './perils'
-import { DAY, LONG, blank, living, say, once, roll, sound, type Person, type Spell, type Valley } from './sim'
+import { drawn, shred, type Perils } from './perils'
+import { DAY, LASTS, LONG, blank, living, say, once, roll, sound, type Person, type Spell, type Valley } from './sim'
 
 /** What the age of water has that the age before it didn't. */
 export interface Sea extends Perils {
@@ -121,7 +121,12 @@ function pier(v: Valley): number[] {
 export function storm(v: Valley) {
   const s = v.sea!.gale
   if (!s) return
-  if (v.hour === s.peak) {
+  if (v.hour === s.peak && v.phase === 'gold') {
+    // It eats into the garden that lies farthest out.
+    const all = planOf(v).isles.filter((o, n) => n !== planOf(v).grave && v.hour > begins(v, n) + 3 * DAY)
+    const c = v.site
+    if (all.length) { const o = all.reduce((a, b) => (span(b.x - c.x, b.y - c.y) > span(a.x - c.x, a.y - c.y) ? b : a)); shred(v, 'The storm eats into a garden', (x) => (x + 0.5 > o.x) === (roll(v, 'side') < 0.5), new Set(o.cells.map((q) => at(...q)))) }
+  } else if (v.hour === s.peak) {
     const broken = pier(v)
     if (broken.length > 1) {
       v.sea!.torn = broken
@@ -140,7 +145,7 @@ export function storm(v: Valley) {
   if (v.hour === s.to) {
     lay(v, v.sea!.torn.map((i): Cell => [i % W, Math.floor(i / W)]))
     say(v, 'The storm blows over', 'good')
-    if (v.sea!.torn.length) once(v, `mend${s.from}`, 'They mend the pier', 'good', 'mended')
+    if (v.sea!.torn.length && v.phase !== 'gold') once(v, `mend${s.from}`, 'They mend the pier', 'good', 'mended')
   }
   if (v.hour > s.to + 2 * DAY) { v.sea!.gale = null; v.sea!.torn = [] }
 }
@@ -226,6 +231,14 @@ export function lifts(v: Valley): { step: number; plot: number; tiles: number[] 
   out.push({ step: STEPS - 2, plot: -1, tiles: [...left] })
   return out
 }
+
+/** When work on an island is begun, if that has been decided. */
+export function begins(v: Valley, n: number): number {
+  const sea = v.sea!
+  return sea.begun[n] ?? (sea.turns.length ? (v.phase === 'gold' ? v.since : v.since - LASTS.gold! * DAY) + (sea.turns[n] / BRISK + 0.1) * LONG * DAY : Infinity)
+}
+/** Every tile of the islands that have surely been planted by now. */
+export const gardens = (v: Valley): number[] => (v.phase === 'gold' ? planOf(v).isles.flatMap((o, n) => (v.hour > begins(v, n) + 3 * DAY ? o.cells.map((c) => at(...c)) : [])) : [])
 
 // ---- The sea runs out -------------------------------------------------------
 /** When each tile falls dry, from 0 to 1. Some pools never do. */

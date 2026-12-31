@@ -6,11 +6,11 @@ import { fieldKey, graveKey, houseKey, lookOf } from './crew'
 import { golden, type Golden } from './layout'
 import { Spectacle } from './perils-view'
 import { rough as wild, stain } from './perils'
-import { Sailors, plankKey, homeKey, isleKey, type Boat, type Sailor } from './sailors'
-import { BRISK, bared, blow, galing, planOf } from './sea'
+import { Sailors, plankKey, isleKey, type Boat, type Sailor } from './sailors'
+import { bared, begins, blow, galing, planOf } from './sea'
 import { type Isle, type SeaPlan } from './sea-plan'
 import { NONE, ICE, LAND } from './snow-view'
-import { DAY, LASTS, LONG, crop, hunger, living, progress, snow, type Valley } from './sim'
+import { DAY, crop, hunger, living, progress, snow, type Valley } from './sim'
 import type { View } from './view'
 
 const PW = W * 16
@@ -132,6 +132,7 @@ export class SeaView {
     if (what === 'rubble') return this.fall < 0 || this.fall > 3
     if (what === 'woven') return crew.isle(Number(n))[0] > 0.1
     if (what === 'bloom') return this.grown(v, Number(n)) > 2
+    if (what === 'relaid') return crew.relaid(v, Number(n))
     if (what === 'lifted') return v.sea!.strip.some((s) => crew.stripped(s.plot))
     if (what === 'isles') return plan.isles.filter((_, k) => crew.isle(k)[2] === 1).length >= (n === 'all' ? plan.isles.length : Number(n))
     if (what === 'spans') return plan.spans.filter((_, k) => crew.span(k) === 1).length >= Number(n)
@@ -241,11 +242,12 @@ export class SeaView {
   }
 
   // ---- The gardens ---------------------------------------------------------
+  private lush = new Set<number>()
   /** Days an island has been growing, or -1 if it isn't planted yet. */
   private grown(v: Valley, n: number): number {
-    if (this.crew.isle(n)[2] < 1) return -1
-    const from = v.sea!.begun[n] ?? (v.phase === 'gold' ? v.since : v.since - LASTS.gold! * DAY) + (v.sea!.turns[n] / BRISK + 0.1) * LONG * DAY
-    return Math.max(0, (v.hour - from) / DAY - 1)
+    // What has been torn out of it since doesn't take the trees along.
+    if (this.crew.isle(n)[2] === 1) this.lush.add(n)
+    return this.lush.has(n) ? Math.max(0, (v.hour - begins(v, n)) / DAY - 1) : -1
   }
   private isle(v: Valley, n: number): Pic | null {
     const o = this.plan.isles[n]
@@ -484,7 +486,7 @@ export class SeaView {
     this.ruin(v, queue, now, dt)
     this.wall(v, queue, frame)
     for (const h of v.houses) if (!crew.stripped(h.plot)) view.house(v, h, queue, frame, t, starving)
-    this.homes(v, queue)
+    this.braziers(v, queue)
     view.flames.feed(v, queue, t)
     view.snows.feed(v, queue, t)
     view.woods.feed(v, queue, t, dt)
@@ -692,27 +694,10 @@ export class SeaView {
     } })
   }
 
-  /** Houses on the garden islands. */
-  private homes(v: Valley, queue: { y: number; draw: () => void }[]) {
+  /** Braziers where the longer bridges come ashore. */
+  private braziers(v: Valley, queue: { y: number; draw: () => void }[]) {
     const { view, crew } = this
     const g = view.g
-    const white = snow(v) > 0.35 ? '@OWYWGW' : ''
-    this.plan.isles.forEach((o, n) => o.homes.forEach(([a, b], k) => {
-      const up = crew.house(homeKey(n, k))
-      if (up < 0) return
-      const [x, y] = [Math.round((o.x + a) * 16), Math.round((o.y + b) * 16) - 2]
-      const id = hash('house', n, k)
-      const look = white ? `T5,${4 + (id % 2)}${white}` : `T5,${4 + (id % 2)}${id % 3 === 1 ? '@RBrb' : id % 3 === 2 ? '@RG' : ''}`
-      const lit = up === 1 && view.dark > 0.2 && v.phase !== 'after' && view.lit(id % 997)
-      if (lit) view.lamp(x + 16, y + 26, 34, 0.8)
-      queue.push({ y: y + 31, draw: () => {
-        g.fillStyle = 'rgba(4,3,3,.28)'
-        g.fillRect(x + 2, y + 28, 30, 5)
-        g.drawImage(pic(up < 0.5 ? 'T6,28' : up < 1 ? 'T2,2' : look), x, y, 32, 32)
-        if (lit) { g.fillStyle = css('O'); g.fillRect(x + 10, y + 20, 11, 8); g.fillStyle = css('S'); g.fillRect(x + 12, y + 22, 7, 6) }
-      } })
-    }))
-    // Braziers where the longer bridges come ashore.
     const beat = Math.floor(view.last / 260)
     this.plan.spans.forEach((s, n) => {
       if (crew.span(n) < 1 || Math.hypot(s.a[0] - s.b[0], s.a[1] - s.b[1]) < 1.8 || v.phase === 'after') return

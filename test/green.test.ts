@@ -196,7 +196,7 @@ describe('the green age', () => {
       const v = newGreenValley(100 + seed)
       run(v, (o) => { const r = o.wild!.raid; if (r && o.hour === r.to - 1) { if (r.wins) won++; else failed++ } return o.phase === 'flood' })
       if (v.wild!.end === 'fire') expect(won).toBeGreaterThan(0)
-      expect(progress(v)).toBeGreaterThan(0.4)
+      expect(progress(v)).toBeGreaterThan(0.35)
     }
     expect(won).toBeGreaterThan(3)
     expect(failed).toBeGreaterThan(3)

@@ -1,14 +1,15 @@
 import { noise } from '../core/rng'
 import { H, TOP, W, at, ring, type Cell } from '../wonders/land'
+import { doorOf, lotOf } from './golden'
 import { raging } from './blaze'
 import { Brigade, type Hand, type Ways } from './brigade'
 import { Snowfolk } from './snowfolk'
 import { STACK, Woodfolk } from './woodfolk'
-import { PACE, PATIENCE, STORE, abed, fieldKey, graveKey, houseKey, lookOf, patchKey, stores } from './crew'
+import { PACE, PATIENCE, STORE, abed, fieldKey, graveKey, houseKey, lookOf, patchKey, stores, tornKey } from './crew'
 import { alarmed, front, mist, rough, spoutAt } from './perils'
 import { STEPS, bared, blow, ebbing, galing, lifts, planOf, plucked } from './sea'
-import { struck, tip, type SeaPlan } from './sea-plan'
-import { DAY, LONG, crop, famished, harsh, hauling, hunger, isSick, living, snow, years, type Valley } from './sim'
+import { struck, tip, type SeaPlan, type Isle } from './sea-plan'
+import { DAY, LONG, crop, famished, harsh, hauling, hunger, isSick, living, snow, years, type House, type Valley } from './sim'
 
 /**
  * The people of the age of water. As on land, nothing is shown until one of
@@ -59,7 +60,6 @@ const stripKey = (plot: number) => `s${plot}`
 const pullKey = (i: number) => `q${i}`
 export const isleKey = (n: number, part: 'w' | 'e' | 'g', k: number) => `${part}${n}:${k}`
 export const spanKey = (n: number, k: number) => `b${n}:${k}`
-export const homeKey = (n: number, k: number) => `g${n}:${k}`
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const N = W * H
 const NO = new Set<number>()
@@ -152,10 +152,21 @@ export class Sailors {
   }
   span(n: number): number { const { cells } = this.plan.spans[n]; return cells.reduce((m, _, k) => m + (this.done.has(spanKey(n, k)) ? 1 : 0), 0) / cells.length }
 
+  /** What a wave or a storm tore out of an island is to be woven, filled and planted again. */
+  private undo(v: Valley) {
+    for (const [i, hour] of v.broken ?? []) if (!this.done.has(tornKey(i, hour))) {
+      this.done.add(tornKey(i, hour))
+      this.plan.isles.forEach((o, n) => { const k = o.cells.findIndex((c) => at(...c) === i); if (k >= 0) for (const part of ['w', 'e', 'g'] as const) this.done.delete(isleKey(n, part, k)) })
+    }
+  }
+  /** Has some of what was torn up in this hour been woven again? */
+  relaid(v: Valley, hour: number) { return !!v.broken?.some(([i, h]) => h === hour && this.done.has(tornKey(i, h)) && this.plan.isles.some((o, n) => { const k = o.cells.findIndex((c) => at(...c) === i); return k >= 0 && this.done.has(isleKey(n, 'w', k)) })) }
+
   // ---- The map as it is now ------------------------------------------------
   private survey(v: Valley) {
     const { plan, foot, float } = this
     this.sea = null
+    this.undo(v)
     foot.fill(0)
     float.fill(0)
     this.planks.clear()
@@ -231,7 +242,10 @@ export class Sailors {
     if ((galing(v) || rough(v) || raging(v)) && !past) return out
     let open = 0
     for (const [i, hour] of sea.planks) if ((past || open < 9) && add('plank', plankKey(i, hour), [i % W, Math.floor(i / W)], 0.5)) open++
+    /** Does this house stand on that island? */
+    const on = (o: Isle, h: House) => { const { spot } = lotOf(v, h.plot)!; return o.homes.some(([a, b]) => o.x + a === spot[0] && o.y + b === spot[1]) }
     for (const h of v.houses) {
+      if (lotOf(v, h.plot)) continue
       const p = v.plots[h.plot]
       const key = houseKey(h.plot, h.since)
       if (past || ([[0, 0], [1, 0], [0, 1], [1, 1], [0, 2]].every(([a, b]) => this.planks.has(at(p.x + a, p.y + b))) || (h.plot === 0 && v.fell === null))) add('house', key, [p.x, p.y + 2], 3, true)
@@ -248,7 +262,7 @@ export class Sailors {
         o.cells.forEach((c, k) => { if (m < (past ? 99 : 13) && add(what, isleKey(n, part, k), c, takes)) m++ })
         if (m) return
       }
-      o.homes.forEach(([a, b], k) => add('raise', homeKey(n, k), [Math.round(o.x + a + 0.5), Math.min(H - 1, Math.floor(o.y + b + 2.2))], 3, true))
+      for (const h of v.houses) if (lotOf(v, h.plot) && on(o, h)) add('raise', houseKey(h.plot, h.since), doorOf(v, h.plot), 3, true)
     })
     if (!gardens) return out
     const ready = (n: number) => n < 0 || plan.isles[n].cells.every((_, k) => this.done.has(isleKey(n, 'w', k)))
@@ -424,8 +438,7 @@ export class Sailors {
   private built(v: Valley) { return v.houses.filter((h) => !(h.burning !== undefined && v.blaze) && this.done.has(houseKey(h.plot, h.since)) && !this.stripped(h.plot)) }
   /** Every doorstep there is, old and new. */
   private doors(v: Valley): Cell[] {
-    const out = this.built(v).map((h): Cell => [v.plots[h.plot].x, v.plots[h.plot].y + 2])
-    this.plan.isles.forEach((o, n) => o.homes.forEach(([a, b], k) => { if (this.done.has(homeKey(n, k))) out.push([Math.round(o.x + a + 0.5), Math.floor(o.y + b + 2.2)]) }))
+    const out = this.built(v).map((h) => doorOf(v, h.plot))
     const good = out.filter((c) => this.foot[at(...c)])
     return good.length ? good : [this.plan.pot]
   }

@@ -177,8 +177,8 @@ export class SandView {
       if (white !== this.white) for (let r = 0; r < STRIPS; r++) this.dirty.add(r)
       this.white = white
       this.hidden = hidden
-      // Nothing is left of it where streets have been laid, or under water.
-      for (let i = TOP * W; i < W * H; i++) { const m = hidden && (crew.golden(i) || wet(v, i)) ? 1 : 0; if (m !== this.mask[i]) { this.mask[i] = m; this.dirty.add(Math.floor(i / W) - TOP) } }
+      // Nothing is left of it in the moat and the pools, or under water.
+      for (let i = TOP * W; i < W * H; i++) { const m = hidden && (crew.pond(i) || wet(v, i)) ? 1 : 0; if (m !== this.mask[i]) { this.mask[i] = m; this.dirty.add(Math.floor(i / W) - TOP) } }
     }
     // A slow tablet paints one strip at a time.
     const first = this.dirty.size === STRIPS

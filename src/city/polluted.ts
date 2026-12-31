@@ -7,6 +7,11 @@ import { kindle } from './blaze'
 import { layPolluted, swell, type PollutedPlan } from './polluted-plan'
 import { DAY, arrive, blank, living, once, progress, roll, say, sound, type House, type Spell, type Valley } from './sim'
 
+/** A pane of the bubble: the ground under it, and which part it's in, where 0 is the first. */
+interface Pane { x: number; y: number; low: number; part: number }
+/** Where lightning strikes, and what it hits, if that's a house or the glass. */
+interface Bolt { i: number; hour: number; plot?: number; pane?: Pane }
+
 /** Clean water thrown up out in the poison, and how far around it the ground turns green. */
 export interface Gush { x: number; y: number; size: number; from: number; /** Hours of rain on it. */ rained?: number }
 /** What the polluted age has that the others don't. */
@@ -23,14 +28,14 @@ export interface Polluted {
   patches?: Patch[]
   stray?: Stray | null
   smog: Spell | null
-  storm: { from: number; to: number; bolts: { i: number; hour: number; plot?: number }[] } | null
+  storm: { from: number; to: number; bolts: Bolt[] } | null
   /** Poison that comes in over one edge, breaks on the bubble, runs around it, and drains away. */
   wave: { from: number; to: number; way: 1 | -1 } | null
   flows: Flow[]
   gush: Gush[]
   /** A pane that has come out: where the gap is on the picture, in tiles. */
   /** The last pane that broke. It stays on record, since it's people who close it up, in their own time. */
-  hole: { hour: number; x: number; y: number } | null
+  hole: (Pane & { hour: number }) | null
   /** In golden times: when each geyser is opened, in thirds of its days. */
   wakes: number[]
   /** The last geyser: how hard it's blowing, from 0 to 1, and how far around it the land is clean. */
@@ -162,6 +167,24 @@ export function gush(v: Valley, size: number): boolean {
 }
 /** Everything that's going on out there stops at once. */
 export function hush(p: Polluted) { p.rain = p.smog = p.storm = p.wave = p.hole = null }
+/** A pane that's about to break. Any part of the bubble will do, once it has all grown together. */
+function brittle(v: Valley): Pane {
+  const { bubble, rooms } = planOf(v)
+  const first = bubble.lobes.length - rooms.length
+  const parts = [0, ...(v.phase === 'gold' ? v.polluted!.wakes.flatMap((w, k) => (v.rings > w + 2 ? [k + 1] : [])) : [])]
+  const part = parts[Math.floor(roll(v, 'part') * parts.length)]
+  const l = bubble.lobes[part ? first + part - 1 : 0]
+  const side = roll(v, 'side') < 0.5 ? -1 : 1
+  return { x: l.x + side * l.rx * (0.28 + roll(v, 'hx') * 0.3), y: l.y - l.h * (0.2 + roll(v, 'hy') * 0.25), low: l.y, part }
+}
+function shatter(v: Valley, pane: Pane) {
+  v.polluted!.hole = { ...pane, hour: v.hour }
+  say(v, 'A pane has broken', 'bad', 'hole')
+  // Whoever lives under it breathes it in.
+  const far = (h: House) => span(v.plots[h.plot].x - pane.x, v.plots[h.plot].y - pane.low)
+  const near = sound(v).filter((h) => under(v, h) && h.sick === undefined).sort((a, b) => far(a) - far(b))
+  if (near.length) near[0].sick = v.hour + 40
+}
 export const FOUL: Record<string, (v: Valley) => void> = {
   rain(v) {
     v.polluted!.rain = { from: v.hour, peak: v.hour + 2, to: v.hour + 7 + Math.floor(roll(v, 'wet') * 5), deadly: false }
@@ -175,11 +198,12 @@ export const FOUL: Record<string, (v: Valley) => void> = {
   },
   thunder(v) {
     const ok = wild(v, 1.15)
-    const bolts: { i: number; hour: number; plot?: number }[] = []
+    const bolts: Bolt[] = []
     for (let k = 0; k < 4; k++) { const c = find(v, `bolt${k}`, ok); if (c) bolts.push({ i: at(...c), hour: v.hour + 5 + k * 3 }) }
     // Now and then it hits a house. Never one under glass.
     const homes = sound(v).filter((h) => h.burning === undefined && !(sealed(v) && under(v, h)))
     if (v.phase !== 'gold' && homes.length > 4 && bolts.length > 2 && roll(v, 'roof') < 0.45) { const h = homes[Math.floor(roll(v, 'which') * homes.length)]; bolts[2] = { ...bolts[2], plot: h.plot, i: at(v.plots[h.plot].x, v.plots[h.plot].y) } }
+    if (v.phase === 'gold' && bolts.length > 2) { const pane = brittle(v); bolts[2] = { ...bolts[2], pane, i: at(Math.floor(pane.x), Math.floor(pane.low)) } }
     v.polluted!.storm = { from: v.hour, to: v.hour + 19, bolts }
     say(v, 'A thunderstorm', 'bad', 'dark')
   },
@@ -196,13 +220,7 @@ export const FOUL: Record<string, (v: Valley) => void> = {
     say(v, 'Magma breaks through', 'bad', 'lava')
   },
   pane(v) {
-    const [l] = planOf(v).bubble.lobes
-    const side = roll(v, 'side') < 0.5 ? -1 : 1
-    v.polluted!.hole = { hour: v.hour, x: l.x + side * l.rx * (0.28 + roll(v, 'hx') * 0.3), y: l.y - l.h * (0.2 + roll(v, 'hy') * 0.25) }
-    say(v, 'A pane has broken', 'bad', 'hole')
-    // Whoever lives under it breathes it in.
-    const near = sound(v).filter((h) => under(v, h) && h.sick === undefined).sort((a, b) => Math.abs(v.plots[a.plot].x - v.polluted!.hole!.x) - Math.abs(v.plots[b.plot].x - v.polluted!.hole!.x))
-    if (near.length && v.phase !== 'gold') near[0].sick = v.hour + 40
+    shatter(v, brittle(v))
   },
 }
 
@@ -245,6 +263,7 @@ export function weather(v: Valley) {
   if (p.storm) {
     for (const o of p.storm.bolts) if (o.hour === v.hour) {
       once(v, `bolt${p.storm.from}`, 'Lightning strikes', 'bad', 'bolt')
+      if (o.pane) shatter(v, o.pane)
       const h: House | undefined = o.plot === undefined ? undefined : v.houses.find((q) => q.plot === o.plot && q.burning === undefined)
       if (h && here) { kindle(v, h); say(v, 'A house is on fire!', 'bad') }
     }
@@ -281,7 +300,6 @@ export function moveIn(v: Valley) {
   }
   const { rooms } = planOf(v)
   p.wakes = rooms.map((_, k) => 0.35 + k * Math.min(2.4, (JOINED - 1.9) / Math.max(1, rooms.length)))
-  v.nextEvent = v.hour + 5 * DAY
 }
 /** One hour of it. */
 export function flourish(v: Valley, part: number) {
@@ -296,17 +314,9 @@ export function flourish(v: Valley, part: number) {
   if (part > (second ?? 2.6)) once(v, 'again', second === undefined ? 'A stream runs to the new spring' : 'Another geyser opens', 'gold', second === undefined ? 'joined:0' : 'open:1')
   if (part > JOINED) once(v, 'golden', 'Paradise under glass', 'gold', 'joined:all')
   if (part > JOINED + 0.6) once(v, 'lamps', 'Lanterns in the garden', 'gold', 'lamps')
-  if (part > 10.6) once(v, 'rumble', 'The ground trembles', 'bad')
+  if (part > 13.3) once(v, 'rumble', 'The ground trembles', 'bad')
   // The house nobody lives in any more goes on falling apart.
   for (const h of v.houses) if (h.worn === 1 && part > 3 + noise(v.seed, 'rots', h.plot) * 5) h.worn = 2
-  if (v.hour >= v.nextEvent && !foulPlay(v) && !p.rain && part < 10.4) {
-    const ids = ['wave', 'smog', 'thunder', 'pane', 'lava']
-    // Never the same twice in a row.
-    const id = ids.filter((o) => o !== v.seen[v.seen.length - 1])[Math.floor(roll(v, 'gold') * (ids.length - 1))] ?? ids[0]
-    v.seen.push(id)
-    FOUL[id](v)
-    v.nextEvent = v.hour + Math.round((3.4 + roll(v, 'gap') * 2.4) * DAY)
-  }
 }
 
 // ---- The last geyser, and what comes of it --------------------------------------------------

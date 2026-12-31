@@ -1,8 +1,9 @@
 import { noise, span } from '../core/rng'
 import { H, TOP, W, at, inLake, ring, type Cell } from '../wonders/land'
-import { lay, planOf } from './sea'
+import { gardens, lay, planOf } from './sea'
 import { drowned, planOf as greenPlan } from './green'
 import { fortsOf } from './fort'
+import { paved } from './golden'
 import { cover, thawed } from './winter'
 import { lava, planOf as magmaPlan } from './magma'
 import { planOf as pollutedPlan } from './polluted'
@@ -77,6 +78,7 @@ export function fireproof(v: Valley): Uint8Array {
   const stone = (x: number, y: number, begun: boolean) => (begun && ring(v.site, x, y) === 0) || v.standing.some((o) => ring(o, x, y) === 0)
   if (v.sea) {
     out.fill(1)
+    for (const i of gardens(v)) out[i] = 0
     for (const [i, hour] of v.sea.planks) if ((v.blaze?.from ?? v.hour) - hour >= BUILT) out[i] = 0
     for (const f of v.farms) if (f.opened !== null) f.cells.forEach((c, k) => { if ((v.blaze?.from ?? v.hour) - f.opened! - k * 3 >= BUILT) out[at(...c)] = 0 })
     return out
@@ -91,7 +93,7 @@ export function fireproof(v: Valley): Uint8Array {
     for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || hot[i] >= 0 || stone(x, y, !!v.magma)) out[i] = 1 }
   } else {
     v.canals.forEach((cells, n) => { for (const c of cells.slice(0, v.dug[n])) out[at(...c)] = 1 })
-    for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || inLake(x, y) || wet(v, i) || stone(x, y, v.stones > 0)) out[i] = 1 }
+    for (let i = 0; i < W * H; i++) { const [x, y] = [i % W, Math.floor(i / W)]; if (y < TOP || inLake(x, y) || wet(v, i) || stone(x, y, v.stones > 0) || (v.phase === 'gold' && /avenue|plaza|moat|pool|bridge/.test(paved(v, i) ?? ''))) out[i] = 1 }
   }
   return out
 }
@@ -104,6 +106,7 @@ const logs = (v: Valley): Map<number, number> => { const f = v.wild?.fort; retur
 function fuel(v: Valley): Float64Array {
   const out = new Float64Array(W * H)
   const set = (c: Cell, f: number) => { if (c[0] >= 0 && c[0] < W && c[1] >= TOP && c[1] < H) out[at(...c)] = f }
+  if (v.sea) for (const i of gardens(v)) out[i] = 0.4
   if (v.sea) for (const [i, hour] of v.sea.planks) out[i] = v.blaze!.from - hour < BUILT ? 0 : 0.7
   else if (v.magma || v.polluted) {
     // Bare rock doesn't burn, and neither does poisoned ground. Whatever grows near the houses does, a little.
@@ -149,8 +152,9 @@ export function burn(v: Valley) {
   const damp = Math.max(0, Math.min(1, 1 - (age - FOUGHT * 0.45) / (FOUGHT * 0.55))) * (1 - harsh(v))
   const had = new Set(b.tiles.map((t) => t[0]))
   const roofs = new Map<number, House>()
-  for (const h of v.houses) if (!h.worn && h.burning === undefined && !(v.sea && b.from - h.since < BUILT)) { const p = v.plots[h.plot]; for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) roofs.set(at(p.x + x, p.y + y), h) }
-  const limit = v.houses.length <= 3 ? 1 : Math.min(6, Math.max(2, Math.floor((v.houses.length + b.houses - v.houses.filter((h) => h.burning !== undefined).length) * 0.36)))
+  for (const h of sound(v)) if (h.burning === undefined && !(v.sea && b.from - h.since < BUILT)) { const p = v.plots[h.plot]; for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) roofs.set(at(p.x + x, p.y + y), h) }
+  const homes = sound(v)
+  const limit = homes.length <= 3 ? 1 : Math.min(6, Math.max(2, Math.floor((homes.length + b.houses - homes.filter((h) => h.burning !== undefined).length) * (v.phase === 'gold' ? 0.3 : 0.36))))
   // The wind has a side for each fire.
   const wind = noise(b.from, 'wind') < 0.5 ? 1 : -1
   if (damp > 0 && b.tiles.length < MOST) {
@@ -177,6 +181,13 @@ export function burn(v: Valley) {
           once(v, `sparks${b.from}`, 'The fire is spreading', 'bad')
         } else { had.add(j); next.push(j) }
       }
+    }
+    // In a golden city the houses stand farther apart, but sparks fly from roof to roof.
+    if (v.phase === 'gold') for (const h of homes) if (lit(v, h) && b.houses < limit && noise(v.seed, 'flies', v.hour, h.plot) < 0.05 * damp) {
+      const p = v.plots[h.plot]
+      const far = (o: House) => span(v.plots[o.plot].x - p.x, v.plots[o.plot].y - p.y)
+      const near = homes.filter((o) => o.burning === undefined && far(o) < 8 && !(v.sea && b.from - o.since < BUILT)).sort((x, y) => far(x) - far(y))[0]
+      if (near) { kindle(v, near); once(v, `sparks${b.from}`, 'The fire is spreading', 'bad') }
     }
     for (const j of next) if (b.tiles.length < MOST) b.tiles.push([j, v.hour, v.hour + lasts(v, j)])
   }
@@ -228,7 +239,7 @@ export function burn(v: Valley) {
   if (b.tiles.every((t) => v.hour >= t[2])) {
     if (b.dead && living(v).length) say(v, `${NUMBERS[b.dead] ?? 'Many'} ${b.dead === 1 ? 'dies' : 'die'} in the fire`, 'sad')
     if (living(v).length) say(v, 'The fire is out', 'good')
-    if (v.sea) {
+    if (v.sea && v.phase !== 'gold') {
       // Whatever was planks before is planks again, as soon as somebody has laid them.
       const plan = planOf(v)
       const were = new Set([...plan.start, ...plan.decks.flat(), ...v.paths.flat()].map((c) => at(...c)))
@@ -242,8 +253,10 @@ export const singed = (v: Valley, i: number, sown: number) => !!v.scorch?.some((
 /** Sets one house alight, the one with most neighbors to catch from it. */
 export function spark(v: Valley, luck: number) {
   const all = sound(v).filter((h) => h.burning === undefined)
-  const old = all.filter((h) => !v.sea || v.hour - h.since >= BUILT)
-  const homes = old.length ? old : all
+  const old = all.filter((h) => (!v.sea && v.phase !== 'gold') || v.hour - h.since >= BUILT)
+  // The old town is on its way out already.
+  const fine = v.phase === 'gold' ? old.filter((h) => v.lots === undefined || h.plot >= v.lots || v.stays?.includes(h.plot)) : old
+  const homes = fine.length ? fine : old.length ? old : all
   const near = (h: House) => homes.filter((o) => o !== h && span(v.plots[o.plot].x - v.plots[h.plot].x, v.plots[o.plot].y - v.plots[h.plot].y) < 5.5).length
   const h = homes.sort((a, b) => near(b) - near(a) || a.plot - b.plot)[Math.floor(luck * Math.min(4, homes.length))]
   if (h) kindle(v, h)
