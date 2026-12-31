@@ -10,7 +10,7 @@ import { MagmaView } from './magma-view'
 import { roofKey } from './glaziers'
 import { PollutedView } from './polluted-view'
 import { Flames } from './flames'
-import { SLOPE, SandView } from './sand-view'
+import { SandView } from './sand-view'
 import { ARRIVES, windOf } from './sand'
 import { ICE, LAND, ROUGH, SnowView } from './snow-view'
 import { Prints } from './prints'
@@ -18,15 +18,16 @@ import { trailKey } from './trails'
 import { hardy } from './wood'
 import { WoodView } from './wood-view'
 import { cover } from './winter'
-import { Crew, foot, type Worker } from './crew'
-import type { Queue } from './land-view'
-import { lookOf, under, type Body, type Folk } from './folk'
+import { Crew, type Worker } from './crew'
+import { tomb, type Queue } from './land-view'
+import { under, type Body, type Folk } from './folk'
+import { Ruin, shed } from './ruin'
 import { seen, unknown } from './seen'
 import { People } from './people-view'
 import { STORE, lakeside, potAt, shrub, storeAt, storeTiles } from './home'
 import { canalKey, clearKey, fenceKey, fieldKey, graveKey, houseKey, laneKey, patchKey, raiseKey, relayKey, roadKey, spanKey } from './keys'
 import { door, golden, rafts, type Golden } from './layout'
-import { ageOf, DAY, LASTS, LONG, SAND, depth, famished, hauling, hunger, living, night, progress, blizzard, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
+import { ageOf, DAY, LASTS, LONG, SAND, depth, famished, hunger, living, night, progress, blizzard, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
 const PW = W * 16
 const PH = H * 16
@@ -49,7 +50,6 @@ const DESERT: Record<string, string> = { 'T4,21': 'T0,18', 'T4,20': 'T6,3', 'T1,
 const SHAPES = ['T1,2', 'T1,3', 'T1,3', 'T5,5', 'T5,4', 'T1,2', 'T2,3']
 const PAINT: [string, string][] = [['', ''], ['', ''], ['@OBBb', '@RBrb'], ['@OG', '@RG']]
 
-interface Hauler { road: number; step: number; way: 1 | -1; load: boolean; speed: number; look: number; x: number; y: number; /** On the ramp. */ up?: boolean }
 interface Falling { kind: Wonder['kind']; s: { x: number; y: number }; x: number; y: number; vx: number; vy: number; floor: number }
 /** Someone who has just died, or something the water has taken. */
 interface Lost { x: number; y: number; t: number; look: string; big: number; how: 'dies' | 'swept' | 'adrift' | 'crushed' }
@@ -81,18 +81,11 @@ export class View {
   valley: Valley | null = null
   private fine!: Golden
   private wonders: Standing[] = []
-  /** How much of the old wonder is seen to have come down. It follows the simulation at its own pace. */
-  private down = 0
-  private settled = false
-  private cover = new Set<number>()
   /** Dust from the fall. A thick one hides the rubble landing under it. */
   billows: { x: number; y: number; t: number; n: number; thick?: boolean }[] = []
-  /** Where rubble has yet to land, and in how many seconds. */
-  private landing: { i: number; t: number; hid: boolean }[] | null = null
   flat = 0
   falling: Falling[] = []
   splashes: { x: number; y: number; t: number }[] = []
-  private haulers: Hauler[] = []
   private owner: (['field' | 'road' | 'quarry', number, number] | ['lane'] | undefined)[] = []
   private canal = new Map<number, [number, number]>()
   /** Tiles beside water, which stay green. */
@@ -103,8 +96,6 @@ export class View {
   private gold = 0
   private gloom = 0
   private wind = 0
-  /** Stones set down along the roads when nobody could carry them any farther. */
-  private dropped: { road: number; step: number; x: number; y: number }[] = []
   private crows = 0
   /** The time of day, and how dark it is. */
   private hour = 12
@@ -151,8 +142,6 @@ export class View {
     this.keys = []
     this.tall.clear()
     this.falling = []
-    this.haulers = []
-    this.dropped = []
     this.puffs = []
     this.losses = []
     this.washed = v.hour
@@ -169,12 +158,9 @@ export class View {
     this.crew.now.dark = this.dark
     this.crew.now.catchUp(v, v.rings ? this.fine : null)
     this.wonders = [...v.standing, v.site].map((w) => new Standing(w))
-    this.down = v.fallen
+    this.ruin.begin(v)
     if (v.standing[0]) this.ruined = v.standing[0].kind
-    this.settled = v.fell !== null
-    this.cover = new Set(v.rubble.map((c) => at(...c)))
     this.billows = []
-    this.landing = null
     this.flat = v.hour
     this.owner = []
     this.canal.clear()
@@ -235,7 +221,7 @@ export class View {
     if (what === 'freed') return crew.freed
     if (what === 'dug') return !v.sand?.dug.some((o) => o.hour <= Number(n) + 26 && o.cells.some((c) => this.dunes.waits(at(...c))))
     if (what === 'clogged' || what === 'runs') return v.canals.some((_, k) => this.dunes.shut(v, k) < 999) === (what === 'clogged')
-    if (what === 'rubble') return this.settled
+    if (what === 'rubble') return this.ruin.settled
     if (what === 'raft') return crew.lashed.size > 0
     if (what === 'ring') {
       const r = n === 'last' ? this.fine.last - 2 : Number(n)
@@ -320,7 +306,7 @@ export class View {
     if (ditch && crew.has(canalKey(...ditch)) && ditch[1] > this.choked[ditch[0]] && !crew.has(spanKey(i))) return `dead|${n < 0.5 ? 'T8,29@rk' : 'T0,29@kr'}`
     if (ditch && crew.has(canalKey(...ditch))) return crew.has(spanKey(i)) ? 'deep|T4,26' : `deep|${n < 0.5 ? ripple : ''}`
     const thing = yards.get(i)
-    if (this.cover.has(i) && !crew.has(clearKey(i))) {
+    if (this.ruin.cover.has(i) && !crew.has(clearKey(i))) {
       // What's left of the old wonder: broken wood and stone, until somebody carries it off.
       return 'debris|'
     }
@@ -478,12 +464,11 @@ export class View {
     if (v.empty !== null) for (const h of v.houses) if (h.worn) this.ruins.set(h.plot, h.worn)
     this.crew.now.update(v, dt, v.rings ? this.fine : null)
     this.ground(v, now)
-    this.haul(v, dt)
     g.drawImage(this.land, 0, 0)
     this.dunes.ground(v, now, dt, slow)
     if (v.sand) this.dunes.plants(this.tall)
     this.prints.draw(v, now / 1000)
-    this.snows.ground(v, now, (i) => (this.cover.has(i) && !this.crew.now.has(clearKey(i)) ? ROUGH : this.crew.now.pond(i) || wet(v, i) || (this.canal.has(i) && this.crew.now.has(canalKey(...this.canal.get(i)!))) ? ICE : LAND))
+    this.snows.ground(v, now, (i) => (this.ruin.cover.has(i) && !this.crew.now.has(clearKey(i)) ? ROUGH : this.crew.now.pond(i) || wet(v, i) || (this.canal.has(i) && this.crew.now.has(canalKey(...this.canal.get(i)!))) ? ICE : LAND))
     if (cover(v) > 0.05) for (const [i, art] of this.tall) g.drawImage(pic(art), (i % W) * 16, Math.floor(i / W) * 16)
     this.flames.ground(v, dt)
     const built = progress(v)
@@ -492,21 +477,16 @@ export class View {
     // Things farther up the screen are drawn first.
     const queue: Queue = []
     const put = (name: string, x: number, y: number, big = 1) => queue.push({ y: y + 16 * big - 1, draw: () => g.drawImage(pic(name), Math.round(x), Math.round(y), 16 * big, 16 * big) })
-    this.toppling(v, dt)
+    if (this.ruin.topple(v, this.wonders[0].w, dt, now)) { this.wonders.splice(0, 1); this.keys = [] }
     this.wonders.forEach((s, n) => {
       const isNew = n === this.wonders.length - 1
-      if (!isNew && this.settled) return
+      if (!isNew && this.ruin.settled) return
       // The more it has lost, the grayer and mossier what's left of it is.
-      const lost = s.update(isNew ? built : 1, isNew ? 0 : this.down, isNew ? 0 : 1 + Math.round(Math.min(1, (this.down - 0.1) * 4) * 5) / 5)
-      const z = ART[s.w.kind].scale * 2
+      const lost = s.update(isNew ? built : 1, isNew ? 0 : this.ruin.down, isNew ? 0 : 1 + Math.round(Math.min(1, (this.ruin.down - 0.1) * 4) * 5) / 5)
       const base = (s.w.y + SIZE[s.w.kind][1]) * 16
-      for (const o of lost.slice(0, 40)) this.falling.push({ kind: s.w.kind, s: o, x: s.w.x * 16 + o.x * z, y: s.w.y * 16 + o.y * z, vx: (noise(o.x, o.y, now) - 0.5) * 46 + (!isNew && v.fell !== null ? v.way * (20 + noise(o.x, now) * 70) : 0), vy: -12 - noise(o.y, now) * 26, floor: base - 4 + noise(now, o.x) * 10 })
-      queue.push({ y: base - 6, draw: () => { s.draw(g); if (isNew) { this.dunes.ramp(v, this.climbs(v)); this.site(s, built) } this.sunk(v, s.w, now) } })
+      shed(this, s.w, lost, now, !isNew && v.fell !== null ? v.way : 0)
+      queue.push({ y: base - 6, draw: () => { s.draw(g); if (isNew) { const rise = this.climbs(v); this.dunes.ramp(v, rise); this.people.slope = rise > 0 ? { rise, at: (up) => this.dunes.climb(v, up) } : null; this.site(s, built) } this.sunk(v, s.w, now) } })
     })
-    for (const p of this.haulers) queue.push({ y: p.up ? (v.site.y + SIZE[v.site.kind][1]) * 16 : p.y + 14, draw: () => {
-      g.drawImage(pic(`C${1 + ((frame + p.road) % 2)},${p.look}`), Math.round(p.x), Math.round(p.y))
-      if (p.load) g.drawImage(pic('T0,30'), Math.round(p.x) + 3, Math.round(p.y) - 7, 10, 10)
-    } })
     const starving = hunger(v)
     for (const h of v.houses) this.house(v, h, queue, frame, t, starving)
     this.flames.feed(v, queue, t)
@@ -521,7 +501,7 @@ export class View {
       const { x, y, up } = people.place(w, dt)
       const art = people.art(w, n, frame, t)
       people.chips(w, t, dt)
-      queue.push({ y: w.aloft ? 930 + w.y : up ? Math.max(y + 16, people.scaffold!.base) : y + 15, draw: () => {
+      queue.push({ y: w.aloft ? 930 + w.y : up ? Math.max(y + 16, (v.site.y + SIZE[v.site.kind][1]) * 16) : y + 15, draw: () => {
         if (swim) people.wades(art, x, y, (frame + n) % 2)
         else g.drawImage(pic(art), Math.round(x), Math.round(y))
         people.carries(w, x, y, this.crew.now.woodfolk)
@@ -566,28 +546,8 @@ export class View {
     }
   }
 
-  /** The old wonder losing pieces, and one day all of it. It comes down in a few seconds, whatever the speed of the clock. */
-  private toppling(v: Valley, dt: number) {
-    if (this.settled) return
-    const from = this.down
-    this.down += Math.min(v.fallen - this.down, dt * (v.fell !== null ? 0.24 : 0.02))
-    const old = this.wonders[0].w
-    const [w, h] = SIZE[old.kind]
-    const puff = (n: number) => this.billows.push({ x: (old.x + noise('bx', n, this.last) * w + (v.fell !== null ? v.way * noise('bw', n, this.last) * 4 : 0)) * 16, y: (old.y + h - noise('by', n, this.last) * (v.fell !== null ? h * 0.8 : 1)) * 16, t: 0, n })
-    if (v.fell === null) { if (this.down > from + 1e-5 && noise('bit', this.last) < 0.25) puff(1); return }
-    for (let n = 0; n < Math.min(5, dt * 70 + noise('puffs', this.last)); n++) puff(n)
-    // The rubble comes down from the middle outward. Dust boils up over each tile first, and it lands unseen.
-    this.landing ??= v.rubble.map(([x, y]) => ({ i: at(x, y), t: 0.45 + ring(old, x, y) * 0.26 + noise('lands', x, y) * 0.6, hid: false }))
-    this.landing = this.landing.filter((o) => {
-      o.t -= dt
-      const [x, y] = [(o.i % W) * 16 + 8, Math.floor(o.i / W) * 16 + 8]
-      if (!o.hid && o.t < 0.4) { o.hid = true; for (let n = 0; n < 3; n++) this.billows.push({ x: x + (noise('ox', o.i, n) - 0.5) * 14, y: y + 3 + (noise('oy', o.i, n) - 0.5) * 12, t: 0, n: hash('tone', o.i, n) % 12, thick: true }) }
-      if (o.t > 0) return true
-      this.cover.add(o.i)
-      return false
-    })
-    if (this.down > 0.985 && !this.landing.length) { this.settled = true; this.cover = new Set(v.rubble.map((c) => at(...c))); this.wonders.splice(0, 1); this.keys = [] }
-  }
+  /** The old wonder, on its way down. */
+  readonly ruin = new Ruin(this)
   /** Dust from the fall, rolling outward and thinning. */
   dusting(dt: number) {
     this.kick(dt)
@@ -621,17 +581,22 @@ export class View {
     for (let k = 0; k < w; k += 6) g.fillRect(Math.round(x + k), line, 3, 1)
   }
 
+  /** The fire they share, or in hard times a big pot with nothing in it. */
+  hearth([x, y]: Cell, put: (name: string, x: number, y: number, z?: number) => void, frame: number, starving: number, lit = true) {
+    if (starving > 0.6) { put('T4,28@BgbakabarrRr', x * 16 - 4, y * 16 - 10, 24); return }
+    if (!lit) return
+    put(`A${frame},19`, x * 16, y * 16)
+    this.lamp(x * 16 + 8, y * 16 + 6, 62, 1)
+  }
+
   /** Graves, each dug by somebody. New ones are bare earth and a cross, and old ones stone and weeds. */
   private graveyard(v: Valley, queue: Queue) {
     const g = this.g
-    v.yard.forEach((dug, n) => {
+    v.yard.forEach((_, n) => {
       if (!this.crew.now.has(graveKey(n))) return
-      const [cx, cy] = v.graves[n]
-      const i = at(cx, cy)
-      const [x, y] = [cx * 16 + (hash('gx', n) % 5) - 2, cy * 16 + (hash('gy', n) % 3) - 2]
-      const days = (v.hour - dug) / DAY
+      const i = at(...v.graves[n])
+      const { x, y, days, look } = tomb(v, n)
       const kept = this.crew.now.golden(i)
-      const look = days < 9 ? 'T3,2' : days < 20 ? 'T4,2' : noise('stone', n) < 0.6 ? 'T3,3' : 'T4,3'
       queue.push({ y: y + 14, draw: () => this.sink(v, i, x, y, 16, 16, () => {
         if (days < 4 && !kept && snow(v) < 0.5) {
           // Fresh earth.
@@ -796,11 +761,6 @@ export class View {
     for (let x = f.left - 4; x < f.right - 8; x += 16) g.drawImage(pic('T7,28'), x, f.y - 13)
   }
 
-  /** How far along a road the stone has to go: to the wonder, or in golden times to the edge of what's been laid. */
-  private reach(road: Cell[]): number {
-    const k = road.findIndex((c) => this.crew.now.golden(at(...c)))
-    return k < 0 ? road.length - 1 : k - 1
-  }
   /** How high the sand ramp goes, in pixels. */
   private climbs(v: Valley): number {
     const built = progress(v)
@@ -809,83 +769,22 @@ export class View {
     const f = this.wonders[this.wonders.length - 1].front(Math.min(built, 0.999))
     return Math.max(0, (f.base - f.y) * Math.min(1, ramp / built) - 4)
   }
-  /** Which road leads to the foot of it. */
-  private uphill(v: Valley) { const { x, y } = foot(v); return v.roads.findIndex((r) => { const [a, b] = r[r.length - 1]; return Math.hypot(a - x, b - y) < 1.5 }) }
-  private carrying(v: Valley) { return hauling(v) || (v.phase === 'gold' && v.rings < this.fine.last) }
-
   /** Has work stopped for the night? */
   resting(v: Valley) { return this.dark > 0.55 && !v.water }
 
-  /** People bringing stone from the quarries. */
-  private haul(v: Valley, dt: number) {
-    const rest = this.resting(v)
-    const on = this.carrying(v) && !rest
-    // When they're too hungry to go on, they set the stone down where they are. Later it's picked up again.
-    if (famished(v)) for (const p of this.haulers) if (p.load && p.way > 0) { p.load = false; p.way = -1; this.dropped.push({ road: p.road, step: p.step, x: p.x, y: p.y }) }
-    const count = on ? Math.min(v.phase === 'gold' ? 9 : 7, Math.ceil(living(v).length / 13)) : 0
-    const steep = v.phase === 'build' ? this.uphill(v) : -1
-    const rise = steep < 0 ? 0 : this.climbs(v)
-    // One of the roads goes on up the ramp, all the way to the top.
-    const far = (n: number) => this.reach(v.roads[n]) + (n === steep ? rise / SLOPE / 16 : 0)
-    v.roads.forEach((road, n) => {
-      const end = far(n)
-      if (end < 1) return
-      const mine = this.haulers.filter((p) => p.road === n)
-      // They set out one by one, so the line stays spread out.
-      const gap = Math.max(1.6, (end * 2) / Math.max(1, count))
-      const newest = mine[mine.length - 1]
-      if (this.crew.now.has(roadKey(n, road.length - 1)) && !(v.high && depth(v, at(...road[0])) > 0.2) && !stormy(v) && snow(v) < 0.6 && mine.length < Math.min(count, Math.ceil(end / 1.2)) && (!newest || newest.way < 0 || newest.step > gap)) this.haulers.push({ road: n, step: 0, way: 1, load: !this.dropped.some((o) => o.road === n), speed: 1.15 + noise('speed', this.last, n) * 0.25, look: lookOf(hash(this.last, n)), x: 0, y: 0 })
-    })
-    this.haulers = this.haulers.filter((p) => {
-      const road = v.roads[p.road]
-      const end = far(p.road)
-      const foot = this.reach(road)
-      if (v.empty !== null) { this.losses.push({ x: p.x, y: p.y, t: 0, look: `C5,${p.look}`, big: 1, how: 'dies' }); return false }
-      if (end < 1) return false
-      // In a storm they make for whichever end is nearer, and take cover there.
-      const cover = stormy(v) || snow(v) > 0.7 || rest
-      if (cover) { p.way = p.step > end / 2 ? 1 : -1; if ((p.way > 0 && p.step >= end - 0.1) || (p.way < 0 && p.step <= 0.1)) return false }
-      // Nobody carries stone through deep water: they turn around.
-      const ahead = road[Math.max(0, Math.min(foot, Math.floor(p.step) + (p.way > 0 ? 1 : 0)))]
-      if (v.high && !cover && depth(v, at(...ahead)) > 0.3) { p.way = p.way > 0 ? -1 : 1; p.step = Math.max(0, Math.min(end, p.step + p.way * 0.05)) }
-      p.step += p.way * p.speed * dt * (cover ? (rest ? 1.2 : 2.4) : on ? (v.phase === 'gold' ? 1.4 : 1) : 1.6)
-      if (p.step >= end) { p.step = end; p.way = -1; p.load = false }
-      if (p.step <= 0 && p.way < 0) {
-        if (this.haulers.filter((o) => o.road === p.road).length > count) return false
-        p.way = 1
-        p.step = 0
-        p.load = on && !this.dropped.some((o) => o.road === p.road)
-      }
-      if (on && p.way > 0 && !p.load) {
-        const o = this.dropped.findIndex((d) => d.road === p.road && Math.abs(d.step - p.step) < 0.5)
-        if (o >= 0) { this.dropped.splice(o, 1); p.load = true }
-      }
-      p.up = p.step > foot
-      if (p.up) { const [x, y] = this.dunes.climb(v, Math.min(rise, (p.step - foot) * 16 * SLOPE)); p.x = x - 8; p.y = y - 15; return true }
-      const k = Math.max(0, Math.floor(p.step))
-      const [ax, ay] = road[k]
-      const [bx, by] = road[Math.min(foot, k + 1)]
-      p.x = (ax + (bx - ax) * (p.step - k)) * 16
-      p.y = (ay + (by - ay) * (p.step - k)) * 16 - 3
-      if (v.water > 0 && depth(v, at(Math.round(p.x / 16), Math.min(H - 1, Math.round((p.y + 3) / 16)))) > 0.5) { this.losses.push({ x: p.x, y: p.y, t: 0, look: `C1,${p.look}`, big: 1, how: 'swept' }); return false }
-      return true
-    })
-  }
-
   /** The stone that has been dropped off, and tools left lying at the rock. */
   private quarries(v: Valley, put: (name: string, x: number, y: number, big?: number) => void) {
-    for (const o of this.dropped) put('T0,30', o.x + 1, o.y + 3)
+    for (const [x, y] of this.crew.now.setDown) put('T0,30', x * 16 + 1, y * 16)
     // Tools lie where they were put down.
     if (famished(v) && v.phase === 'build') v.roads.forEach((road, n) => {
       const [x, y] = road[0]
       if (!this.crew.now.has(roadKey(n, road.length - 1)) || wet(v, at(x, y))) return
       for (const side of [0, 1]) put('=tool', Math.max(0, Math.min(W - 1, x + (side ? 0.7 : -0.7))) * 16, y * 16 - 2 + side * 5)
     })
-    if (v.phase !== 'gold' || !this.carrying(v) || this.resting(v)) return
+    if (v.phase !== 'gold' || v.rings >= this.fine.last || this.resting(v)) return
     for (const [n, road] of v.roads.entries()) {
-      const end = this.reach(road)
-      if (end < 1 || !this.crew.now.has(roadKey(n, road.length - 1)) || wet(v, at(...road[0]))) continue
-      const [a, b] = road[end]
+      const [a, b] = this.crew.now.end(road)
+      if ((a === road[0][0] && b === road[0][1]) || !this.crew.now.has(roadKey(n, road.length - 1)) || wet(v, at(...road[0]))) continue
       put('T0,30', a * 16 - 5, b * 16 - 3)
       put('T0,30', a * 16 + 5, b * 16 + 1)
       put('T0,30', a * 16, b * 16 - 8)
@@ -914,10 +813,8 @@ export class View {
     const starving = hunger(v)
     if ((v.phase === 'grow' || v.phase === 'build') && living(v).length) {
       const [x, y] = potAt(v)
-      if (!wet(v, at(x, y)) && !(this.cover.has(at(x, y)) && !this.crew.now.has(clearKey(at(x, y))))) {
-        // The shared fire. In hard times, a big pot with nothing in it.
-        if (starving > 0.6) put('T4,28@BgbakabarrRr', x * 16, y * 16 - 10, 2)
-        else if (v.houses.length < 12 || this.dark > 0.2) { put(`A${frame},19`, x * 16, y * 16); this.lamp(x * 16 + 8, y * 16 + 6, 62, 1) }
+      if (!wet(v, at(x, y)) && !(this.ruin.cover.has(at(x, y)) && !this.crew.now.has(clearKey(at(x, y))))) {
+        this.hearth([x, y], (name, a, b, size = 16) => put(name, a, b, size / 16), frame, starving, v.houses.length < 12 || this.dark > 0.2)
       }
     }
     this.larder(v, queue)

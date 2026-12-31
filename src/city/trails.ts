@@ -4,6 +4,7 @@ import { fireproof } from './blaze'
 import { houseKey } from './keys'
 import { door } from './layout'
 import { planOf as magmaPlan } from './magma'
+import { block } from './town'
 import { planFor } from './plans'
 import { planOf as pollutedPlan } from './polluted'
 import { DAY, type Valley } from './sim'
@@ -48,7 +49,7 @@ function going(v: Valley): Float64Array {
   for (const p of v.plots) for (const o of p.yard) set([o.x, o.y], 3)
   for (const t of v.wood?.trees ?? []) if (treeAt(v, t) === 1) set([t.i % W, Math.floor(t.i / W)], 4)
   const o = planFor(v)
-  if (o) { set(o.pot, 14); for (const [a, b] of HOUSE) set([o.store.x + a, o.store.y + b], 14) }
+  if (o) { set(o.pot, 14); for (const c of block(o.store.x, o.store.y, o.store.w, o.store.h)) set(c, 14) }
   if (v.magma) for (const d of magmaPlan(v).ducts) for (const c of d.cells) set(c, 6)
   if (v.polluted) { for (const c of pollutedPlan(v).river) set(c, 5); for (const r of pollutedPlan(v).rooms) { out[at(...r.spring)] = 0; for (const c of r.run) set(c, 8) } }
   // Through where a house may stand one day only if there's no other way, and never through one that does.
@@ -89,9 +90,8 @@ function* wanted(v: Valley, cost: () => Float64Array): Generator<[string, () => 
   }
   for (const h of v.houses) yield [`h${h.plot}`, () => [door(v.plots[h.plot])]]
   for (const [n, f] of v.farms.entries()) if (f.opened !== null && !f.weeds) yield [`f${n}`, () => beside(f.cells)]
-  const [o, green, pile] = [planFor(v), v.green, v.wood?.pile]
-  if (o) yield ['store', () => beside([o.pot, ...HOUSE.map(([a, b]): Cell => [o.store.x + a, o.store.y + b])])]
-  else if (green !== undefined) yield ['store', () => [door(v.plots[green])]]
+  const [o, pile] = [planFor(v), v.wood?.pile]
+  if (o) yield ['store', () => beside([o.pot, ...block(o.store.x, o.store.y, o.store.w, o.store.h)])]
   if (pile) yield ['wood', () => beside([pile, [pile[0] + 1, pile[1]]])]
   if (v.yard.length) yield ['graves', () => beside(v.graves.slice(0, v.yard.length))]
   if (v.phase === 'build') {

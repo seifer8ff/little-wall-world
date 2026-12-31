@@ -5,9 +5,9 @@ import { door } from '../src/city/layout'
 import { COLS, ROWS, buried, depthsOf, windOf } from '../src/city/sand'
 import { DAY, TROUBLE, living, newValley, progress, step, stormy, type Valley } from '../src/city/sim'
 import { H, TOP, W, at, inLake } from '../src/city/land'
+import { run, seedsTo } from './ages'
 
-const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => { for (let n = 0; n < 6000 && !until(v); n++) { step(v); each(v) } return v }
-const seeds = Array.from({ length: 10 }, (_, n) => n + 1)
+const seeds = seedsTo(10)
 const done = (v: Valley) => v.phase === 'gold'
 
 describe('the sand', () => {

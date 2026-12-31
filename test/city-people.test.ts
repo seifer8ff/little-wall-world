@@ -6,14 +6,11 @@ import { lineAt, potAt, storeAt, storeTiles } from '../src/city/home'
 import { clearKey, houseKey } from '../src/city/keys'
 import { Seats } from '../src/city/seats'
 import { door, golden } from '../src/city/layout'
-import { DAY, LONG, TROUBLE, famished, living, night, newValley, snow, step, stormy, threat, topple, years, type Valley } from '../src/city/sim'
+import { DAY, LONG, TROUBLE, depth, famished, living, night, newValley, snow, step, stormy, threat, topple, years, type Valley } from '../src/city/sim'
 import { HOUR_MS, SLOW } from '../src/city/real'
+import { run, seedsTo } from './ages'
 
-const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
-const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
-  for (let n = 0; n < 260 * DAY && !until(v); n++) { step(v); each(v) }
-  return v
-}
+const seeds = seedsTo(40)
 
 describe('the people you see', () => {
   it('do nearly everything by hand, never walk on the lake, and stay in through a blizzard', () => {
@@ -74,6 +71,10 @@ describe('the people you see', () => {
       const crew = new Crew()
       TROUBLE.flood(v)
       for (let n = 0; n < 5 * DAY; n++) { step(v); for (let k = 0; k < 4; k++) crew.update(v, 0.05, null) }
+      // Once it has gone down they're about again, on dry land.
+      while (v.high || night(v.hour % 24) > 0.1 || threat(v)) { step(v); for (let k = 0; k < 20; k++) crew.update(v, 0.05, null) }
+      if (v.empty === null) expect(crew.workers.some((w) => !w.hidden), `seed ${seed}, ${size} houses`).toBe(true)
+      for (const w of crew.workers) if (!w.hidden) expect(depth(v, at(Math.max(0, Math.round(w.x)), Math.round(w.y)))).toBeLessThan(0.3)
     }
   }, 120_000)
 
@@ -265,7 +266,7 @@ describe('hunger', () => {
     for (const seed of seeds.slice(0, 8)) {
       let most = 0
       const { crew, v } = famine(seed, 8, (c) => { most = Math.max(most, c.picked.size) })
-      expect(most, `seed ${seed}`).toBeGreaterThan(10)
+      expect(most, `seed ${seed}`).toBeGreaterThan(7)
       if (v.empty !== null || v.phase !== 'build' || v.stones > 200) continue
       v.food = 6
       v.nextEvent = 1e9

@@ -1,21 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { TOP, W, at } from '../src/city/land'
 import { fireproof, flames } from '../src/city/blaze'
-import { Crew } from '../src/city/crew'
-import { Diggers } from '../src/city/diggers'
-import { Glaziers } from '../src/city/glaziers'
-import { fromText, toText } from '../src/city/real'
-import { Sailors } from '../src/city/sailors'
 import { buried } from '../src/city/sand'
-import { DAY, TROUBLE, ageOf, crop, living, newMagmaValley, newPollutedValley, newSeaValley, newValley, step, type Valley } from '../src/city/sim'
+import { DAY, TROUBLE, crop, living, newMagmaValley, step, type Valley } from '../src/city/sim'
 import { cover, thawed } from '../src/city/winter'
+import { AGES, crewOf } from './ages'
 
-const AGES = [['land', newValley], ['water', newSeaValley], ['magma', newMagmaValley], ['polluted', newPollutedValley]] as const
 const quiet = (v: Valley) => { for (let n = 0; n < 200 * DAY && !(v.houses.length >= (v.polluted ? 5 : 9) && living(v).length > 24 && v.empty === null && !v.blaze && !v.cold && !v.fever && !v.blight && v.farms.filter((f) => f.opened !== null).length > 1 && (v.phase === 'grow' || v.phase === 'build')); n++) step(v); v.nextEvent = 1e9; return v }
-const crewOf = (v: Valley) => { const age = ageOf(v); return age === 'land' ? new Crew() : age === 'water' ? new Sailors() : age === 'magma' ? new Diggers() : new Glaziers() }
 
 describe('winter', () => {
-  for (const [age, make] of AGES) {
+  for (const [age, make] of Object.entries(AGES).filter(([age]) => age !== 'green')) {
     it(`comes, is held back by bonfires, and goes: ${age}`, () => {
       let fires = 0
       for (let seed = 1; seed <= 8; seed++) {
@@ -85,7 +79,7 @@ describe('winter', () => {
 
   it('lets fires get away, to the ground, houses and people, but never over the snow', () => {
     const got = { fires: 0, houses: 0, people: 0, stores: 0 }
-    for (const [, make] of AGES.slice(1)) for (let seed = 1; seed <= 14; seed++) {
+    for (const [, make] of Object.entries(AGES).slice(1)) for (let seed = 1; seed <= 14; seed++) {
       const v = quiet(make(seed))
       TROUBLE.snow(v)
       const people = living(v).length
@@ -124,12 +118,4 @@ describe('winter', () => {
     expect(dead.filter((o) => !back.has(o.i)).length, `${dead.length} died`).toBeLessThan(dead.length * 0.3)
   }, 60_000)
 
-  it('is still there after saving', () => {
-    const v = quiet(newPollutedValley(2))
-    TROUBLE.snow(v)
-    for (let n = 0; n < 20; n++) step(v)
-    const o = fromText(toText({ valley: v, zero: 0 })).valley
-    for (let n = 0; n < 5 * DAY; n++) { step(v); step(o) }
-    expect({ ...o, news: [] }).toEqual({ ...v, news: [] })
-  }, 60_000)
 })

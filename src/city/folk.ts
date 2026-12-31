@@ -52,6 +52,8 @@ const PATIENCE = 91
 const RAISING = 3
 export const LOOKS = [5, 10, 9, 1, 2]
 export const lookOf = (id: number) => LOOKS[id % LOOKS.length]
+/** What the wonder is made from, on its way there. */
+const RAW = /^(stone|sand|glass)$/
 interface Spot { x: number; y: number }
 export const clampX = (x: number) => Math.max(0, Math.min(W - 1, x))
 /** The tile somebody is on, or the nearest one if they're beyond the edge. */
@@ -189,7 +191,7 @@ export abstract class Folk<T extends Body> {
   /** Must this really be done by somebody, however long it takes? */
   protected waits(_v: Valley, _j: Work<T>) { return false }
   /** How long this takes, in seconds. */
-  protected lasts(j: Work<T>) { return j.takes * (j.key ? this.slow : 1) }
+  protected lasts(j: Work<T>) { return j.takes * (j.key ? this.slow : j.what === 'cut' ? Math.min(6, this.slow) : 1) }
   /** Can they walk on to this tile after all? */
   protected clear(_w: T, _to: Cell) { return true }
   /** They've reached the next tile of their path. True if they stay there a while. */
@@ -431,9 +433,24 @@ export abstract class Folk<T extends Body> {
     const from = cellsWhere((i, x, y) => ring(v.site, x, y) === 1 && stands(i))
     return from.length ? [0, 1, 2].map((post) => ({ what: 'mason', post, from })) : []
   }
+  /** Goes for stone, unless enough people are fetching it already. */
+  protected cart(w: T, rock: Cell[], most: number, on = true): boolean {
+    const out = this.workers.filter((o) => o !== w && (o.job?.what === 'cut' || (o.load && RAW.test(o.load)))).length
+    return !w.ill && !w.load && !this.starved(this.now!) && rock.length > 0 && out < most && this.task(w, 'cut', this.pick(rock, w, 'cut'), 2.5, on)
+  }
+  /** Brings what they're carrying to the nearest of these places, and hands it over there. */
+  protected handOver(w: T, spots: Cell[], takes: number, on = true): boolean {
+    if (spots.length && this.task(w, 'stack', nearest(spots, w), takes, on)) return true
+    w.load = undefined
+    return false
+  }
+  /** Is finding something to eat more pressing than the wonder? */
+  private starved(v: Valley) { return hunger(v) > 0.4 }
+  /** What comes out of the rock. */
+  protected ore(_v: Valley) { return 'stone' }
   /** Takes a free place on the scaffolding or in the quarry, for a good while. */
   protected man(v: Valley, w: T): boolean {
-    if (w.ill || w.load || w.leaving || this.dark > 0.5) return false
+    if (w.ill || w.load || w.leaving || this.dark > 0.5 || this.starved(v)) return false
     // A small town has other things to do first.
     if (this.workers.filter((o) => o.job?.post !== undefined).length >= this.workers.length * 0.3) return false
     const free = this.stations(v).filter((p) => !this.workers.some((o) => o.job?.what === p.what && o.job.post === p.post))
@@ -464,7 +481,8 @@ export abstract class Folk<T extends Body> {
     if (what === 'gather' || what === 'fish' || what === 'reap') { if (lacks > 0.6) { w.load = 'in'; w.sacks = Math.max(1, Math.min(3, Math.round(lacks / 3))) } }
     else if (what === 'store') { this.stock = Math.min(STORE, this.stock + (w.sacks ?? 1)); w.load = undefined }
     else if (what === 'fetch') { const n = Math.min(this.stock, 3, Math.max(1, Math.round(-lacks / 2))); if (n > 0) { this.stock -= n; w.sacks = n; w.load = 'home' } }
-    else if (what === 'eat') w.load = undefined
+    else if (what === 'cut') w.load = this.ore(v)
+    else if (what === 'eat' || what === 'stack') w.load = undefined
   }
   /** What the hungry do: strip whatever grows wild, wait at the pot, or sit in a doorway. */
   protected scrape(v: Valley, w: T, luck: number): boolean {
@@ -545,6 +563,8 @@ export abstract class Folk<T extends Body> {
       if (w.going) continue
       const p = here.get(w.who)
       if (!p) {
+        if (this.doomed.get(w)! > this.clock && w.path.length) continue
+        this.doomed.delete(w)
         const fate = this.fate(v, w)
         w.chore = w.timber = undefined
         if (fate === 'stays') continue
@@ -578,6 +598,8 @@ export abstract class Folk<T extends Body> {
     w.load = undefined
     return true
   }
+  /** Those who will die under it, but aren't there yet, and when it's over for them either way. */
+  private doomed = new Map<T, number>()
   /** When the old wonder was last seen to come down. */
   protected sank: number | null = null
   /** Which tiles it comes down on, and where to run to. */
@@ -594,7 +616,11 @@ export abstract class Folk<T extends Body> {
       const id = w.who
       if (other) { this.rename(w, other.who); this.rename(other, id); continue }
       const free = living(v).map((p) => p.id).find((k) => !this.workers.some((o) => o.who === k))
-      if (free !== undefined) this.rename(w, free)
+      if (free !== undefined) { this.rename(w, free); continue }
+      // Everyone there is can be seen, and nobody else was under it. They run to help, and the last of it comes down on them.
+      this.doomed.set(w, this.clock + 12)
+      this.drop(w)
+      this.go(w, nearest(v.rubble, w), true, true)
     }
     const safe = this.clearing(v).filter((c) => !below(...c))
     if (safe.length) for (const w of this.workers) if (!dead.has(w.who) && hit(w)) { this.drop(w); this.go(w, nearest(safe, w), true, true) }

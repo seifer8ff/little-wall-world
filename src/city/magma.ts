@@ -1,5 +1,6 @@
 import { noise, span } from './rng'
 import { H, SIZE, TOP, W, at, ring, route, type Cell, type Wonder, HOUSE, SIDES } from './land'
+import { closest } from './town'
 import { layMagma, away, type MagmaPlan } from './magma-plan'
 import { kindle } from './blaze'
 import { DAY, LONG, blank, die, living, once, rehome, roll, say, sound, strength, type House, type Person, type Spell, type Valley, NUMBERS } from './sim'
@@ -143,13 +144,13 @@ export function breakout(v: Valley): boolean {
   const shut = (x: number, y: number) => y < TOP || led.has(at(x, y)) || ring(v.site, x, y) <= 1 || v.standing.some((o) => ring(o, x, y) === 0) || plan.springs.some(([a, b]) => x >= a && x < a + 3 && y >= b && y < b + 2) || fields.has(at(x, y)) || graves.has(at(x, y)) || (x === pot[0] && y === pot[1]) || (x >= store.x && x < store.x + 2 && y >= store.y && y < store.y + 2)
   const near = homes.map((h) => {
     const p = v.plots[h.plot]
-    const start = from.reduce((a, b) => (span(b[0] - p.x, b[1] - p.y) < span(a[0] - p.x, a[1] - p.y) ? b : a))
+    const start = closest(from, [p.x, p.y])
     return { h, start, far: span(start[0] - p.x, start[1] - p.y) }
   }).filter((o) => o.far < 15).sort((a, b) => a.far - b.far || a.h.plot - b.h.plot)
   for (const { h, start } of near.slice(0, 5)) {
     const p = v.plots[h.plot]
     const own = new Set(HOUSE.map(([a, b]) => at(p.x + a, p.y + b)))
-    const goal = HOUSE.map(([a, b]): Cell => [p.x + a, p.y + b]).reduce((a, b) => (span(b[0] - start[0], b[1] - start[1]) < span(a[0] - start[0], a[1] - start[1]) ? b : a))
+    const goal = closest(HOUSE.map(([a, b]): Cell => [p.x + a, p.y + b]), start)
     const whole = route(v.seed + v.hour, start, goal, (x, y) => shut(x, y) || (walls.has(at(x, y)) && !own.has(at(x, y))), new Set())
     if (!whole) continue
     const path = whole.slice(1).filter((c) => !own.has(at(...c)) && !(hot[at(...c)] >= 0))

@@ -1,5 +1,6 @@
 import { hash, noise, span } from './rng'
 import { tread, type Trail } from './trails'
+import type { Store } from './hearth'
 import { fell, timber, type Wood } from './wood'
 import { H, TOP, W, at, heights, type Cell, type Field, type Plot, HOUSE } from './land'
 import { BRISK, blow, castaways, deck, gale, galing, leave, newSea, parting, regarden, storm, trials, wreck, type Sea } from './sea'
@@ -209,6 +210,8 @@ export interface Valley extends Ground {
   /** The footpaths there are, and the trees there were, in the ages on land. */
   trails?: Trail[]
   wood?: Wood
+  /** The pot and the store on the first map. */
+  hearth?: { pot: Cell; store: Store }
   /** Set when the golden age begins: the plots of old houses that stay, how many graves the city goes around, and the first plot that's for one of its own houses. */
   stays?: number[]
   kept?: number

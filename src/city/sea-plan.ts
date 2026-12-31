@@ -1,5 +1,6 @@
 import { noise, span } from './rng'
 import { H, TOP, W, at, ring, route, type Cell, type Field, type Plot, type Wonder, HOUSE, SIDES } from './land'
+import { TILES, block, closest, roomy } from './town'
 import { remembered } from './remember'
 import type { Ground } from './layout'
 
@@ -207,7 +208,7 @@ function planSea(seed: number, old: Wonder): SeaPlan {
     const from = door({ x, y })
     const home = new Set(HOUSE.map(([a, b]) => at(x + a, y + b)))
     const ends = plots.length ? plots.map(door) : [[old.x + 4, old.y + 6] as Cell]
-    const near = ends.reduce((a, b) => (span(b[0] - from[0], b[1] - from[1]) < span(a[0] - from[0], a[1] - from[1]) ? b : a))
+    const near = closest(ends, from)
     const way = route(seed, near, from, (a, b) => bad(a, b) || houses.has(at(a, b)) || home.has(at(a, b)) || larder.has(at(a, b)) || gardens.has(at(a, b)), planks)
     if (!way) return false
     const deck: Cell[] = []
@@ -247,7 +248,7 @@ function planSea(seed: number, old: Wonder): SeaPlan {
     spots.sort((p, q) => score(p) - score(q))
     function score(p: { x: number; y: number }) { return Math.min(...plots.map((o) => span(o.x - p.x, o.y - p.y))) + noise(seed, 'garden', p.x, p.y) * 5 }
     for (const p of spots.slice(0, 12)) {
-      const cells = Array.from({ length: p.w * p.h }, (_, k): Cell => [p.x + (k % p.w), p.y + Math.floor(k / p.w)])
+      const cells = block(p.x, p.y, p.w, p.h)
       if (!open(cells.map((c) => at(...c)))) continue
       for (const c of cells) gardens.add(at(...c))
       fields.push({ cells, canal: -1, reach: 0 })
@@ -256,7 +257,7 @@ function planSea(seed: number, old: Wonder): SeaPlan {
   }
   while (plots.length < 21) {
     const left: { x: number; y: number }[] = []
-    for (let y = TOP + 1; y < H - 2; y++) for (let x = 0; x < W - 1; x++) if (clear(x, y) && plots.every((p) => Math.abs(p.x - x) > 3 || Math.abs(p.y - y) > 3 || (Math.abs(p.x - x) === 3 && p.y !== y) || (Math.abs(p.y - y) === 3 && p.x !== x))) left.push({ x, y })
+    for (let y = TOP + 1; y < H - 2; y++) for (let x = 0; x < W - 1; x++) if (clear(x, y) && roomy(plots, x, y, 3)) left.push({ x, y })
     const home = plots[0]
     left.sort((a, b) => cost(a) - cost(b))
     function cost(p: { x: number; y: number }) { return Math.min(...plots.map((o) => span(o.x - p.x, o.y - p.y))) + span(home.x - p.x, (home.y - p.y) * 1.2) * 0.35 + noise(seed, 'float', p.x, p.y) * 3.4 + (plots.some((o) => (o.y === p.y && Math.abs(o.x - p.x) < 7) || (o.x === p.x && Math.abs(o.y - p.y) < 7)) ? 1.6 : 0) }
@@ -267,11 +268,11 @@ function planSea(seed: number, old: Wonder): SeaPlan {
 
   // Kelp grows in patches wherever there's still open water.
   const kelp: Cell[] = []
-  const beds = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => inSea(x, y)).sort((a, b) => noise(seed, 'bed', ...a) - noise(seed, 'bed', ...b))
+  const beds = TILES.filter(([x, y]) => inSea(x, y)).sort((a, b) => noise(seed, 'bed', ...a) - noise(seed, 'bed', ...b))
   const free = (x: number, y: number) => inSea(x, y) && !bad(x, y) && !planks.has(at(x, y)) && !gardens.has(at(x, y)) && !kelp.some((c) => c[0] === x && c[1] === y)
   for (let n = 0, m = 0; n < beds.length && m < 5; n++) {
     const [w, h] = noise(seed, 'wide', n) < 0.5 ? [3, 3] : [4, 2]
-    const cells = Array.from({ length: w * h }, (_, k): Cell => [beds[n][0] + (k % w), beds[n][1] + Math.floor(k / w)])
+    const cells = block(beds[n][0], beds[n][1], w, h)
     if (!cells.every(([x, y]) => free(x, y))) continue
     kelp.push(...cells.filter(([x, y]) => noise(seed, 'kelp', x, y) < 0.88))
     m++

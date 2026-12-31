@@ -81,7 +81,7 @@ export function taken(v: Valley): Uint8Array {
   if (v.wood?.pile) for (const a of [0, 1]) take(v.wood.pile[0] + a, v.wood.pile[1])
   for (const c of [...v.farms.flatMap((f) => f.cells), ...v.canals.flat(), ...v.roads.flat(), ...v.lanes, ...v.graves, ...v.rubble]) take(...c)
   const plan = planFor(v)
-  if (plan) { block(plan.store.x, plan.store.y); take(...plan.pot) }
+  if (plan) { const { x, y, w, h } = plan.store; for (let b = 0; b <= h; b++) for (let a = 0; a < w; a++) take(x + a, y + b); take(...plan.pot) }
   if (v.wild) for (const f of fortsOf(greenPlan(v))) for (const c of f.wall) take(...c)
   for (let y = TOP; y < H; y++) { take(0, y); take(W - 1, y) }
   return out

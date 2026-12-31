@@ -4,19 +4,10 @@ import { fortsOf, within } from '../src/city/fort'
 import { asleep, drowned, held, planOf } from '../src/city/green'
 import { FLOWERS, TREES } from '../src/city/green-plan'
 import { DAY, TROUBLE, ageOf, follow, living, newGreenValley, over, progress, step, threat, type Valley } from '../src/city/sim'
-import { fromText, toText } from '../src/city/real'
-import { stateOf } from '../src/city/side'
 import { PRIES, Wardens, TURNED, chopKey, fellKey, plantKey, podKey, pryKey } from '../src/city/wardens'
-import { H, TOP, W, at, ring, type Cell } from '../src/city/land'
+import { H, TOP, W, at, ring, HOUSE } from '../src/city/land'
+import { run, watch } from './ages'
 
-const HOUSE: Cell[] = [[0, 0], [1, 0], [0, 1], [1, 1]]
-const run = (v: Valley, until: (v: Valley) => boolean) => { while (!until(v) && v.hour < 420 * DAY) step(v); return v }
-/** Runs the valley and its people together, as the page does. */
-const watch = (v: Valley, hours: number, look: (c: Wardens) => void = () => {}, c = new Wardens(), until: () => boolean = () => false) => {
-  let part = 0
-  for (let t = 0; t < hours && !over(v) && !until(); t += 0.23 * lull(v)) { part += 0.23 * lull(v); while (part >= 1) { part--; if (!over(v)) step(v) } c.exact = v.hour + part; c.update(v, 0.05); look(c) }
-  return c
-}
 const war = (seed: number, more: (v: Valley) => boolean = () => true) => run(newGreenValley(seed), (v) => v.phase === 'build' && v.hour > v.wild!.war! + 3 * DAY && more(v))
 
 describe('the ground in the green age', () => {
@@ -76,26 +67,15 @@ describe('the green age', () => {
     expect(lasts[39]).toBeLessThan(130)
   }, 120_000)
 
-  it('the danger and the mood of every hour can be told', () => { run(newGreenValley(3), (v) => { threat(v); for (const p of living(v)) stateOf(v, p); return over(v) }) }, 60_000)
-
-  it('carries on the same from a saved copy', () => {
-    const v = war(4)
-    const w = fromText(toText({ valley: v, zero: 0 })).valley
-    v.news = []
-    w.news = []
-    for (let n = 0; n < 100 * DAY && !over(v); n++) { step(v); step(w) }
-    expect(JSON.stringify(w)).toBe(JSON.stringify(v))
-  }, 60_000)
-
   it('people take the old wall apart and plant the whole garden, and nobody ever jumps', () => {
     for (const seed of [2, 5, 9]) {
       const v = newGreenValley(seed)
       const c = new Wardens()
       let was = new Map<unknown, [number, number]>()
-      watch(v, 400 * DAY, () => {
+      watch(v, c, 400 * DAY, () => {
         for (const w of c.workers) { const p = was.get(w); if (p && !c.flung.has(w.who)) expect(Math.hypot(w.x - p[0], w.y - p[1]), `${w.job?.what}`).toBeLessThan(0.9) }
         was = new Map(c.workers.map((w) => [w, [w.x, w.y]]))
-      }, c, () => v.phase === 'build')
+      }, () => v.phase === 'build')
       expect(c.share(), `planted ${seed}`).toBeGreaterThan(0.99)
       expect(c.byHand).toBeGreaterThan(200)
       expect(c.hurried, `hurried ${seed}`).toBeLessThan(c.byHand * 0.04)
@@ -111,14 +91,14 @@ describe('the green age', () => {
       const felled = new Set<number>()
       const chopped = new Set<number>()
       let [fights, blows, thrown, vanished] = [0, 0, 0, 0]
-      watch(v, 20 * DAY, () => {
+      watch(v, c, 20 * DAY, () => {
         for (const id of felled) if (!chopped.has(id) && !c.bodies.has(id) && !c.has(chopKey(id))) { felled.delete(id); vanished++ }
         for (const id of felled) if (c.has(chopKey(id))) chopped.add(id)
         for (const f of v.wild!.foes) { if (c.has(fellKey(f.id))) { expect(f.felled).not.toBeNull(); felled.add(f.id) } if (c.has(chopKey(f.id))) chopped.add(f.id) }
         fights = Math.max(fights, c.workers.filter((w) => w.working && w.job?.what === 'hunt').length)
         blows = Math.max(blows, c.shots.length)
         thrown = Math.max(thrown, c.flung.size)
-      }, c)
+      })
       expect(vanished, `vanished ${seed}, of ${felled.size}`).toBeLessThan(2)
       expect(felled.size).toBeGreaterThan(3)
       expect(chopped.size).toBeGreaterThan(1)
@@ -182,7 +162,7 @@ describe('the green age', () => {
       v.nextEvent = 1e9
       TROUBLE[id](v)
       const seeds = v.wild!.seeds
-      const c = watch(v, 6 * DAY)
+      const c = watch(v, new Wardens(), 6 * DAY)
       expect(v.empty, id).toBeNull()
       expect(living(v).length, `${id} ${seed}`).toBeGreaterThan(12)
       if (seeds) expect(seeds.lands.filter((_, k) => c.has(podKey(seeds.from, k))).length, `seeds ${seed}`).toBeGreaterThan(2)

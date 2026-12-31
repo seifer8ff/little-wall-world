@@ -7,7 +7,7 @@ import { lotOf } from './golden'
 import { clearKey, fieldKey, houseKey } from './keys'
 import { Diggers, bridgeKey, digKey, dikeKey, fillKey, sweepKey } from './diggers'
 import { ashen, ashy, capAt, dusted, planOf } from './magma'
-import { GH, GW, LandView, PH, PW, mix, pack, seg, smooth, type Queue, whitens } from './land-view'
+import { GH, GW, LandView, PH, PW, mix, pack, seg, smooth, type Queue, whitens, PEAKS, range, volcano } from './land-view'
 import type { Walker } from './walkers'
 import { MOUTH, type Cap, type MagmaPlan } from './magma-plan'
 import { laySea } from './sea-plan'
@@ -31,7 +31,6 @@ const HOMES = ['T5,4@YWOBRbrb', 'T5,5@YWOBRbrb', 'T5,4@YWOBRQr5', 'T5,5@YWOBRQr5
 /** And those of the village before it. */
 const HUTS = ['T1,2', 'T1,3', 'T1,2', 'T2,3']
 const ROOFS = ['@OIRBrb', '@OQRBrb', '@OWRBrb', '@O2RBrb']
-const HILL = '@RhraOg'
 /** The first row of ground: it goes on behind the nearest mountains. */
 const FOOT = TOP - 2
 /** Where fire shows through the furnace, in its own pixels: eyes, mouth and door. */
@@ -293,7 +292,7 @@ export class MagmaView extends LandView<Diggers> {
     const [x, y] = [i % W, Math.floor(i / W)]
     let key = ''
     const own = this.fieldAt.get(i)
-    if (this.cover.has(i) && !crew.has(clearKey(i))) key = 'rubble'
+    if (this.ruin.cover.has(i) && !crew.has(clearKey(i))) key = 'rubble'
     else if (own && crew.has(fieldKey(...own))) {
       const c = crew.crop(v, ...own)
       const look = c === 'dead' ? 'A0,2@OrYnRr' : c === 'weeds' ? 'A0,1@Gn' : typeof c === 'number' ? (c < 0.07 ? '' : c < 0.35 ? '=seedling@GO' : c < 0.85 ? 'A0,1@GO' : 'A0,2@GOYS') : ''
@@ -316,11 +315,9 @@ export class MagmaView extends LandView<Diggers> {
     if (key === this.hill) return
     this.hill = key
     const g = this.hg
-    const look = (white: boolean) => (white ? '' : HILL)
-    for (let y = 0; y < 2; y++) for (let x = 0; x < W; x++) { const white = whitens(x >> 1, cold); g.fillStyle = 'rgb(12,11,18)'; g.fillRect(x * 16, y * 16, 16, 16); g.drawImage(pic(`T${5 + (x % 2)},${(white ? 24 : 22) + (y % 2)}${look(white)}`), x * 16, y * 16) }
     g.clearRect(0, FOOT * 16, PW, PH)
-    for (let x = 0; x < W; x += 2) { if ([8, 18, 26, 28].includes(x)) continue; const white = whitens(x >> 1, cold); for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(white ? `T${5 + a},${18 + b}` : `T${7 + a},${22 + b}${look(white)}`), (x + a) * 16, 32 + b * 16) }
-    for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(hot ? `A${a},${7 + b}` : `T${7 + a},${22 + b}${look(whitens(13, cold))}`), 26 * 16 + a * 32, b * 32 + 2, 32, 32)
+    range(g, (x) => (whitens(x >> 1, cold) ? PEAKS.white : PEAKS.burnt), 'rgb(12,11,18)', null, (x) => [8, 18, 26, 28].includes(x))
+    volcano(g, (a, b) => (hot ? `A${a},${7 + b}` : `T${7 + a},${22 + b}${whitens(13, cold) ? '' : PEAKS.burnt.pal}`))
   }
 
   // ---- One frame -------------------------------------------------------------
@@ -349,7 +346,7 @@ export class MagmaView extends LandView<Diggers> {
     g.drawImage(this.hills, 0, 0)
     for (const k of this.lapping) { const c = this.paint32[k]; g.fillStyle = `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})`; g.fillRect((k % GW) * 2, Math.floor(k / GW) * 2, 2, 2) }
     view.prints.draw(v, now / 1000)
-    view.snows.ground(v, now, (i) => (this.cover.has(i) && !crew.has(clearKey(i)) ? ROUGH : LAND), (k) => this.deep[k] < 9)
+    view.snows.ground(v, now, (i) => (this.ruin.cover.has(i) && !crew.has(clearKey(i)) ? ROUGH : LAND), (k) => this.deep[k] < 9)
     this.pools(v, t, dt)
     view.flames.ground(v, dt)
     const frame = Math.floor(now / 260) % 2
@@ -513,7 +510,7 @@ export class MagmaView extends LandView<Diggers> {
     const { crew, plan } = this
     const taken = (c: Cap) => {
       const i = at(Math.floor(c.x), Math.min(H - 1, Math.floor(c.y - 0.05)))
-      if (!crew.foot[i] || this.cover.has(i) || crew.hot[i]) return true
+      if (!crew.foot[i] || this.ruin.cover.has(i) || crew.hot[i]) return true
       const own = this.fieldAt.get(i)
       const k = i % W
       const y = Math.floor(i / W)

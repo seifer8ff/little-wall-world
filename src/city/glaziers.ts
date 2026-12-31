@@ -440,8 +440,7 @@ export class Glaziers extends Walkers {
     if ((this.poison.get(w.who) ?? 0) > SHAKY && this.lawn.length && this.recover(w)) return
     // There's always somebody at the pit while there's something to build.
     const busy = hauling(v) || (v.phase === 'gold' && this.raising() >= 0 && !p.wave && !raining(v))
-    const cutters = this.workers.filter((o) => o !== w && (o.job?.what === 'cut' || (o.load && /stone|sand|glass/.test(o.load)))).length
-    if (busy && !w.ill && (luck < 0.4 || !cutters) && cutters < Math.min(9, Math.ceil(living(v).length / 10)) && (v.fell === null || this.done.has(KILN)) && this.task(w, 'cut', this.plan.pit, 2.5)) return
+    if (busy && luck < 0.5 && (v.fell === null || this.done.has(KILN)) && this.cart(w, [this.plan.pit], Math.min(9, Math.ceil(living(v).length / 10)), false)) return
     // About half of them see to what's waiting first, so the grass never takes everyone.
     if (luck < 0.55 ? this.work(v, w) || this.carry(v, w) : this.carry(v, w) || this.work(v, w)) return
     if (this.scrape(v, w, luck)) return
@@ -463,6 +462,7 @@ export class Glaziers extends Walkers {
   /** The room that's going up now, or -1. */
   raising() { return this.plan.rooms.findIndex((_, k) => this.opened(k) && !this.joined(k)) }
   /** Is it glass they need now, or still stone? */
+  protected ore(v: Valley) { return this.glassy(v) ? 'sand' : 'stone' }
   private glassy(v: Valley) { const k = this.raising(); return v.phase === 'gold' ? k >= 0 && this.closed(k) : progress(v) >= WALL }
   /** Sand to the fire, stone to the wall, and glass up a ladder to where it goes. */
   private deliver(v: Valley, w: Walker) {
@@ -476,10 +476,9 @@ export class Glaziers extends Walkers {
     }
     w.load = undefined
   }
-  protected finished(v: Valley, w: Walker, j: Task) {
-    if (j.what === 'stack' || j.what === 'water') w.load = undefined
+  protected finished(_v: Valley, w: Walker, j: Task) {
+    if (j.what === 'water') w.load = undefined
     else if (j.what === 'draw') w.load = 'pail'
-    else if (j.what === 'cut') w.load = this.glassy(v) ? 'sand' : 'stone'
     else if (j.what === 'melt') w.load = 'glass'
   }
 }

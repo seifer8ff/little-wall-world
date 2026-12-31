@@ -1,5 +1,6 @@
 import { hash, noise, span } from './rng'
 import { H, SIZE, TOP, W, at, findSite, inLake, most, ring, route, settle, type Cell, type City, type Field, type Plot, type Wonder, SIDES, inside } from './land'
+import { TILES } from './town'
 import { remembered } from './remember'
 
 /** Where everything in the valley goes, decided before anyone arrives. */
@@ -74,7 +75,7 @@ function planGround(seed: number, tree = findSite(seed + 202, 'tree', [], [])): 
   // Graves go on open ground, a little way off.
   const used = new Set([...houses, ...trodden, ...city.lanes.map((c) => at(...c)), ...city.canals.flat().map((c) => at(...c)),
     ...city.quarters.flatMap((q) => [...q.road, ...q.fields.flatMap((f) => f.cells), ...q.plots.flatMap((p) => p.yard.map((o): Cell => [o.x, o.y]))]).map((c) => at(...c))])
-  const open = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => inside(x, y) && y < H - 1 && !wall(x, y) && !used.has(at(x, y)) && ring(site, x, y) > 3 && shore(x, y) > 1.9)
+  const open = TILES.filter(([x, y]) => inside(x, y) && y < H - 1 && !wall(x, y) && !used.has(at(x, y)) && ring(site, x, y) > 3 && shore(x, y) > 1.9)
   const home: Cell = [plots[0].x, plots[0].y]
   const middle = open.length ? most(open, (c) => open.reduce((n, o) => n + (far(o, c) < 2.6 ? 1 : 0), 0) - Math.abs(far(c, home) - 9) * 0.5) : home
   // The graveyard spreads outward from the first grave.
@@ -279,7 +280,7 @@ export function golden(seed: number, site: Wonder, standing: Wonder[], graves: C
     for (let n = 0; n < 11; n++) { block(n, false); block(n, true) }
   }
   // Where the lake and the old wonder took most of the blocks, houses fill the lawns that are left.
-  const spare = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).sort((a, b) => rings[at(...a)] - rings[at(...b)])
+  const spare = [...TILES].sort((a, b) => rings[at(...a)] - rings[at(...b)])
   for (const [x, y] of spare) {
     if (things.filter((o) => o.what === 'house').length >= 14) break
     const cells: Cell[] = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]]

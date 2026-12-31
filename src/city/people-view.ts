@@ -15,7 +15,7 @@ const BRING: Record<string, string> = {
 }
 const LOADS: Record<string, string> = { pail: '=pail', stone: 'T0,30@BgbhIW', sand: 'T2,3', glass: GLASS, log: WOOD }
 /** Nobody swings a tool at these. */
-const REST = /^(queue|stroll|lantern|sit)$/
+const REST = /^(stack|queue|stroll|lantern|sit)$/
 /** Work without an end that is still hard work. */
 const HARD = /^(cut|tend|mason|mine|dump)$/
 const GREEN = '@SZWZBZOZYZRzrzbzkz'
@@ -26,6 +26,10 @@ export class People {
   private readonly masons = new Map<number, { up: number; post: number }>()
   /** Where the masons stand, in pixels: the row being laid now. */
   scaffold: { left: number; right: number; y: number; base: number } | null = null
+  /** The sand ramp, if there is one: how high it goes, and where on the picture each height of it is. */
+  slope: { rise: number; at: (up: number) => [number, number] } | null = null
+  /** How high up the ramp each carrier is, in pixels. */
+  private readonly climbers = new Map<number, number>()
   constructor(private view: View) {}
 
   art(w: Body, n: number, frame: number, t: number, tossed = false) {
@@ -33,7 +37,7 @@ export class People {
     const what = w.job?.what ?? ''
     // Some work is done on the move.
     const busy = w.working && (!w.path.length || !!(w.job as { cells?: Cell[] } | null)?.cells) && !REST.test(what)
-    const pose = w.ablaze !== undefined || tossed ? 3 + (Math.floor(t * 6 + n) % 2) : w.down ? 5 : w.working && w.bucket ? 3 : busy ? 3 + (w.job?.key || HARD.test(what) ? beat : 0) : w.path.length ? 1 + beat : 1
+    const pose = w.ablaze !== undefined || tossed ? 3 + (Math.floor(t * 6 + n) % 2) : w.down ? 5 : w.working && w.bucket ? 3 : busy ? 3 + (w.job?.key || HARD.test(what) ? beat : 0) : w.path.length || (what === 'stack' && this.climbers.has(w.who)) ? 1 + beat : 1
     return `C${pose},${w.look}${w.ill ? GREEN : ''}`
   }
   /** Where somebody is on the picture. Masons climb to the scaffolding, and miners stand on either side of the rock. */
@@ -42,6 +46,15 @@ export class People {
     const side = w.job?.post ?? 0
     const s = this.scaffold
     if (w.job?.what === 'mine' && w.working) return { x: Math.max(0, Math.min(W * 16 - 16, x + (side % 2 ? 11 : -11))), y: y + 1 + (side % 2) * 3, up: 0 }
+    // Up the ramp with a stone, and back down again. If something calls them away, they're quick about it.
+    const { slope } = this
+    const high = this.climbers.get(w.who) ?? 0
+    if (slope && (high || w.job?.what === 'stack')) {
+      const q = w.job?.what === 'stack' && w.working ? 1 - w.busy / w.job.takes : null
+      const h = Math.min(slope.rise, q === null ? high - dt * 60 : slope.rise * Math.min(1, 2 * q, 2 - 2 * q))
+      if (h > 0) { this.climbers.set(w.who, h); const [a, b] = slope.at(h); return { x: a - 8, y: b - 15, up: 1 } }
+      this.climbers.delete(w.who)
+    }
     const to = s && w.job?.what === 'mason' && w.working ? 1 : 0
     const was = this.masons.get(w.who)
     if (!s || (!to && !was?.up)) { this.masons.delete(w.who); return { x, y, up: 0 } }

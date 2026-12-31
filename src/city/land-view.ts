@@ -1,10 +1,11 @@
 import { hash, noise } from './rng'
-import { H, SIZE, TOP, W, at, ring, type Cell } from './land'
-import { ART, Standing } from './monument'
+import { H, SIZE, TOP, W, at, type Cell } from './land'
+import { Standing } from './monument'
 import { canvas, pic, type Pic } from './art'
 import { graveKey, houseKey, roadKey } from './keys'
 import { DAY, living, type Valley } from './sim'
 import { trailKey } from './trails'
+import { Ruin, shed } from './ruin'
 import type { View } from './view'
 import type { Walker, Walkers } from './walkers'
 
@@ -24,21 +25,39 @@ export const smooth = (k: string, x: number, y: number, z: number) => {
   return (noise(k, a, b) * (1 - u) + noise(k, a + 1, b) * u) * (1 - v) + (noise(k, a, b + 1) * (1 - u) + noise(k, a + 1, b + 1) * u) * v
 }
 export const seg = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => { const [u, v] = [bx - ax, by - ay]; const t = Math.max(0, Math.min(1, ((x - ax) * u + (y - ay) * v) / (u * u + v * v || 1))); return Math.hypot(x - ax - u * t, y - ay - v * t) }
-/** The mountains along the top, as they are when nothing has happened to them. The big one is a mountain of fire, asleep. */
+/** Which pictures a mountain is made of: a row far off, a nearer one, and what color they are. */
+interface Peak { far: Cell; near: Cell; pal?: string }
+export const PEAKS = { bare: { far: [7, 26], near: [7, 20] }, white: { far: [5, 24], near: [5, 18] }, dry: { far: [7, 24], near: [7, 18] }, burnt: { far: [5, 22], near: [7, 22], pal: '@RhraOg' } } satisfies Record<string, Peak>
+/** Where the big one stands, in tiles. */
+export const VOLCANO = 26
+/** The mountains along the top, each two tiles wide and as `peak` says. The near row leaves out the ones in `gaps`. */
+export function range(g: CanvasRenderingContext2D, peak: (x: number) => Peak, sky: string, back: string | null, gaps: (x: number) => boolean) {
+  const two = (at0: Cell, pal: string, x: number, y: number, z = 16) => { for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(`T${at0[0] + a},${at0[1] + b}${pal}`), x + a * z, y + b * z, z, z) }
+  g.fillStyle = sky
+  g.fillRect(0, 0, PW, 32)
+  if (back) { g.fillStyle = back; g.fillRect(0, 32, PW, 32) } else g.clearRect(0, 32, PW, 32)
+  for (let x = 0; x < W; x += 2) { const o = peak(x); two(o.far, o.pal ?? '', x * 16, 0); if (!gaps(x)) two(o.near, o.pal ?? '', x * 16, 32) }
+}
+/** The big one is a mountain of fire. */
+export function volcano(g: CanvasRenderingContext2D, name: (a: number, b: number) => string, x = VOLCANO, y = 2) { for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(name(a, b)), x * 16 + a * 32, b * 32 + y, 32, 32) }
+/** The mountains as they are when nothing is happening to them. */
 export function mountains(kind: 'bare' | 'white' | 'dry' = 'bare'): Pic {
   const [p, m] = canvas(PW, TOP * 16)
-  const [far, near] = { bare: [[7, 26], [7, 20]], white: [[5, 24], [5, 18]], dry: [[7, 24], [7, 18]] }[kind]
-  for (let y = 0; y < 2; y++) for (let x = 0; x < W; x++) { m.fillStyle = 'rgb(20,18,26)'; m.fillRect(x * 16, y * 16, 16, 16); m.drawImage(pic(`T${far[0] + (x % 2)},${far[1] + (y % 2)}`), x * 16, y * 16) }
-  m.fillStyle = 'rgb(58,60,70)'
-  m.fillRect(0, 32, PW, 32)
-  for (let x = 0; x < W; x += 2) { if ([8, 18, 24, 26, 28].includes(x)) continue; for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) m.drawImage(pic(`T${near[0] + a},${near[1] + b}`), (x + a) * 16, 32 + b * 16) }
-  for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) m.drawImage(pic(`T${near[0] + a},${near[1] + b}`), 25 * 16 + a * 32, b * 32 + 2, 32, 32)
+  range(m, () => PEAKS[kind], 'rgb(20,18,26)', 'rgb(58,60,70)', (x) => [8, 18, 24, 26, 28].includes(x))
+  const [a0, b0] = PEAKS[kind].near
+  volcano(m, (a, b) => `T${a0 + a},${b0 + b}`, 25)
   return p
 }
-/** A puff of smoke or cloud, lit from above, in four colors from light to dark. */
+/** Another look for some of them, a mountain at a time. */
+export function turn(g: CanvasRenderingContext2D, p: Pic, which: (x: number) => boolean) { for (let x = 0; x < W; x += 2) if (which(x)) g.drawImage(p, x * 16, 0, 32, TOP * 16, x * 16, 0, 32, TOP * 16) }
 /** Has this mountain turned white yet? They do it one by one. */
 export const whitens = (n: number, cold: number) => cold > 0 && noise('peak', n) < cold * 1.1
+const clouds = new Map<string, Pic>()
+/** A puff of smoke or cloud, lit from above, in four colors from light to dark. */
 export function cloud(cols: RGB[], r: number): Pic {
+  const key = `${r}|${cols.join('|')}`
+  const known = clouds.get(key)
+  if (known) return known
   const [p, g] = canvas(r * 2 + 4, r * 2 + 4)
   for (let y = -r; y < r; y += 2) for (let x = -r; x < r; x += 2) {
     const e = Math.hypot((x + 1) / r, (y + 1) / (y < 0 ? r * 0.9 : r * 0.66)) + (noise('pf', r, x + 40, y + 40) - 0.5) * 0.1
@@ -47,7 +66,15 @@ export function cloud(cols: RGB[], r: number): Pic {
     g.fillStyle = `rgb(${c.map(Math.round).join()})`
     g.fillRect(x + r + 2, y + r + 2, 2, 2)
   }
+  if (clouds.size > 400) clouds.clear()
+  clouds.set(key, p)
   return p
+}
+/** A grave: bare earth and a cross to begin with, and an old stone in the end. */
+export function tomb(v: Valley, n: number) {
+  const days = (v.hour - v.yard[n]) / DAY
+  const [x, y] = v.graves[n]
+  return { x: x * 16 + (hash('gx', n) % 5) - 2, y: y * 16 + (hash('gy', n) % 3) - 2, days, look: days < 9 ? 'T3,2' : days < 20 ? 'T4,2' : noise('stone', n) < 0.6 ? 'T3,3' : 'T4,3' }
 }
 export type Queue = { y: number; draw: () => void }[]
 
@@ -72,16 +99,15 @@ export abstract class LandView<C extends Walkers = Walkers> {
   protected bits: Pic
   protected bg: CanvasRenderingContext2D
   protected ringed: Standing | null = null
-  protected ruin: { key: string; pic: Pic } | null = null
-  protected down = 0
-  protected fall = -1
-  protected landing: { i: number; t: number; hid: boolean }[] | null = null
-  protected cover = new Set<number>()
-  settled = false
+  /** What's left of it, as a picture that is only made again when a piece has gone. */
+  protected remains: { key: string; pic: Pic } | null = null
+  protected ruin: Ruin
   protected shake = -1
   /** What the years have done to the colors of the old wonder. */
   protected abstract soil(g: CanvasRenderingContext2D, w: number, h: number): void
+  private seenFall: number | null = null
   constructor(protected view: View) {
+    this.ruin = new Ruin(view);
     [this.low, this.g2] = canvas(GW, GH);
     [this.bits, this.bg] = canvas(PW, PH)
     this.image = this.g2.createImageData(GW, GH)
@@ -97,13 +123,10 @@ export abstract class LandView<C extends Walkers = Walkers> {
     this.looked = this.flowed = -9
     this.bg.clearRect(0, 0, PW, PH)
     this.ringed = v.fell === null ? new Standing(v.old!) : null
-    this.ruin = null
-    this.down = v.fallen
-    this.fall = -1
-    this.landing = null
-    this.settled = v.fell !== null
-    this.cover = new Set(this.settled ? v.rubble.map((c) => at(...c)) : [])
+    this.remains = null
+    this.ruin.begin(v)
     this.shake = -1
+    this.seenFall = v.fell
     this.fieldAt.clear()
     v.farms.forEach((f, n) => f.cells.forEach((c, k) => this.fieldAt.set(at(...c), [n, k])))
     this.view.ruined = v.old!.kind
@@ -119,7 +142,7 @@ export abstract class LandView<C extends Walkers = Walkers> {
     const { crew } = this
     if (what === 'quarry') return crew.workers.some((w) => (w.job?.what === 'cut' && w.working) || w.load === 'stone')
     if (what === 'shelter') return crew.workers.some((w) => !w.hidden)
-    if (what === 'rubble') return this.settled
+    if (what === 'rubble') return this.ruin.settled
     if (what === 'leave') return crew.leaving
     return null
   }
@@ -175,54 +198,34 @@ export abstract class LandView<C extends Walkers = Walkers> {
   /** Woodpiles and barrels beside the houses, as they turn up. */
   protected yards(v: Valley, put: (name: string, x: number, y: number, z?: number) => void) {
     const { crew } = this
-    for (const h of v.houses) if (!crew.stripped(h.plot)) v.plots[h.plot].yard.forEach((o, k) => { if (v.hour - h.since > (k + 1) * 14 && crew.house(houseKey(h.plot, h.since)) === 1 && this.deep[(o.y * 8 + 4) * GW + o.x * 8 + 4] === 9 && !this.cover.has(at(o.x, o.y)) && !crew.pool[at(o.x, o.y)]) put(o.what, o.x * 16, o.y * 16) })
+    for (const h of v.houses) if (!crew.stripped(h.plot)) v.plots[h.plot].yard.forEach((o, k) => { if (v.hour - h.since > (k + 1) * 14 && crew.house(houseKey(h.plot, h.since)) === 1 && this.deep[(o.y * 8 + 4) * GW + o.x * 8 + 4] === 9 && !this.ruin.cover.has(at(o.x, o.y)) && !crew.pool[at(o.x, o.y)]) put(o.what, o.x * 16, o.y * 16) })
   }
-  /** Pale stone, since the ground is dark in both of these ages. */
+  /** Pale stone, since the ground is dark in all of these ages. */
   protected graves(v: Valley, put: (name: string, x: number, y: number, z?: number) => void) {
-    v.yard.forEach((dug, n) => { if (this.crew.has(graveKey(n)) && !this.crew.pool[at(...v.graves[n])]) { const [x, y] = v.graves[n]; const days = (v.hour - dug) / DAY; put(`${days < 9 ? 'T3,2' : days < 20 ? 'T4,2' : noise('stone', n) < 0.6 ? 'T3,3' : 'T4,3'}@bBBI`, x * 16 + (hash('gx', n) % 5) - 2, y * 16 - 2) } })
+    v.yard.forEach((_, n) => { if (this.crew.has(graveKey(n)) && !this.crew.pool[at(...v.graves[n])]) { const { x, y, look } = tomb(v, n); put(`${look}@bBBI`, x, y) } })
   }
-  /** The fire they share, or in hard times the empty pot. */
   protected hearth(v: Valley, put: (name: string, x: number, y: number, z?: number) => void, frame: number, starving: number) {
     const spot = this.fire(v)
-    if (!spot || (v.wild ? v.phase === 'flood' || v.wild.dry > 0 : v.phase !== 'grow' && v.phase !== 'build') || !living(v).length || this.cover.has(at(...spot))) return
-    const [x, y] = spot
-    if (starving > 0.6) { put('T4,28@BgbakabarrRr', x * 16 - 4, y * 16 - 10, 24); return }
-    put(`A${frame},19`, x * 16, y * 16)
-    this.view.lamp(x * 16 + 8, y * 16 + 6, 62, 1)
+    if (spot && (v.wild ? v.phase !== 'flood' && v.wild.dry <= 0 : v.phase === 'grow' || v.phase === 'build') && living(v).length && !this.ruin.cover.has(at(...spot))) this.view.hearth(spot, put, frame, starving)
   }
 
   // ---- The old ring ------------------------------------------------------------
   protected crumble(v: Valley, queue: Queue, now: number, dt: number) {
-    if (this.settled) return
-    const { view } = this
+    if (!this.ringed) return
+    const { view, ruin } = this
     const old = v.old!
     const [w, h] = SIZE[old.kind]
-    if (v.fell !== null && this.fall < 0) { this.fall = 0; this.shake = 0 }
-    const from = this.down
-    this.down += Math.min(v.fallen - this.down, dt * (v.fell !== null ? 0.24 : 0.02))
-    const lost = this.ringed!.update(1, this.down, 0)
-    const z = ART[old.kind].scale * 2
     const [X, Y] = [old.x * 16, old.y * 16]
-    for (const o of lost.slice(0, 40)) view.falling.push({ kind: old.kind, s: o, x: X + o.x * z, y: Y + o.y * z, vx: (noise(o.x, o.y, now) - 0.5) * 46 + (v.fell !== null ? v.way * (14 + noise(o.x, now) * 50) : 0), vy: -12 - noise(o.y, now) * 26, floor: Y + h * 16 - 4 + noise(now, o.x) * 10 })
-    if (v.fell !== null) {
-      this.fall += dt
-      for (let n = 0; n < Math.min(5, dt * 70 + noise('puffs', now)); n++) view.billows.push({ x: (old.x + noise('bx', n, now) * w + v.way * noise('bw', n, now) * 3) * 16, y: (old.y + h - noise('by', n, now) * h * 0.8) * 16, t: 0, n })
-      this.landing ??= v.rubble.map(([x, y]) => ({ i: at(x, y), t: 0.45 + ring(old, x, y) * 0.26 + noise('lands', x, y) * 0.6, hid: false }))
-      this.landing = this.landing.filter((o) => {
-        o.t -= dt
-        const [x, y] = [(o.i % W) * 16 + 8, Math.floor(o.i / W) * 16 + 8]
-        if (!o.hid && o.t < 0.4) { o.hid = true; for (let n = 0; n < 3; n++) view.billows.push({ x: x + (noise('ox', o.i, n) - 0.5) * 14, y: y + 3 + (noise('oy', o.i, n) - 0.5) * 12, t: 0, n: hash('tone', o.i, n) % 12, thick: true }) }
-        if (o.t > 0) return true
-        this.cover.add(o.i)
-        this.looked = -9
-        return false
-      })
-      if (this.down > 0.985 && !this.landing.length) { this.settled = true; this.ringed = null; this.cover = new Set(v.rubble.map((c) => at(...c))); return }
-    } else if (this.down > from + 1e-5 && noise('bit', now) < 0.25) view.billows.push({ x: (old.x + noise('bx', now) * w) * 16, y: (old.y + h - 0.6) * 16, t: 0, n: 1 })
+    if (v.fell !== null && this.seenFall !== v.fell) { this.seenFall = v.fell; this.shake = 0 }
+    const landed = ruin.cover.size
+    const over = ruin.topple(v, old, dt, now)
+    if (ruin.cover.size !== landed) this.looked = -9
+    if (over) { this.ringed = null; return }
+    shed(view, old, this.ringed.update(1, ruin.down, 0), now, v.fell !== null ? v.way : 0)
     // Drawn from a copy, made again only when a piece has gone.
-    const key = `${Math.floor(this.down * 400)}`
-    if (this.ruin?.key !== key) {
-      const [p, g] = this.ruin ? [this.ruin.pic, this.ruin.pic.getContext('2d')!] : canvas(w * 16, h * 16)
+    const key = `${Math.floor(ruin.down * 400)}`
+    if (this.remains?.key !== key) {
+      const [p, g] = this.remains ? [this.remains.pic, this.remains.pic.getContext('2d')!] : canvas(w * 16, h * 16)
       g.setTransform(1, 0, 0, 1, 0, 0)
       g.globalCompositeOperation = 'source-over'
       g.clearRect(0, 0, p.width, p.height)
@@ -230,9 +233,9 @@ export abstract class LandView<C extends Walkers = Walkers> {
       this.ringed!.draw(g)
       g.setTransform(1, 0, 0, 1, 0, 0)
       this.soil(g, p.width, p.height)
-      this.ruin = { key, pic: p }
+      this.remains = { key, pic: p }
     }
-    const p = this.ruin.pic
+    const p = this.remains.pic
     queue.push({ y: Y + h * 16 - 10, draw: () => view.g.drawImage(p, X, Y) })
   }
 

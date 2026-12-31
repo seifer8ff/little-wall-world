@@ -8,7 +8,7 @@ import { Shell, portrait, shattered, type Gap } from './bubble-view'
 import { clearKey, fieldKey, houseKey } from './keys'
 import { Glaziers, KILN, WALL, bedKey, lampKey, mendKey, plankKey, plantKey, raftKey, roofKey, runKey } from './glaziers'
 import { Giant, geyser } from './jets'
-import { GH, GW, LandView, PH, PW, cloud, mix, mountains, pack, seg, smooth, type Queue, type RGB } from './land-view'
+import { GH, GW, LandView, PH, PW, cloud, mix, mountains, turn, pack, seg, smooth, type Queue, type RGB } from './land-view'
 import { lava } from './magma'
 import { seedbed } from './patches'
 import { green, planOf, poison, pooled, raining, sealed, since, smoggy, surge, tide } from './polluted'
@@ -100,7 +100,6 @@ export class PollutedView extends LandView<Glaziers> {
   private mask: { key: string; pic: Pic } | null = null
   private air: { pic: Pic; g: CanvasRenderingContext2D } | null = null
   private haze: Pic[] | null = null
-  private puffs = new Map<string, Pic>()
   private outlines = new Map<string, Pic>()
   /** What each plant looks like now, and how far it has got in changing. */
   private wild: { look: string; to: string; t: number }[] = []
@@ -410,7 +409,7 @@ export class PollutedView extends LandView<Glaziers> {
     const own = this.fieldAt.get(i)
     let key = ''
     if (flood) key = `w${noise('rip', x, y) < 0.7 ? (x + y + wave) % 2 : ''}`
-    else if (this.cover.has(i) && !crew.has(clearKey(i))) key = `rubble|${bad}`
+    else if (this.ruin.cover.has(i) && !crew.has(clearKey(i))) key = `rubble|${bad}`
     else if (own && crew.has(fieldKey(...own))) {
       const c = crew.crop(v, ...own)
       key = `f${bad}|${c === 'dead' ? 'A0,2@OrYnRr' : c === 'weeds' ? 'A0,1@Gn' : typeof c === 'number' ? (c < 0.07 ? '' : c < 0.35 ? '=seedling' : c < 0.85 ? 'A0,1' : 'A0,2@GOYS') : ''}`
@@ -449,7 +448,8 @@ export class PollutedView extends LandView<Glaziers> {
       this.hills = [p, q]
     }
     // A mountain is two tiles wide, and turns as one.
-    for (let x = 0; x < W; x += 2) g.drawImage(this.hills[bad(x) ? 1 : 0], x * 16, 0, 32, TOP * 16, x * 16, 0, 32, TOP * 16)
+    g.drawImage(this.hills[0], 0, 0)
+    turn(g, this.hills[1], bad)
   }
 
   // ---- One frame -------------------------------------------------------------------
@@ -519,9 +519,9 @@ export class PollutedView extends LandView<Glaziers> {
   private snowed(v: Valley, g: CanvasRenderingContext2D, now: number) {
     const { view, crew } = this
     const cold = cover(v, crew.soft)
-    if (cold > 0.02) { this.peaks ??= mountains('white'); for (let x = 0; x < W; x += 2) if (noise('peak', x) < cold * 1.1) g.drawImage(this.peaks, x * 16, 0, 32, TOP * 16, x * 16, 0, 32, TOP * 16) }
+    if (cold > 0.02) { this.peaks ??= mountains('white'); turn(g, this.peaks, (x) => noise('peak', x) < cold * 1.1) }
     view.prints.draw(v, now / 1000)
-    view.snows.ground(v, now, (i) => (crew.pool[i] || crew.roofed(i) ? NONE : this.cover.has(i) && !crew.has(clearKey(i)) ? ROUGH : LAND), (k) => this.deep[k] < 9)
+    view.snows.ground(v, now, (i) => (crew.pool[i] || crew.roofed(i) ? NONE : this.ruin.cover.has(i) && !crew.has(clearKey(i)) ? ROUGH : LAND), (k) => this.deep[k] < 9)
   }
   private peaks: Pic | null = null
 
@@ -549,7 +549,7 @@ export class PollutedView extends LandView<Glaziers> {
     const { crew, plan } = this
     const g = this.view.g
     const washed = v.polluted!.washed > 0
-    const covered = (x: number, y: number) => { const i = at(Math.floor(x), Math.min(H - 1, Math.floor(y))); return this.cover.has(i) || crew.hot[i] === 1 || crew.pool[i] === 1 || (washed && this.crew.rafts.some((c) => at(...c) === i)) || this.keys[i]?.includes('k') }
+    const covered = (x: number, y: number) => { const i = at(Math.floor(x), Math.min(H - 1, Math.floor(y))); return this.ruin.cover.has(i) || crew.hot[i] === 1 || crew.pool[i] === 1 || (washed && this.crew.rafts.some((c) => at(...c) === i)) || this.keys[i]?.includes('k') }
     const show = (k: number, x: number, y: number, want: string, size: number) => {
       const s = (this.wild[k] ??= { look: want, to: want, t: 1 })
       if (s.to !== want && s.t >= 1) { s.to = want; s.t = -1 }
@@ -760,7 +760,7 @@ export class PollutedView extends LandView<Glaziers> {
     const g = this.view.g
     const { crew } = this
     const odd = v.hour - v.founded! > 17 * DAY
-    const free = (x: number, y: number) => { const i = at(Math.max(0, Math.min(W - 1, Math.floor(x))), Math.max(TOP, Math.min(H - 1, Math.floor(y)))); return x > 0.5 && x < W - 1 && y > TOP + 1 && y < H - 0.3 && crew.foot[i] === 1 && rim(this.plan.bubble, x, y) > 1.12 && !this.cover.has(i) }
+    const free = (x: number, y: number) => { const i = at(Math.max(0, Math.min(W - 1, Math.floor(x))), Math.max(TOP, Math.min(H - 1, Math.floor(y)))); return x > 0.5 && x < W - 1 && y > TOP + 1 && y < H - 0.3 && crew.foot[i] === 1 && rim(this.plan.bubble, x, y) > 1.12 && !this.ruin.cover.has(i) }
     while (this.beasts.length < 3) { const n = this.beasts.length; this.beasts.push({ x: n % 2 ? W + 1 : -1, y: TOP + 3 + noise(v.seed, 'by', n) * 12, to: null, rest: n * 5 + 1, n }) }
     for (const b of this.beasts) {
       b.rest -= dt
@@ -789,15 +789,9 @@ export class PollutedView extends LandView<Glaziers> {
   // ---- Smoke, and what falls from the sky ------------------------------------------------
   /** One puff, lit from above: 0 is gray, 1 the color of poison, 2 the color of the land, and 3 a thundercloud. */
   private puff(kind: number, r: number): Pic {
-    const key = `${kind}|${r}`
-    let p = this.puffs.get(key)
-    if (p) return p
     const { a, b, ooze } = this.toxic.hue
     const base = kind === 0 ? [112, 98, 116] : kind === 3 ? mix(a[1], b[1], 0.5) : kind === 1 ? mix(ooze, [255, 255, 255], 0.06) : mix(a[2], [255, 255, 255], 0.08)
-    const cols = [mix(base, [255, 255, 255], kind ? 0.3 : 0.18), base, mix(base, a[1], 0.4), mix(base, a[1], 0.62)]
-    p = cloud(cols, r)
-    this.puffs.set(key, p)
-    return p
+    return cloud([mix(base, [255, 255, 255], kind ? 0.3 : 0.18), base, mix(base, a[1], 0.4), mix(base, a[1], 0.62)], r)
   }
   /** Smoke comes up through cracks in the ground: a few at a time, each for a day or so, and never the same ones for long. */
   private pillars(v: Valley, queue: Queue, t: number) {

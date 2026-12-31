@@ -1,5 +1,6 @@
 import { hash, noise, span } from './rng'
-import { H, TOP, W, at, ring, route, type Cell, type Field, type Plot, type Wonder, HOUSE, SIDES, inside } from './land'
+import { H, TOP, W, at, ring, route, type Cell, type Field, type Wonder, HOUSE, SIDES, inside } from './land'
+import { Town, attempt, block, closest, lots, roomy } from './town'
 import { remembered } from './remember'
 import type { Ground } from './layout'
 
@@ -158,9 +159,8 @@ function planMagma(seed: number, old: Wonder): MagmaPlan {
   }
 
   // ---- The town
-  const used = new Uint8Array(W * H)
-  const free = (x: number, y: number) => inside(x, y) && town[at(x, y)] === 1 && !used[at(x, y)] && ring(site, x, y) > 1 && ring(old, x, y) > 1
-  const take = (x: number, y: number) => { if (inside(x, y)) used[at(x, y)] = 1 }
+  const it = new Town(seed, (x, y) => town[at(x, y)] === 1 && ring(site, x, y) > 1 && ring(old, x, y) > 1)
+  const { free, take, used, plots, paths, trodden, walls: houses } = it
 
   // Hot springs, well apart, the first of them near the ring. Never where a canal will be dug.
   const springs: Cell[] = []
@@ -195,7 +195,7 @@ function planMagma(seed: number, old: Wonder): MagmaPlan {
     if (!ways.length) return
     const good = (p: { x: number; y: number; w: number; h: number }) => p.w * p.h + noise(seed, 'field', p.x, p.y, p.w)
     const p = ways.reduce((a, b) => (good(b) > good(a) ? b : a))
-    const cells = Array.from({ length: p.w * p.h }, (_, k): Cell => [p.x + (k % p.w), p.y + Math.floor(k / p.w)])
+    const cells = block(p.x, p.y, p.w, p.h)
     for (const c of cells) take(...c)
     fields.push({ cells, canal: -1, reach: 0 })
     watered.push(n)
@@ -208,40 +208,24 @@ function planMagma(seed: number, old: Wonder): MagmaPlan {
   const gate: Cell[] = [[site.x - 1, site.y + 5], [site.x + 9, site.y + 5], [site.x + 3, site.y + 6], [site.x + 5, site.y + 6]]
   let road: Cell[] = []
   for (const c of cuts.sort((a, b) => Math.abs(span(a[0] - site.x - 4, a[1] - site.y) - 9) + noise(seed, 'cut', a[0]) * 5 - Math.abs(span(b[0] - site.x - 4, b[1] - site.y) - 9) - noise(seed, 'cut', b[0]) * 5)) {
-    const to = gate.filter(([x, y]) => inside(x, y) && town[at(x, y)]).reduce((a, b) => (span(b[0] - c[0], b[1] - c[1]) < span(a[0] - c[0], a[1] - c[1]) ? b : a), gate[2])
+    const to = closest([gate[2], ...gate.filter(([x, y]) => inside(x, y) && town[at(x, y)])], c)
     const r = route(seed, c, to, (x, y) => !town[at(x, y)] || used[at(x, y)] === 1 || ring(site, x, y) === 0 || ring(old, x, y) === 0, new Set())
     if (r) { road = r; break }
   }
   if (!road.length) road = [[site.x + 3, site.y + 6]]
-  for (const c of road) take(...c)
+  it.tread(road)
 
   // The first cabin stands near the ring and the first spring, and the rest gather around it.
-  const plots: Plot[] = []
-  const paths: Cell[][] = []
-  const trodden = new Set(road.map((c) => at(...c)))
-  const houses = new Set<number>()
   let pot: Cell = [front[0], front[1]]
   let store = { x: front[0] - 3, y: front[1], w: 2, h: 2 }
   const wall = (x: number, y: number) => !town[at(x, y)] || houses.has(at(x, y)) || ring(site, x, y) === 0 || ring(old, x, y) === 0 || springs.some(([a, b]) => x >= a && x < a + 3 && y >= b && y < b + 2) || fields.some((f) => f.cells.some((c) => c[0] === x && c[1] === y))
   const fits = (x: number, y: number) => HOUSE.every(([a, b]) => free(x + a, y + b)) && [0, 1].every((a) => inside(x + a, y + 2) && town[at(x + a, y + 2)] === 1 && !houses.has(at(x + a, y + 2)) && (!used[at(x + a, y + 2)] || trodden.has(at(x + a, y + 2))) && ring(site, x + a, y + 2) > 0 && ring(old, x + a, y + 2) > 0)
-  const settle = (x: number, y: number) => {
-    const from: Cell = [x, y + 2]
-    const own = new Set(HOUSE.map(([a, b]) => at(x + a, y + b)))
-    const ends = plots.length ? plots.map((p): Cell => [p.x, p.y + 2]) : [[springs[0]?.[0] ?? x, y + 2] as Cell]
-    const near = ends.reduce((a, b) => (span(b[0] - from[0], b[1] - from[1]) < span(a[0] - from[0], a[1] - from[1]) ? b : a))
-    const way = plots.length ? route(seed, from, near, (a, b) => wall(a, b) || own.has(at(a, b)), trodden) : [from]
-    if (!way) return false
-    plots.push({ x, y, yard: [] })
-    paths.push(way)
-    for (const [a, b] of HOUSE) { houses.add(at(x + a, y + b)); take(x + a, y + b) }
-    for (const c of way) { trodden.add(at(...c)); take(...c) }
-    return true
-  }
-  const places = () => { const out: Cell[] = []; for (let y = TOP + 1; y < H - 2; y++) for (let x = 0; x < W - 1; x++) if (fits(x, y) && plots.every((p) => Math.abs(p.x - x) > 3 || Math.abs(p.y - y) > 3 || (Math.abs(p.x - x) === 3 && p.y !== y) || (Math.abs(p.y - y) === 3 && p.x !== x))) out.push([x, y]); return out }
+  const settle = (c: Cell) => it.settle(c, [], wall)
+  const places = () => lots((x, y) => fits(x, y) && roomy(plots, x, y, 3))
   const s0 = springs[0] ?? front
   const firsts = places().sort((a, b) => first(a) - first(b))
   function first([x, y]: Cell) { return Math.abs(ring(old, x, y) - 4) + span(x - s0[0], y - s0[1]) * 0.8 + (y > H - 6 ? 3 : 0) + (y < TOP + 3 ? 2 : 0) + noise(seed, 'first', x, y) * 2 }
-  firsts.some((c) => settle(...c))
+  firsts.some(settle)
   if (plots.length) {
     // The fire and the store, just past the first doorstep.
     const [hx, hy] = [plots[0].x, plots[0].y + 2]
@@ -251,30 +235,22 @@ function planMagma(seed: number, old: Wonder): MagmaPlan {
     take(...pot)
     top = 99
     for (let y = TOP + 1; y < H - 2; y++) for (let x = 0; x < W - 1; x++) if (HOUSE.every(([a, b]) => free(x + a, y + b)) && open(x, y + 2)) { const c = span(x + 0.5 - pot[0], y - pot[1]) + (ring(old, x, y) < 4 ? 3 : 0); if (c < top) { top = c; store = { x, y, w: 2, h: 2 } } }
-    for (const [a, b] of HOUSE) { take(store.x + a, store.y + b); houses.add(at(store.x + a, store.y + b)) }
+    it.build(store.x, store.y)
   }
   while (plots.length && plots.length < 20) {
     const home = plots[0]
     const cost = ([x, y]: Cell) => Math.min(...plots.map((o) => span(o.x - x, o.y - y))) + span(home.x - x, (home.y - y) * 1.2) * 0.3 + noise(seed, 'next', x, y) * 3.4 + (plots.some((o) => (o.y === y && Math.abs(o.x - x) < 7) || (o.x === x && Math.abs(o.y - y) < 7)) ? 1.6 : 0)
-    if (!places().map((c): [Cell, number] => [c, cost(c)]).sort((a, b) => a[1] - b[1]).slice(0, 40).some(([c]) => settle(...c))) break
+    if (!attempt(places(), cost, 40, settle)) break
   }
 
   // Graves lie a little way off, together, where nothing will ever be dug or built.
   const open: Cell[] = []
   for (let y = TOP + 1; y < H - 1; y++) for (let x = 0; x < W; x++) if (free(x, y) && golden[at(x, y)] > 0.6) open.push([x, y])
   const home: Cell = plots.length ? [plots[0].x, plots[0].y] : front
-  const thick = (c: Cell) => open.reduce((n, o) => n + (span(o[0] - c[0], o[1] - c[1]) < 2.6 ? 1 : 0), 0)
-  const middle = open.length ? open.map((c): [Cell, number] => [c, thick(c) - Math.abs(span(c[0] - home[0], c[1] - home[1]) - 9) * 0.6]).reduce((a, b) => (b[1] > a[1] ? b : a))[0] : front
-  const graves = [...open].sort((a, b) => span(a[0] - middle[0], a[1] - middle[1]) - span(b[0] - middle[0], b[1] - middle[1])).slice(0, 14)
+  const graves = it.graves(open, 14, (c, thick) => thick - Math.abs(span(c[0] - home[0], c[1] - home[1]) - 9) * 0.6, front)
   const buried = new Set(graves.slice(0, 9).map((c) => at(...c)))
 
-  // Yards take what's left beside each house.
-  for (const p of plots) for (let b = -1; b <= 2; b++) for (let a = -1; a <= 2; a++) {
-    const [x, y] = [p.x + a, p.y + b]
-    if (!free(x, y) || buried.has(at(x, y)) || (b === 2 && a >= 0 && a < 2) || noise(seed, 'thing', x, y) > 0.34) continue
-    take(x, y)
-    p.yard.push({ x, y, what: GOODS[Math.floor(noise(seed, 'good', x, y) * GOODS.length)] })
-  }
+  it.yards(GOODS, 0.34, (x, y) => buried.has(at(x, y)))
 
   // ---- The golden city
   const cx = site.x + 4.5

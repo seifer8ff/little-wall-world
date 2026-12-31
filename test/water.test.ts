@@ -10,12 +10,9 @@ import { planOf } from '../src/city/sea'
 import { laySea, struck, tip } from '../src/city/sea-plan'
 import { layGround } from '../src/city/layout'
 import { DAY, TROUBLE, follow, living, newSeaValley, newValley, over, step, threat, type Valley } from '../src/city/sim'
+import { run, seedsTo } from './ages'
 
-const seeds = Array.from({ length: 24 }, (_, n) => n + 1)
-const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
-  for (let n = 0; n < 300 * DAY && !until(v); n++) { step(v); each(v) }
-  return v
-}
+const seeds = seedsTo(24)
 /** Runs a valley with people on the map. */
 const watch = (v: Valley, until: (v: Valley) => boolean, each: (c: Sailors) => void = () => {}, speed = 4.6) => {
   const c = new Sailors()

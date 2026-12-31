@@ -1,5 +1,6 @@
 import { noise, span } from './rng'
 import { H, TOP, W, at, ring, route, type Cell, HOUSE, SIDES } from './land'
+import { closest } from './town'
 import { kindle } from './blaze'
 import { fortsOf, within } from './fort'
 import { drainFor, layGreen, type Before, type GreenPlan } from './green-plan'
@@ -206,7 +207,7 @@ function stalk(v: Valley): Foe | null {
   const lost = spots((c) => { const q = d[at(...c)] - w.hold; return q < 0 && q > -3 && ok(c) })
   if (!near.length || !lost.length) return null
   const to = near[Math.floor(roll(v, 'stalk') * near.length)]
-  const from = lost.reduce((a, b) => (span(b[0] - to[0], b[1] - to[1]) < span(a[0] - to[0], a[1] - to[1]) ? b : a))
+  const from = closest(lost, to)
   const way = march(v, from, to)
   return way && way.length < 14 ? rise(v, way, 1.4, KINDS[Math.floor(roll(v, 'kind') * KINDS.length)]) : null
 }
@@ -395,7 +396,7 @@ function plot(v: Valley) {
   const rim = spots((c) => { const q = d[at(...c)] - w.hold; return q > 0.2 && q < 2 && ok(c) })
   const town = sound(v)[0] ? v.plots[sound(v)[0].plot] : { x: 17, y: 12 }
   const gate = w.fort && fortsOf(planOf(v))[w.fort.ring].gate
-  const from = gate ? gate : rim.length ? rim.reduce((a, b) => (span(b[0] - town.x, b[1] - town.y) < span(a[0] - town.x, a[1] - town.y) ? b : a)) : ([town.x, town.y + 2] as Cell)
+  const from = gate ? gate : rim.length ? closest(rim, [town.x, town.y]) : ([town.x, town.y + 2] as Cell)
   const foot: Cell = [v.site.x + (from[0] > v.site.x + 4 ? 8 : 0), Math.min(H - 1, v.site.y + 6)]
   w.raid = { from: v.hour, to: v.hour + 10, wins: roll(v, 'win') < odds, who, trail: (march(v, from, foot) ?? [from, foot]).map((c) => at(...c)) }
   say(v, 'They go for the great tree tonight', 'gold', 'raid')

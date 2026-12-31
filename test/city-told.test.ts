@@ -4,12 +4,9 @@ import { Crew } from '../src/city/crew'
 import { fieldKey, graveKey, houseKey } from '../src/city/keys'
 import { golden } from '../src/city/layout'
 import { DAY, TROUBLE, depth, living, newValley, over, step, threat, wet, type Valley } from '../src/city/sim'
+import { run, seedsTo } from './ages'
 
-const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
-const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
-  for (let n = 0; n < 260 * DAY && !until(v); n++) { step(v); each(v) }
-  return v
-}
+const seeds = seedsTo(40)
 
 describe('what is told', () => {
   /** Runs a valley with people on the map, and hands over each new piece of news as it comes. */

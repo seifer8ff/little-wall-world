@@ -8,7 +8,7 @@ import { arch, along, bed, bier, burst, caught, eyes, foe, gardenView, greatTree
 import { fortsOf, within } from './fort'
 import { autumn, drowned, frost, level, planOf, poured, yearDay, type Foe } from './green'
 import { FLOWERS, TREES, type GreenPlan } from './green-plan'
-import { GW, LandView, PH, PW, cloud, mix, mountains, pack, seg, smooth, type Queue, type RGB } from './land-view'
+import { GW, LandView, PH, PW, cloud, mix, mountains, turn, volcano, pack, seg, smooth, type Queue, type RGB } from './land-view'
 import { hunger, progress, type House, type Valley } from './sim'
 import { ICE, LAND, ROUGH } from './snow-view'
 import type { Walker } from './walkers'
@@ -65,7 +65,6 @@ export class GreenView extends LandView<Wardens> {
   private crown = 0
   private leaves = 0
   private clock = 0
-  private puffs = new Map<string, Pic>()
 
   begin(v: Valley) {
     this.plan = planOf(v)
@@ -327,9 +326,9 @@ export class GreenView extends LandView<Wardens> {
     const range = (kind: 'bare' | 'white' | 'dry') => (this.hills[kind] ??= mountains(kind))
     g.drawImage(range('bare'), 0, 0)
     // Snow comes down them a mountain at a time.
-    for (const [kind, part] of [['white', white], ['dry', (this.dusty - 0.4) / 0.6]] as const) if (part > 0.02) for (let x = 0; x < W; x += 2) if (noise('peak', x) < part * 1.1) g.drawImage(range(kind), x * 16, 0, 32, TOP * 16, x * 16, 0, 32, TOP * 16)
+    for (const [kind, part] of [['white', white], ['dry', (this.dusty - 0.4) / 0.6]] as const) if (part > 0.02) turn(g, range(kind), (x) => noise('peak', x) < part * 1.1)
     const w = v.wild!
-    if (w.flows.length) for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(`T${7 + a},${20 + b}`), 25 * 16 + a * 32, b * 32 + 2, 32, 32)
+    if (w.flows.length) volcano(g, (a, b) => `T${7 + a},${20 + b}`, 25)
   }
 
   // ---- One frame -------------------------------------------------------------------
@@ -556,12 +555,7 @@ export class GreenView extends LandView<Wardens> {
     const smoky = Math.max(this.blaze, v.phase === 'after' && w.end === 'fire' ? 0.35 : 0)
     if (smoky > 0.03) queue.push({ y: 981, draw: () => this.smoke(g, x, y - 34 * z * (v.phase === 'after' ? 0.8 : 1.2), t, smoky, [84, 78, 90], 1) })
   }
-  private puff(r: number, c: RGB): Pic {
-    const key = `${c.join()},${r}`
-    let p = this.puffs.get(key)
-    if (!p) this.puffs.set(key, (p = cloud([mix(c, [255, 255, 255], 0.2), c, mix(c, [20, 16, 26], 0.35), mix(c, [20, 16, 26], 0.55)], r)))
-    return p
-  }
+  private puff(r: number, c: RGB): Pic { return cloud([mix(c, [255, 255, 255], 0.2), c, mix(c, [20, 16, 26], 0.35), mix(c, [20, 16, 26], 0.55)], r) }
   private smoke(g: CanvasRenderingContext2D, X: number, Y: number, t: number, power: number, c: RGB, id: number) {
     const many = Math.round(5 + power * 13)
     const move = (t * 0.5) % 1

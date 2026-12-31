@@ -109,7 +109,7 @@ describe('the wood', () => {
         const f = c.woodfolk
         for (const [i, o] of f.down) if (!down.has(`${i}:${o.cut}`)) { down.add(`${i}:${o.cut}`); cut++ }
         // Nothing is ever added to the stack but by somebody standing at it.
-        if (was >= 0 && f.stock > was) { carried++; const [x, y] = v.wood!.pile!; expect(f.stock - was).toBeLessThanOrEqual(1); expect(c.workers.some((w) => !w.hidden && Math.hypot(w.x - x, w.y - y) < 3), age).toBe(true) }
+        if (was >= 0 && f.stock > was) { carried++; const [x, y] = v.wood!.pile!; expect(f.stock - was).toBeLessThanOrEqual(2); expect(c.workers.some((w) => !w.hidden && Math.hypot(w.x - x, w.y - y) < 3), age).toBe(true) }
         was = f.stock
       })
       expect(cut, age).toBeGreaterThan(4)

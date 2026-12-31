@@ -450,8 +450,7 @@ export class Sailors extends Folk<Sailor> {
     if (v.sea!.wave && !w.ill && !alarmed(v) && this.beds.length && luck < 0.8) { const [x, y] = this.pick(this.beds, w, 'bed'); if (Math.hypot(x - w.x, y - w.y) < 12 && this.task(w, 'glean', [x, y], 0.8, true)) return }
     if (this.scrape(v, w, luck)) return
     // Stone comes by boat, from the foot of the mountains.
-    const cutters = this.workers.filter((o) => o !== w && (o.job?.what === 'cut' || o.load === 'stone')).length
-    if (hauling(v) && !w.ill && this.fair(v) && cutters < Math.min(6, Math.ceil(living(v).length / 14)) && snow(v) < 0.4) { if (this.task(w, 'cut', this.pick(this.plan.quarry, w, 'cut'), 2.5, true)) return }
+    if (hauling(v) && this.fair(v) && snow(v) < 0.4 && this.cart(w, this.plan.quarry, Math.min(6, Math.ceil(living(v).length / 14)))) return
     if (this.bathe(v, w, luck) || this.salvage(v, w)) return
     const afloat = this.workers.filter((o) => o.boat || o.job?.what === 'fish').length
     if (luck < (v.phase === 'gold' ? 0.25 : 0.45) && !w.ill && afloat < Math.min(v.phase === 'gold' ? 7 : 5, this.boats.length / 2) && this.fair(v)) { const sea = this.shoals(); if (sea.length && this.task(w, 'fish', this.pick(sea, w, 'cast'), 6 + luck * 14)) return }
@@ -527,8 +526,7 @@ export class Sailors extends Folk<Sailor> {
   private stack(v: Valley, w: Sailor) {
     const { x, y } = v.site
     const spots: Cell[] = [[x + 1, y + 6], [x + 4, y + 6], [x + 7, y + 6], [x - 1, y + 3], [x + 9, y + 3], [x + 3, y - 1], [x + 6, y - 1]]
-    if (this.task(w, 'stack', nearest(spots.filter(([a, b]) => b < H && this.float[at(a, b)]).concat([this.plan.quarry[0]]), w), 1.2, true)) return
-    w.load = undefined
+    this.handOver(w, spots.filter(([a, b]) => b < H && this.float[at(a, b)]).concat([this.plan.quarry[0]]), 1.2)
   }
   /** A new boat, built at the edge of the planks. */
   private launch(v: Valley): Task[] {
@@ -556,7 +554,7 @@ export class Sailors extends Folk<Sailor> {
   protected hides(v: Valley) { return blow(v) > 0.3 || harsh(v) > 0.72 || alarmed(v) }
   protected lands(w: Sailor) { return !w.boat }
   protected limp(w: Sailor) { return super.limp(w) && !w.boat && !w.swims }
-  protected lasts(j: Task) { return j.what === 'cut' || j.what === 'fish' ? j.takes * Math.min(6, this.slow) : super.lasts(j) }
+  protected lasts(j: Task) { return j.what === 'fish' ? j.takes * Math.min(6, this.slow) : super.lasts(j) }
   protected most(v: Valley) { return v.phase === 'gold' ? 34 : v.phase === 'after' ? 24 : v.phase === 'build' ? 23 : 20 }
   protected bound(w: Sailor) { return !!w.boat || !!w.lost || !!w.tossed || w.whirled !== undefined }
 
@@ -823,8 +821,6 @@ export class Sailors extends Folk<Sailor> {
     switch (j.what) {
       case 'house': if (!this.done.has(j.key) && !this.foot[under(w)]) { this.drop(w); return false } break
       case 'glean': this.gleaned.add(at(j.x, j.y)); w.load = 'in'; w.sacks = 1; break
-      case 'cut': w.load = 'stone'; break
-      case 'stack': w.load = undefined; break
       case 'salvage': { const o = this.drifts.find((d) => d.who === w.who); if (o) { this.drifts = this.drifts.filter((d) => d !== o); w.load = 'log' } break }
       case 'stash': w.load = undefined; this.woodfolk.stock = Math.min(STACK, this.woodfolk.stock + 3); break
       case 'pick': for (const [a, b] of this.plan.kelp) if (Math.abs(a - j.x) + Math.abs(b - j.y) <= 1) this.picked.add(at(a, b))

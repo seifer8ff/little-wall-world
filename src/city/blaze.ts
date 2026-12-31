@@ -6,6 +6,7 @@ import { fortsOf } from './fort'
 import { paved } from './golden'
 import { cover, thawed } from './winter'
 import { lava, planOf as magmaPlan } from './magma'
+import { block } from './town'
 import { planFor } from './plans'
 import { planOf as pollutedPlan } from './polluted'
 import { struck } from './sea-plan'
@@ -100,7 +101,7 @@ export function fireproof(v: Valley): Uint8Array {
   return out
 }
 /** Tiles of the food store, where the plan has a place for one. */
-const storeOf = (v: Valley): number[] => { const o = planFor(v)?.store; return o ? HOUSE.map(([a, b]) => at(o.x + a, o.y + b)) : [] }
+const storeOf = (v: Valley): number[] => { const o = planFor(v)?.store; return o ? block(o.x, o.y, o.w, o.h).map((c) => at(...c)) : [] }
 /** Which stretch of the log wall stands on each tile. */
 const logs = (v: Valley): Map<number, number> => { const f = v.wild?.fort; return new Map(f ? fortsOf(greenPlan(v))[f.ring].wall.flatMap((c, k): [number, number][] => (f.hurt.some((o) => o.k === k) ? [] : [[at(...c), k]])) : []) }
 

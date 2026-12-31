@@ -1,5 +1,6 @@
 import { hash, noise, span } from './rng'
-import { H, TOP, W, at, ring, route, type Cell, type Field, type Plot, type Wonder, HOUSE, SIDES, inside } from './land'
+import { H, TOP, W, at, ring, route, type Cell, type Field, type Wonder, HOUSE, SIDES, inside, cellOf } from './land'
+import { TILES, Town, attempt, block, closest, lots, roomy } from './town'
 import { remembered } from './remember'
 import { cut, edge, rim, type Bubble, type Lobe } from './bubble'
 import type { Ground } from './layout'
@@ -150,9 +151,8 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
   const part = (n: number) => bubble.lobes[first.length + n]
   const whole = each((x, y) => rim(bubble, x + 0.5, y + 0.5))
 
-  const used = new Uint8Array(W * H)
-  const free = (x: number, y: number) => inside(x, y) && !used[at(x, y)]
-  const take = (x: number, y: number) => { if (inside(x, y)) used[at(x, y)] = 1 }
+  const it = new Town(seed)
+  const { free, take, plots, paths, walls } = it
   /** Every corner of a tile this far inside the first bubble. */
   const deep = (x: number, y: number, far = 0.93) => rim(bubble, x + 0.15, y + 0.15, first) < far && rim(bubble, x + 0.85, y + 0.15, first) < far && rim(bubble, x + 0.15, y + 0.9, first) < far && rim(bubble, x + 0.85, y + 0.9, first) < far
   for (const [x, y] of river) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) take(x + a, y + b)
@@ -175,7 +175,7 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
   const wet = new Set(pond.map((c) => at(...c)))
   const runs = bubble.lobes.slice(first.length).map((l, n): { spring: Cell; run: Cell[] } | null => {
     const to: Cell = [Math.floor(l.x + (noise(seed, 'gx', n) - 0.5) * l.rx * 0.5), Math.floor(l.y + (noise(seed, 'gy', n) - 0.3) * l.ry * 0.5)]
-    const from = [...wet].map((i): Cell => [i % W, Math.floor(i / W)]).reduce((a, b) => (span(b[0] - to[0], b[1] - to[1]) < span(a[0] - to[0], a[1] - to[1]) ? b : a))
+    const from = closest([...wet].map(cellOf), to)
     const own = (x: number, y: number) => rim(bubble, x + 0.5, y + 0.5, [...first, l])
     const path = route(seed + n * 31 + 3, from, to, (x, y) => !inside(x, y) || own(x, y) > 0.86 || gate.some((g) => span(g[0] - x, g[1] - y) < 2.3), wet)
     if (!path) return null
@@ -192,14 +192,14 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
   const bed = (ok: (x: number, y: number) => boolean, w: number, h: number, good: (x: number, y: number) => number) => {
     let best: { x: number; y: number; score: number } | null = null
     for (let y = TOP + 1; y <= H - h; y++) for (let x = 0; x <= W - w; x++) {
-      const cells = Array.from({ length: w * h }, (_, k): Cell => [x + (k % w), y + Math.floor(k / w)])
+      const cells = block(x, y, w, h)
       if (!cells.every((c) => free(...c) && ok(...c))) continue
       const score = good(x, y) + noise(seed, 'bed', x, y, fields.length)
       if (!best || score > best.score) best = { x, y, score }
     }
     if (!best) return
     const { x, y } = best
-    const cells = Array.from({ length: w * h }, (_, k): Cell => [x + (k % w), y + Math.floor(k / w)])
+    const cells = block(x, y, w, h)
     for (const c of cells) take(...c)
     fields.push({ cells, canal: -1, reach: 0 })
   }
@@ -229,45 +229,20 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
     if (r) { road = r; break }
   }
   if (!road.length) road = [gate[1]]
-  for (const c of road) take(...c)
+  it.tread(road)
   const pit = road[0]
   const kiln = road.slice(Math.floor(road.length * 0.55)).flatMap(([x, y]) => SIDES.map(([a, b]): Cell => [x + a, y + b])).find((c) => free(...c) && open(...c)) ?? [gate[1][0] + 1, gate[1][1]]
   take(...kiln)
 
   // ---- Houses. A few out in the open first, and then as many as fit where the bubble will be.
-  const plots: Plot[] = []
-  const paths: Cell[][] = []
-  const trodden = new Set(road.map((c) => at(...c)))
-  const walls = new Set<number>()
   const water = new Set(wet)
   const blocked = (x: number, y: number) => !inside(x, y) || walls.has(at(x, y)) || water.has(at(x, y)) || ring(old, x, y) === 0 || oozy(x, y, 0) || fields.some((f) => f.cells.some((c) => c[0] === x && c[1] === y)) || same([x, y], kiln)
   /** The wall can only be passed at the door, from the day the first path is trodden. */
   const divide = (x: number, y: number) => { const q = main(x, y); return q > 0.95 && q < 1.12 && !same([x, y], gate[0]) && !same([x, y], gate[1]) }
-  const settle = ([x, y]: Cell) => {
-    const from: Cell = [x, y + 2]
-    const own = new Set(HOUSE.map(([a, b]) => at(x + a, y + b)))
-    const ends = plots.length ? plots.map((p): Cell => [p.x, p.y + 2]) : [gate[1]]
-    const near = ends.reduce((a, b) => (span(b[0] - from[0], b[1] - from[1]) < span(a[0] - from[0], a[1] - from[1]) ? b : a))
-    // Streams aren't there yet, but they will be. A path may cross one, and then there's a bridge.
-    const way = route(seed, from, near, (a, b) => (blocked(a, b) && !(water.has(at(a, b)) && !pond.some((c) => same(c, [a, b])))) || own.has(at(a, b)) || divide(a, b), trodden)
-    if (!way) return false
-    plots.push({ x, y, yard: [] })
-    paths.push(way)
-    for (const [a, b] of HOUSE) { walls.add(at(x + a, y + b)); take(x + a, y + b) }
-    for (const c of way) { trodden.add(at(...c)); take(...c) }
-    return true
-  }
-  const places = (ok: (x: number, y: number) => boolean, gap: number) => {
-    const out: Cell[] = []
-    for (let y = TOP + 1; y < H - 2; y++) for (let x = 0; x < W - 1; x++) {
-      if (!HOUSE.every(([a, b]) => free(x + a, y + b) && ok(x + a, y + b)) || walls.has(at(x, y + 2)) || walls.has(at(x + 1, y + 2)) || blocked(x, y + 2) || !ok(x, y + 2)) continue
-      if (plots.every((p) => Math.abs(p.x - x) > gap || Math.abs(p.y - y) > gap || (gap > 2 && ((Math.abs(p.x - x) === gap && p.y !== y) || (Math.abs(p.y - y) === gap && p.x !== x))))) out.push([x, y])
-    }
-    return out
-  }
-  const build = (most: number, ok: (x: number, y: number) => boolean, gap: number, cost: (x: number, y: number) => number) => {
-    while (plots.length < most) if (!places(ok, gap).map((c): [Cell, number] => [c, cost(...c)]).sort((a, b) => a[1] - b[1]).slice(0, 30).some(([c]) => settle(c))) break
-  }
+  // Streams aren't there yet, but they will be. A path may cross one, and then there's a bridge.
+  const settle = (c: Cell) => it.settle(c, plots.length ? [] : [gate[1]], (a, b) => (blocked(a, b) && !(water.has(at(a, b)) && !pond.some((o) => same(o, [a, b])))) || divide(a, b))
+  const places = (ok: (x: number, y: number) => boolean, gap: number) => lots((x, y) => HOUSE.every(([a, b]) => free(x + a, y + b) && ok(x + a, y + b)) && !walls.has(at(x, y + 2)) && !walls.has(at(x + 1, y + 2)) && !blocked(x, y + 2) && ok(x, y + 2) && roomy(plots, x, y, gap, gap > 2))
+  const build = (most: number, ok: (x: number, y: number) => boolean, gap: number, cost: (x: number, y: number) => number) => { while (plots.length < most && attempt(places(ok, gap), (c) => cost(...c), 30, settle)); }
   const luck = (x: number, y: number) => noise(seed, 'next', x, y, plots.length) * 3.4
   for (const s of sites) { const had = plots.length; build(had + 4, (x, y) => open(x, y) && on(s, x, y), 2, (x, y) => span(x - gate[1][0], y - gate[1][1]) * 0.3 + luck(x, y)); for (let n = had; n < plots.length; n++) s.plots.push(n) }
   if (!plots.length) build(5, open, 3, (x, y) => (plots.length ? Math.min(...plots.map((o) => span(o.x - x, o.y - y))) : Math.abs(main(x, y) - 1.5) * 9) + span(x - home.x, (y - home.y) * 1.2) * 0.3 + luck(x, y) + (y > H - 5 ? 2 : 0))
@@ -281,21 +256,18 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
   const spots: Cell[] = []
   for (let y = TOP; y < H; y++) for (let x = 0; x < W; x++) if (free(x, y) && deep(x, y)) spots.push([x, y])
   const middle: Cell = [gate[0][0], gate[0][1] - 2]
-  const close = (list: Cell[], to: Cell) => list.reduce((a, b) => (span(b[0] - to[0], b[1] - to[1]) < span(a[0] - to[0], a[1] - to[1]) ? b : a))
   const yards = spots.filter(([x, y]) => HOUSE.every(([a, b]) => free(x + a, y + b) && deep(x + a, y + b)) && !walls.has(at(x, y + 2)) && inside(x, y + 2) && !water.has(at(x, y + 2)))
-  if (yards.length) { const [x, y] = close(yards, middle); store = { x, y, w: 2, h: 2 } }
-  for (const [a, b] of HOUSE) { take(store.x + a, store.y + b); walls.add(at(store.x + a, store.y + b)) }
+  if (yards.length) { const [x, y] = closest(yards, middle); store = { x, y, w: 2, h: 2 } }
+  it.build(store.x, store.y)
   const rest = spots.filter((c) => free(...c))
-  if (rest.length) pot = close(rest, [store.x, store.y + 2])
+  if (rest.length) pot = closest(rest, [store.x, store.y + 2])
   take(...pot)
 
   // ---- Graves lie outside, together, where nothing will be built.
   const lawn: Cell[] = []
   for (let y = TOP + 1; y < H - 1; y++) for (let x = 0; x < W; x++) if (free(x, y) && open(x, y)) lawn.push([x, y])
   const village: Cell = plots.length ? [plots[0].x, plots[0].y] : gate[1]
-  const thick = (c: Cell) => lawn.reduce((n, o) => n + (span(o[0] - c[0], o[1] - c[1]) < 2.6 ? 1 : 0), 0)
-  const yard = lawn.length ? lawn.map((c): [Cell, number] => [c, thick(c) - Math.abs(span(c[0] - village[0], c[1] - village[1]) - 6) * 0.6]).reduce((a, b) => (b[1] > a[1] ? b : a))[0] : gate[1]
-  const graves = [...lawn].sort((a, b) => span(a[0] - yard[0], a[1] - yard[1]) - span(b[0] - yard[0], b[1] - yard[1])).slice(0, 14)
+  const graves = it.graves(lawn, 14, (c, thick) => thick - Math.abs(span(c[0] - village[0], c[1] - village[1]) - 6) * 0.6, gate[1])
   for (const c of graves.slice(0, 9)) take(...c)
 
   // ---- What will be built in each room.
@@ -305,21 +277,15 @@ function planPolluted(seed: number, old: Wonder): PollutedPlan {
     const mine = (x: number, y: number) => [[0.15, 0.1], [0.85, 0.1], [0.15, 0.9], [0.85, 0.9]].every(([a, b]) => edge(bubble, l, x + a, y + b) < 0.93) && main(x, y) > 0.98 && !water.has(at(x, y))
     const taken = new Set<number>()
     const homes: Cell[] = []
-    const order = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => HOUSE.every(([a, b]) => mine(x + a, y + b)) && !water.has(at(x, y + 2)) && edge(bubble, l, x + 0.5, y + 2.4) < 0.97).sort((a, b) => noise(seed, 'home', n, ...a) - noise(seed, 'home', n, ...b))
+    const order = TILES.filter(([x, y]) => HOUSE.every(([a, b]) => mine(x + a, y + b)) && !water.has(at(x, y + 2)) && edge(bubble, l, x + 0.5, y + 2.4) < 0.97).sort((a, b) => noise(seed, 'home', n, ...a) - noise(seed, 'home', n, ...b))
     for (const [x, y] of order) if (homes.length < 2 && homes.every((h) => Math.abs(h[0] - x) > 2 || Math.abs(h[1] - y) > 2)) { homes.push([x, y]); for (let b = 0; b < 3; b++) for (let a = 0; a < 2; a++) taken.add(at(x + a, y + b)) }
-    const beds = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => [0, 1].every((a) => mine(x + a, y) && !taken.has(at(x + a, y)))).sort((a, b) => span(a[0] - s[0], a[1] - s[1]) - span(b[0] - s[0], b[1] - s[1]) || a[0] - b[0])
+    const beds = TILES.filter(([x, y]) => [0, 1].every((a) => mine(x + a, y) && !taken.has(at(x + a, y)))).sort((a, b) => span(a[0] - s[0], a[1] - s[1]) - span(b[0] - s[0], b[1] - s[1]) || a[0] - b[0])
     return { spring: s, run, homes, bed: beds.length ? [beds[0], [beds[0][0] + 1, beds[0][1]]] : [] }
   })
 
-  for (const s of sites) s.bed = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)]).filter(([x, y]) => free(x, y) && on(s, x, y)).sort((a, b) => span(a[0] + 0.5 - s.x, a[1] + 0.5 - s.y) - span(b[0] + 0.5 - s.x, b[1] + 0.5 - s.y)).slice(0, 5)
+  for (const s of sites) s.bed = TILES.filter(([x, y]) => free(x, y) && on(s, x, y)).sort((a, b) => span(a[0] + 0.5 - s.x, a[1] + 0.5 - s.y) - span(b[0] + 0.5 - s.x, b[1] + 0.5 - s.y)).slice(0, 5)
 
-  // Yards take what's left beside each house.
-  for (const p of plots) for (let b = -1; b <= 2; b++) for (let a = -1; a <= 2; a++) {
-    const [x, y] = [p.x + a, p.y + b]
-    if (!free(x, y) || divide(x, y) || (b === 2 && a >= 0 && a < 2) || noise(seed, 'thing', x, y) > 0.22) continue
-    take(x, y)
-    p.yard.push({ x, y, what: GOODS[Math.floor(noise(seed, 'good', x, y) * GOODS.length)] })
-  }
+  it.yards(GOODS, 0.22, divide)
 
   // ---- Woods in clear groups outside, and a few trees within.
   const growth: Growth[] = []

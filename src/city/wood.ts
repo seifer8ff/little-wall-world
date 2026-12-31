@@ -4,6 +4,7 @@ import { flames, raging } from './blaze'
 import { atWar, planOf as greenPlan } from './green'
 import { door, shore } from './layout'
 import { lava, planOf as magmaPlan } from './magma'
+import { layHearth } from './hearth'
 import { planFor } from './plans'
 import { planOf as pollutedPlan, poison } from './polluted'
 import { planOf as seaPlan } from './sea'
@@ -85,6 +86,7 @@ export function fell(v: Valley, i: number, lost = false) {
 /** One hour of it. */
 export function timber(v: Valley) {
   const w = (v.wood ??= plant(v))
+  if (!planFor(v)) v.hearth = layHearth(v)
   if (!w.trees.length) return
   if (sandy(v) && (v.arid || v.hour > SAND + 4 * DAY) && w.trees.some((t) => !hardy(t.i))) w.trees = w.trees.filter((t) => hardy(t.i))
   // Fire and lava take whatever they reach.

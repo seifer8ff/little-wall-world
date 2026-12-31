@@ -462,10 +462,9 @@ export class Wardens extends Walkers {
     if (v.phase === 'build' && this.battle(v, w, luck)) return
     if (v.phase === 'flood') { this.watch(v, w, luck); return }
     if (this.night(v, w, luck)) return
-    if (w.load === 'stone') { if (this.task(w, 'stack', this.plan.heap, 0.8)) return; w.load = undefined }
+    if (w.load === 'stone') { if (this.handOver(w, [this.plan.heap], 0.8, false)) return }
     const paving = v.phase === 'gold' && v.rings < PLANTED * 0.8
-    const cutters = this.workers.filter((o) => o !== w && (o.job?.what === 'cut' || o.load === 'stone')).length
-    if (paving && !w.ill && (luck < 0.3 || !cutters) && cutters < 5 && this.task(w, 'cut', this.plan.quarry, 2.5)) return
+    if (paving && luck < 0.5 && this.cart(w, [this.plan.quarry], 5, false)) return
     if (this.work(v, w)) return
     if (this.scrape(v, w, luck)) return
     const plots = v.phase === 'build' ? [] : v.farms.flatMap((f, n) => (f.opened !== null && !f.weeds ? f.cells.filter((_, k) => this.done.has(fieldKey(n, k))) : []))

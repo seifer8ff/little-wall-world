@@ -1,5 +1,6 @@
 import { noise, span } from './rng'
-import { H, SIZE, TOP, W, at, inLake, ring, route, type Cell, type Field, type Plot, type Wonder, HOUSE, SIDES, inside } from './land'
+import { H, SIZE, TOP, W, at, inLake, ring, route, type Cell, type Field, type Wonder, HOUSE, SIDES, inside } from './land'
+import { TILES, Town, attempt, block, closest, lots, roomy } from './town'
 import { remembered } from './remember'
 import { rim } from './bubble'
 import { layPolluted, swell, type Growth, type PollutedPlan } from './polluted-plan'
@@ -181,9 +182,8 @@ function planGreen(seed: number, before: Before): GreenPlan {
   const heart: Cell = [site.x + 4, site.y + 5]
   const wet = (x: number, y: number) => inside(x, y) && lake(x + 0.5, y + 0.5) < 0
   const { garden, half } = layGarden(seed, heart, (x, y) => !wet(x, y))
-  const used = new Uint8Array(W * H)
-  const free = (x: number, y: number) => inside(x, y) && !used[at(x, y)] && !wet(x, y)
-  const take = (x: number, y: number) => { if (inside(x, y)) used[at(x, y)] = 1 }
+  const it = new Town(seed, (x, y) => !wet(x, y))
+  const { free, take, used, plots, paths, trodden, walls } = it
   garden.forEach((s, i) => { if (s) used[i] = 1 })
   // Nothing else is put inside the garden, even where it has a gap.
   for (let y = heart[1] - half[1]; y <= heart[1] + half[1]; y++) for (let x = heart[0] - half[0]; x <= heart[0] + half[0]; x++) take(x, y)
@@ -202,14 +202,14 @@ function planGreen(seed: number, before: Before): GreenPlan {
   const fields: Field[] = []
   const could: { x: number; y: number; w: number; h: number; good: number }[] = []
   for (const [w, h] of [[3, 2], [2, 2], [4, 1], [3, 1], [2, 3]]) for (let y = TOP + 1; y <= H - h - 1; y++) for (let x = 0; x <= W - w; x++) {
-    const cells = Array.from({ length: w * h }, (_, k): Cell => [x + (k % w), y + Math.floor(k / w)])
+    const cells = block(x, y, w, h)
     if (!cells.every((c) => free(...c))) continue
     const banks = cells.filter(([a, b]) => SIDES.some(([dx, dy]) => watery(a + dx, b + dy))).length
     if (banks) could.push({ x, y, w, h, good: w * h * 0.35 + banks * 0.3 + noise(seed, 'field', x, y, w) * 1.6 })
   }
   for (const f of could.sort((a, b) => b.good - a.good)) {
     if (fields.length >= 7) break
-    const cells = Array.from({ length: f.w * f.h }, (_, k): Cell => [f.x + (k % f.w), f.y + Math.floor(k / f.w)])
+    const cells = block(f.x, f.y, f.w, f.h)
     if (!cells.every((c) => free(...c)) || fields.some((o) => o.cells.some(([a, b]) => cells.some(([p, q]) => Math.abs(a - p) + Math.abs(b - q) <= 1)))) continue
     for (const c of cells) take(...c)
     fields.push({ cells, canal: -1, reach: 0 })
@@ -217,7 +217,6 @@ function planGreen(seed: number, before: Before): GreenPlan {
 
   // ---- Stone comes from the foot of the mountains.
   const [hx, hy] = heart
-  const walls = new Set<number>()
   const blocked = (x: number, y: number) => !inside(x, y) || walls.has(at(x, y)) || wet(x, y) || fields.some((f) => f.cells.some((c) => c[0] === x && c[1] === y)) || (garden[at(x, y)] !== null && garden[at(x, y)] !== 's' && garden[at(x, y)] !== 'B' && ring(site, x, y) === 0)
   // The pavilion looks down the garden from its far end.
   const roof: Cell = [hx - 1, Math.max(TOP, hy - half[1] - 2)]
@@ -226,38 +225,17 @@ function planGreen(seed: number, before: Before): GreenPlan {
   if (clear) for (const c of under) { garden[at(...c)] = null; take(...c); walls.add(at(...c)) }
   const doors = garden.flatMap((s, i): Cell[] => { const [x, y] = [i % W, Math.floor(i / W)]; return s === 's' && SIDES.some(([a, b]) => free(x + a, y + b)) ? [[x, y]] : [] })
   const gate = doors.length ? doors.reduce((a, b) => (b[1] * 0.6 - Math.abs(b[0] - W / 2) * 0.1 + noise(seed, 'gate', ...b) * 3 > a[1] * 0.6 - Math.abs(a[0] - W / 2) * 0.1 + noise(seed, 'gate', ...a) * 3 ? b : a)) : ([hx, Math.min(H - 1, hy + half[1])] as Cell)
-  const paths: Cell[][] = []
-  const trodden = new Set<number>()
   let road: Cell[] = [gate]
   const cuts = Array.from({ length: W - 2 }, (_, k): Cell => [k + 1, TOP]).filter((c) => !wet(...c)).sort((a, b) => Math.abs(a[0] - gate[0]) * 0.3 + noise(seed, 'cut', a[0]) * 5 + (used[at(...a)] ? 5 : 0) - Math.abs(b[0] - gate[0]) * 0.3 - noise(seed, 'cut', b[0]) * 5 - (used[at(...b)] ? 5 : 0))
   for (const c of cuts) { const r = route(seed, c, gate, (x, y) => blocked(x, y) || (garden[at(x, y)] !== null && garden[at(x, y)] !== 's' && garden[at(x, y)] !== 'B' && y > TOP), new Set()); if (r) { road = r; break } }
-  for (const c of road) { take(...c); trodden.add(at(...c)); const s = garden[at(...c)]; if (s && s !== 's' && s !== 'B') garden[at(...c)] = 's' }
+  it.tread(road)
+  for (const c of road) { const s = garden[at(...c)]; if (s && s !== 's' && s !== 'B') garden[at(...c)] = 's' }
 
   // ---- Houses, with room around them for a yard full of green.
-  const plots: Plot[] = []
   /** Where the old bubble's wall is. Nobody builds into that. */
   const walled = (x: number, y: number) => Math.abs(rim(was.bubble, x + 0.5, y + 0.5) - 1) < 0.13
-  const settle = ([x, y]: Cell) => {
-    const from: Cell = [x, y + 2]
-    const own = new Set(HOUSE.map(([a, b]) => at(x + a, y + b)))
-    const ends = plots.length ? plots.map((p): Cell => [p.x, p.y + 2]) : [gate]
-    const near = [...ends, gate].reduce((a, b) => (span(b[0] - from[0], b[1] - from[1]) < span(a[0] - from[0], a[1] - from[1]) ? b : a))
-    const way = route(seed, from, near, (a, b) => blocked(a, b) || own.has(at(a, b)) || (garden[at(a, b)] !== null && garden[at(a, b)] !== 's' && garden[at(a, b)] !== 'B'), trodden)
-    if (!way || way.length > 26) return false
-    plots.push({ x, y, yard: [] })
-    paths.push(way)
-    for (const [a, b] of HOUSE) { walls.add(at(x + a, y + b)); take(x + a, y + b) }
-    for (const c of way) { trodden.add(at(...c)); take(...c) }
-    return true
-  }
-  const places = (gap: number) => {
-    const out: Cell[] = []
-    for (let y = TOP + 1; y < H - 2; y++) for (let x = 0; x < W - 1; x++) {
-      if (!HOUSE.every(([a, b]) => free(x + a, y + b) && !walled(x + a, y + b)) || blocked(x, y + 2) || walls.has(at(x + 1, y + 2)) || (used[at(x, y + 2)] && !trodden.has(at(x, y + 2)))) continue
-      if (plots.every((p) => Math.abs(p.x - x) > gap || Math.abs(p.y - y) > gap)) out.push([x, y])
-    }
-    return out
-  }
+  const settle = (c: Cell) => it.settle(c, [gate], (a, b) => blocked(a, b) || (garden[at(a, b)] !== null && garden[at(a, b)] !== 's' && garden[at(a, b)] !== 'B'), 26)
+  const places = (gap: number) => lots((x, y) => HOUSE.every(([a, b]) => free(x + a, y + b) && !walled(x + a, y + b)) && !blocked(x, y + 2) && !walls.has(at(x + 1, y + 2)) && (!used[at(x, y + 2)] || trodden.has(at(x, y + 2))) && roomy(plots, x, y, gap, false))
   // The town keeps together, where there's most room beside the garden, so that one wall can go around it.
   let town: Cell = gate
   let room = -1
@@ -271,37 +249,33 @@ function planGreen(seed: number, before: Before): GreenPlan {
     const home = plots[0]
     // Not in line with the others, if there's a choice.
     const cost = ([x, y]: Cell) => (home ? Math.min(...plots.map((o) => span(o.x - x, o.y - y))) * 0.6 + (plots.some((o) => o.y === y || o.x === x) ? 1.4 : 0) : 0) + span(x - town[0], (y - town[1]) * 0.6) * 0.8 - Math.min(9, span(x - hx, y - hy)) * 0.2 + luck(x, y)
-    if (!places(gap).map((c): [Cell, number] => [c, cost(c)]).sort((a, b) => a[1] - b[1]).slice(0, 30).some(([c]) => settle(c))) break
+    if (!attempt(places(gap), cost, 30, settle)) break
   }
 
   // ---- The fire and the store, by the first house.
   const home: Cell = plots.length ? [plots[0].x, plots[0].y + 2] : gate
-  const all = Array.from({ length: W * H }, (_, i): Cell => [i % W, Math.floor(i / W)])
   const spare = (c: Cell) => free(...c) && c[1] < H - 1
-  const near = (list: Cell[], to: Cell) => list.reduce((a, b) => (span(b[0] - to[0], b[1] - to[1]) < span(a[0] - to[0], a[1] - to[1]) ? b : a))
-  const yards = all.filter(([x, y]) => y < H - 2 && HOUSE.every(([a, b]) => free(x + a, y + b)) && !blocked(x, y + 2))
-  const corner = yards.length ? near(yards, [home[0] + 2, home[1]]) : home
+  const yards = TILES.filter(([x, y]) => y < H - 2 && HOUSE.every(([a, b]) => free(x + a, y + b)) && !blocked(x, y + 2))
+  const corner = yards.length ? closest(yards, [home[0] + 2, home[1]]) : home
   const store = { x: corner[0], y: corner[1], w: 2, h: 2 }
-  for (const [a, b] of HOUSE) { take(store.x + a, store.y + b); walls.add(at(store.x + a, store.y + b)) }
-  const open = all.filter(spare)
-  const pot = open.length ? near(open, [home[0] + 1, home[1] + 1]) : home
+  it.build(store.x, store.y)
+  const open = TILES.filter(spare)
+  const pot = open.length ? closest(open, [home[0] + 1, home[1] + 1]) : home
   take(...pot)
-  const piles = all.filter((c) => spare(c) && span(c[0] - gate[0], c[1] - gate[1]) < 6)
-  const heap = piles.length ? near(piles, gate) : gate
+  const piles = TILES.filter((c) => spare(c) && span(c[0] - gate[0], c[1] - gate[1]) < 6)
+  const heap = piles.length ? closest(piles, gate) : gate
   take(...heap)
 
   const reach = (x: number, y: number) => span(x - hx - 0.5, (y - hy - 0.2) * 1.2) * (0.86 + swell('grasp', x, y, 5) * 0.28) + (swell(`claw${seed}`, x, y, 2.6) - 0.5) * 4.4
 
   // ---- Graves together, a good way from the garden, with a fence around them.
-  const lawn = all.filter(spare)
-  const thick = (c: Cell) => lawn.reduce((n, o) => n + (span(o[0] - c[0], o[1] - c[1]) < 2.4 ? 1 : 0), 0)
-  const yard = lawn.length ? lawn.map((c): [Cell, number] => [c, thick(c) * 0.9 + Math.min(16, span(c[0] - hx, c[1] - hy)) * 0.5]).reduce((a, b) => (b[1] > a[1] ? b : a))[0] : gate
-  const graves = [...lawn].sort((a, b) => span(a[0] - yard[0], a[1] - yard[1]) - span(b[0] - yard[0], b[1] - yard[1])).slice(0, 16)
+  const lawn = TILES.filter(spare)
+  const graves = it.graves(lawn, 16, (c, thick) => thick * 0.9 + Math.min(16, span(c[0] - hx, c[1] - hy)) * 0.5, gate, 2.4)
   for (const c of graves) take(...c)
   const dead = new Set(graves.map((c) => at(...c)))
-  const rail = all.filter((c) => spare(c) && [-1, 0, 1].some((a) => [-1, 0, 1].some((b) => inside(c[0] + a, c[1] + b) && dead.has(at(c[0] + a, c[1] + b)))))
+  const rail = TILES.filter((c) => spare(c) && [-1, 0, 1].some((a) => [-1, 0, 1].some((b) => inside(c[0] + a, c[1] + b) && dead.has(at(c[0] + a, c[1] + b)))))
   // One gap, on the side nearest the houses.
-  if (rail.length > 3) rail.splice(rail.indexOf(near(rail, home)), 1)
+  if (rail.length > 3) rail.splice(rail.indexOf(closest(rail, home)), 1)
 
   // ---- What stands around the pool.
   const bare = (c: Cell) => garden[at(...c)] === 's' && inside(...c)
@@ -312,12 +286,7 @@ function planGreen(seed: number, before: Before): GreenPlan {
 
   // ---- Yards: whatever is free beside each house, most of it green.
   const GREEN = ['T1,18', 'T4,21', 'T1,18', 'A0,1', 'T7,5', '=seedling', 'T4,28', 'T8,28', 'T4,20']
-  for (const p of plots) for (let b = -1; b <= 2; b++) for (let a = -1; a <= 2; a++) {
-    const [x, y] = [p.x + a, p.y + b]
-    if (!free(x, y) || (b === 2 && a === 0) || noise(seed, 'thing', x, y) > 0.5) continue
-    take(x, y)
-    p.yard.push({ x, y, what: GREEN[Math.floor(noise(seed, 'good', x, y) * GREEN.length)] })
-  }
+  it.yards(GREEN, 0.5, undefined, 1)
 
   // ---- Not too much of a wood to begin with, and berries here and there.
   const growth: Growth[] = []

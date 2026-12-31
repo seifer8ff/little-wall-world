@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { lull } from '../src/city/winter'
 import { Sailors } from '../src/city/sailors'
-import { front, mist, spoutAt, stain } from '../src/city/perils'
+import { front, spoutAt, stain } from '../src/city/perils'
 import { DAY, TROUBLE, living, newSeaValley, step, threat, type Valley } from '../src/city/sim'
 import { H, TOP, W } from '../src/city/land'
 
@@ -93,19 +93,6 @@ describe('troubles at sea', () => {
       expect(c.tears).toBeGreaterThan(5)
       expect(v.buried - swept).toBeLessThanOrEqual(Math.max(1, people * 0.12) + 2)
       expect(v.sea!.wave).toBeNull()
-    }
-  })
-  it('a valley saved in the middle of any of them goes on the same', () => {
-    for (const id of ['fog', 'tide', 'spout', 'wave']) {
-      const v = town(4)
-      TROUBLE[id](v)
-      for (let n = 0; n < 20; n++) step(v)
-      const w = JSON.parse(JSON.stringify(v)) as Valley
-      for (let n = 0; n < 200; n++) { step(v); step(w) }
-      expect(JSON.parse(JSON.stringify(w))).toEqual(JSON.parse(JSON.stringify(v)))
-      const c = new Sailors()
-      c.update(w, 0.05)
-      expect(mist(w)).toBe(0)
     }
   })
 })

@@ -1,8 +1,9 @@
 import { hash, noise } from './rng'
 import { H, TOP, W, at, type Cell } from './land'
-import { ART, Standing } from './monument'
+import { Standing } from './monument'
 import { DRAWN, canvas, css, pic, type Pic } from './art'
-import { type Queue, whitens } from './land-view'
+import { shed } from './ruin'
+import { PEAKS, type Queue, VOLCANO, range, tomb, volcano, whitens } from './land-view'
 import { clampX, lookOf } from './folk'
 import { fieldKey, graveKey, houseKey } from './keys'
 import { golden, type Golden } from './layout'
@@ -225,20 +226,13 @@ export class SeaView {
     if (!has(0, 1)) g.fillRect(X, Y + 14, 16, 2)
     if (!has(0, -1)) { g.fillStyle = 'rgb(196,140,84)'; g.fillRect(X, Y, 16, 1) }
   }
+  /** They turn white one by one. Only the peaks of the nearer row stand out of the water, and not all of them. */
   private mountains(cold: number, dry: boolean) {
     const g = this.lg
-    for (let y = 0; y < TOP; y++) for (let x = 0; x < W; x++) {
-      // They turn white one by one.
-      const white = whitens(x >> 1, cold)
-       g.fillStyle = y < 2 ? 'rgb(10,9,16)' : dry ? 'rgb(88,72,64)' : cold > 0.7 ? 'rgb(150,164,214)' : 'rgb(28,48,104)'; g.fillRect(x * 16, y * 16, 16, 16); if (y < 2) g.drawImage(pic(`T${(white ? 5 : 7) + (x % 2)},${(white ? 24 : 26) + y}`), x * 16, y * 16) }
-    for (let x = 0; x < W; x += 2) {
-      const white = whitens(x >> 1, cold)
-      // Only the peaks of the nearer row stand out of the water, and not all of them.
-      if (!dry && noise('peak', x) < 0.28) continue
-      for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(`T${(white ? 5 : 7) + a},${(white ? 18 : 20) + b}`), (x + a) * 16, 32 + b * 16)
-      if (!dry) { g.fillStyle = 'rgba(249,245,239,.5)'; g.fillRect(x * 16 + 1, 63, 30, 1) }
-    }
-    for (let b = 0; b < 2; b++) for (let a = 0; a < 2; a++) g.drawImage(pic(`T${7 + a},${22 + b}`), 26 * 16 + a * 32, b * 32 + 8, 32, 32)
+    const low = (x: number) => !dry && noise('peak', x) < 0.28
+    range(g, (x) => (whitens(x >> 1, cold) ? PEAKS.white : PEAKS.bare), 'rgb(10,9,16)', dry ? 'rgb(88,72,64)' : cold > 0.7 ? 'rgb(150,164,214)' : 'rgb(28,48,104)', low)
+    if (!dry) { g.fillStyle = 'rgba(249,245,239,.5)'; for (let x = 0; x < W; x += 2) if (!low(x)) g.fillRect(x * 16 + 1, 63, 30, 1) }
+    volcano(g, (a, b) => `T${7 + a},${22 + b}`, VOLCANO, 8)
   }
 
   // ---- The gardens ---------------------------------------------------------
@@ -499,14 +493,14 @@ export class SeaView {
     } })
     // What lies about on the planks.
     for (const h of v.houses) if (!crew.stripped(h.plot)) v.plots[h.plot].yard.forEach((o, k) => { if (crew.planks.has(at(o.x, o.y)) && v.hour - h.since > (k + 1) * 14 && crew.house(houseKey(h.plot, h.since)) === 1) put(o.what, o.x * 16, o.y * 16) })
-    this.hearth(v, queue, put, frame, starving)
+    if (living(v).length && crew.planks.has(at(...this.plan.pot)) && !galing(v)) view.hearth(this.plan.pot, put, frame, starving)
     view.larder(v, queue)
     this.show.beacons(v, queue, frame)
-    v.yard.forEach((dug, n) => {
+    v.yard.forEach((_, n) => {
       if (!crew.has(graveKey(n))) return
       const [x, y] = v.graves[n]
       if (!crew.has(isleKey(plan.grave, 'w', plan.isles[plan.grave].cells.findIndex((c) => c[0] === x && c[1] === y)))) queue.push({ y: y * 16 - 4, draw: () => { g.fillStyle = 'rgba(8,12,40,.5)'; g.fillRect(x * 16 + 1, y * 16 + 6, 14, 11); g.fillStyle = 'rgb(146,92,56)'; g.fillRect(x * 16, y * 16 + 5, 16, 10); g.fillStyle = 'rgb(98,56,48)'; g.fillRect(x * 16, y * 16 + 9, 16, 1); g.fillRect(x * 16, y * 16 + 14, 16, 1) } })
-      put((v.hour - dug) / DAY < 9 ? 'T3,2' : (v.hour - dug) / DAY < 20 ? 'T4,2' : 'T3,3', x * 16, y * 16 - 2)
+      put(tomb(v, n).look, x * 16, y * 16 - 2)
     })
     for (const b of crew.boats) this.boat(v, b, queue, t)
     crew.workers.forEach((w, n) => this.person(v, w, n, queue, frame, t, dt))
@@ -598,13 +592,8 @@ export class SeaView {
     // It breaks up from the top while the rest slides under.
     const lost = this.pyramid.update(1, Math.min(0.9, this.down), 1 + step(Math.min(1, this.down * 3), 5))
     const sunk = this.fall < 0 ? 0 : Math.max(0, this.fall - 0.4) ** 1.7 * 9
-    const z = ART[old.kind].scale * 2
     const [X, Y] = [old.x * 16, old.y * 16]
-    for (const o of lost.slice(0, 40)) {
-      const y = Y + o.y * z + sunk
-      if (y > Y + LINE) continue
-      view.falling.push({ kind: old.kind, s: o, x: X + o.x * z, y, vx: (noise(o.x, o.y, now) - 0.5) * (this.fall < 0 ? 40 : 150), vy: -20 - noise(o.y, now) * (this.fall < 0 ? 20 : 90), floor: Y + LINE - 4 + noise(now, o.x) * 14 })
-    }
+    shed(view, old, lost, now, this.fall < 0 ? 0 : 1, sunk, LINE)
     if (sunk > LINE + 10) { this.pyramid = null; return }
     queue.push({ y: Y + LINE, draw: () => {
       g.save()
@@ -703,16 +692,6 @@ export class SeaView {
       if (crew.span(n) < 1 || Math.hypot(s.a[0] - s.b[0], s.a[1] - s.b[1]) < 1.8 || v.phase === 'after') return
       for (const [x, y] of [s.a, s.b]) { view.lamp(x * 16, y * 16 - 8, 40, 0.95); queue.push({ y: y * 16 + 1, draw: () => g.drawImage(pic(`A${(beat + n) % 2},19`), Math.round(x * 16) - 8, Math.round(y * 16) - 16) }) }
     })
-  }
-
-  /** The fire they share, or in hard times the empty pot. */
-  private hearth(v: Valley, queue: Queue, put: (name: string, x: number, y: number, z?: number) => void, frame: number, starving: number) {
-    const [x, y] = this.plan.pot
-    if (!living(v).length || !this.crew.planks.has(at(x, y)) || galing(v)) return
-    if (starving > 0.6) { put('T4,28@BgbakabarrRr', x * 16 - 4, y * 16 - 10, 24); return }
-    put(`A${frame},19`, x * 16, y * 16)
-    this.view.lamp(x * 16 + 8, y * 16 + 6, 62, 1)
-    void queue
   }
 
   private boat(v: Valley, b: Boat, queue: Queue, t: number) {

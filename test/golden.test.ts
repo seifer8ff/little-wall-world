@@ -3,9 +3,9 @@ import { Crew } from '../src/city/crew'
 import { houseKey } from '../src/city/keys'
 import { cityOf, lotOf } from '../src/city/golden'
 import { Sailors } from '../src/city/sailors'
-import { DAY, LASTS, TROUBLE, living, newGreenValley, newMagmaValley, newPollutedValley, newSeaValley, newValley, sound, step, type Valley } from '../src/city/sim'
+import { DAY, LASTS, TROUBLE, living, newMagmaValley, newSeaValley, newValley, sound, step, type Valley } from '../src/city/sim'
+import { AGES } from './ages'
 
-const AGES = { land: newValley, water: newSeaValley, magma: newMagmaValley, polluted: newPollutedValley, green: newGreenValley }
 const until = (v: Valley, done: (v: Valley) => boolean) => { while (!done(v)) step(v); return v }
 const golden = (make: (seed: number) => Valley, seed: number, days = 0) => until(until(make(seed), (v) => v.phase === 'gold'), (v) => v.hour - v.since >= days * DAY)
 /** The houses the golden city is meant to have by now, and how many of them stand. */

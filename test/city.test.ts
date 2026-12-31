@@ -4,13 +4,10 @@ import { textWidth } from '../src/city/font'
 import { readFileSync } from 'node:fs'
 import { HOUR_MS, begin, catchUp, fromText, join, readWorld, steady, toText, type Real } from '../src/city/real'
 import { golden, layGround } from '../src/city/layout'
-import { DAY, TROUBLE, living, newValley, over, step, threat, type Danger, type Valley } from '../src/city/sim'
+import { DAY, TROUBLE, living, newValley, over, threat, type Danger } from '../src/city/sim'
+import { run, seedsTo } from './ages'
 
-const seeds = Array.from({ length: 40 }, (_, n) => n + 1)
-const run = (v: Valley, until: (v: Valley) => boolean, each: (v: Valley) => void = () => {}) => {
-  for (let n = 0; n < 260 * DAY && !until(v); n++) { step(v); each(v) }
-  return v
-}
+const seeds = seedsTo(40)
 
 describe('one valley', () => {
   it('always tells the same story for the same seed', () => {

@@ -3,12 +3,12 @@ import { lull } from '../src/city/winter'
 import { TOP, W, at, inLake, ring } from '../src/city/land'
 import { flames } from '../src/city/blaze'
 import { Crew } from '../src/city/crew'
-import { fromText, toText } from '../src/city/real'
 import { Sailors } from '../src/city/sailors'
 import { DAY, TROUBLE, living, newSeaValley, newValley, step, threat, type Valley } from '../src/city/sim'
+import { seedsTo } from './ages'
 
 const grown = (v: Valley) => { for (let n = 0; n < 200 * DAY && !(v.houses.length >= 10 && v.empty === null && !threat(v) && (v.phase === 'grow' || v.phase === 'build')); n++) step(v); v.nextEvent = 1e9; return v }
-const seeds = Array.from({ length: 20 }, (_, n) => n + 1)
+const seeds = seedsTo(20)
 
 describe('a fire', () => {
   for (const [age, make] of [['on land', newValley], ['on the water', newSeaValley]] as const) {
@@ -70,15 +70,6 @@ describe('a fire', () => {
       expect(thrown).toBeGreaterThan(60)
     }, 120_000)
   }
-  it('goes on just the same after being saved in the middle', () => {
-    const v = grown(newValley(4))
-    TROUBLE.fire(v)
-    for (let n = 0; n < 15; n++) step(v)
-    const b = fromText(toText({ valley: v, zero: 0 })).valley
-    for (let n = 0; n < 90; n++) { step(v); step(b) }
-    expect(b.scorch).toEqual(v.scorch)
-    expect(b.houses).toEqual(v.houses)
-  })
 
   it('never burns on water: not on what isn\'t built yet, and not across a gap', () => {
     for (const seed of seeds) {

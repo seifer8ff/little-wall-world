@@ -1,22 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { lull } from '../src/city/winter'
 import { Diggers, bridgeKey, dikeKey } from '../src/city/diggers'
 import { bursting, lava, planOf } from '../src/city/magma'
 import { away, layMagma } from '../src/city/magma-plan'
-import { DAY, TROUBLE, follow, living, newMagmaValley, newSeaValley, newValley, over, step, threat, type Valley } from '../src/city/sim'
-import { stateOf } from '../src/city/side'
-import { fromText, toText } from '../src/city/real'
-import { H, TOP, W, at, ring } from '../src/city/land'
+import { DAY, TROUBLE, follow, living, newMagmaValley, newSeaValley, over, threat } from '../src/city/sim'
+import { H, TOP, W, at, ring, HOUSE } from '../src/city/land'
+import { run, watch } from './ages'
 
-const HOUSE = [[0, 0], [1, 0], [0, 1], [1, 1]]
-const run = (v: Valley, until: (v: Valley) => boolean) => { while (!until(v) && v.hour < 420 * DAY) step(v); return v }
 const town = (seed: number) => { const v = run(newMagmaValley(seed), (o) => o.houses.length >= 9 && o.empty === null && !threat(o)); v.nextEvent = 1e9; return v }
-/** Runs the valley and its people together, as the page does. */
-const watch = (v: Valley, hours: number, look: (c: Diggers) => void = () => {}, c = new Diggers()) => {
-  let part = 0
-  for (let t = 0; t < hours; t += 0.23 * lull(v)) { part += 0.23 * lull(v); while (part >= 1) { part--; step(v) } c.exact = v.hour + part; c.update(v, 0.05); look(c) }
-  return c
-}
 
 describe('the ground in the age of magma', () => {
   it('has room for a town, and no lava river ever comes near it', () => {
@@ -61,19 +51,6 @@ describe('the age of magma', () => {
     expect(lasts[39]).toBeLessThan(130)
   }, 120_000)
 
-  it('the danger and the mood of every hour can be told, in all the ages', () => {
-    for (const make of [newValley, newSeaValley, newMagmaValley]) run(make(3), (v) => { threat(v); for (const p of living(v)) stateOf(v, p); return over(v) })
-  }, 60_000)
-
-  it('carries on the same from a saved copy', () => {
-    const v = run(newMagmaValley(4), (o) => o.hour > 30 * DAY)
-    const w = fromText(toText({ valley: v, zero: 0 })).valley
-    v.news = []
-    w.news = []
-    for (let n = 0; n < 60 * DAY; n++) { step(v); step(w) }
-    expect(JSON.stringify(w)).toBe(JSON.stringify(v))
-  }, 60_000)
-
   it('people do all the work, never stand in lava, and never jump from place to place', () => {
     for (const seed of [2, 5, 9]) {
       const v = newMagmaValley(seed)
@@ -83,7 +60,7 @@ describe('the age of magma', () => {
       let was = new Map<unknown, [number, number]>()
       const burnt = new Map<unknown, number>()
       while (!over(v) && v.hour < 300 * DAY) {
-        watch(v, 1, () => {
+        watch(v, c, 1, () => {
           const { hot } = lava(v, c.soft)
           for (const w of c.workers) {
             const p = was.get(w)
@@ -96,7 +73,7 @@ describe('the age of magma', () => {
           was = new Map(c.workers.map((w) => [w, [w.x, w.y]]))
           // Lava runs only where somebody has dug, and only once there's a bridge.
           c.full.forEach((q, n) => { if (q > 0 && v.phase === 'gold') { expect(c.dug(n)).toBe(true); planOf(v).bridges.forEach((b, k) => { if (b.canal === n) expect(c.has(bridgeKey(k, 0))).toBe(true) }) } })
-        }, c)
+        })
       }
       expect(c.byHand).toBeGreaterThan(250)
       expect(c.hurried).toBeLessThan(c.byHand * 0.02)
@@ -116,7 +93,7 @@ describe('the age of magma', () => {
       const f = bursting(v)
       if (!f) continue
       expect(f.dikes!.length).toBeGreaterThan(0)
-      const c = watch(v, 110)
+      const c = watch(v, new Diggers(), 110)
       expect(f.dikes!.filter((i) => c.has(dikeKey(f.from, i))).length, `stones ${seed}`).toBe(f.dikes!.length)
       expect(c.hurried).toBe(0)
       expect(bursting(v)).toBeNull()
@@ -132,7 +109,7 @@ describe('the age of magma', () => {
       const v = town(seed)
       const n = v.houses.length
       TROUBLE[id](v)
-      const c = watch(v, 11 * DAY)
+      const c = watch(v, new Diggers(), 11 * DAY)
       expect(v.empty, id).toBeNull()
       expect(v.houses.length, `${id} ${seed}`).toBeGreaterThan(n * 0.5)
       expect(v.magma!.ash ?? v.magma!.crack ?? v.magma!.rocks).toBeNull()

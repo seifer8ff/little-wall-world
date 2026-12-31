@@ -317,7 +317,9 @@ It starts close on the first two people, steps back to watch the sand blow in, a
 - `src/city/trails.ts` decides where footpaths go, and `src/city/wood.ts` which trees are cut.
 - `src/city/folk.ts` holds the people you see working, in every age: how they take on work and leave it, build a house, bring in the harvest, stand on the scaffolding, eat, sleep, come and go. Nothing is shown as built until one of them has done it. `people-view.ts` draws them, and `seen.ts` tells the message bar what they've been seen to do.
 - `src/city/crew.ts` adds what only the first age needs: sand, canals, the golden streets and the climb in the last flood. `sailors.ts` adds boats and swimming.
-- `src/city/keys.ts` names every piece of work, `home.ts` finds the pot, the store and wild food, and `plans.ts` finds the plan of any age.
+- `src/city/keys.ts` names every piece of work, `home.ts` finds the pot, the store and wild food, and `plans.ts` finds the plan of any age. `hearth.ts` places the pot and the store on the first map, and `town.ts` holds what the plans of the other ages share.
+- `src/city/ruin.ts` brings down the old wonder in any age, and `land-view.ts` has the mountains, graves and clouds they all draw.
+- `test/ages.ts` runs a valley of any age with its people, and `test/ages.test.ts` holds what must be true in all of them.
 - `src/city/walkers.ts` is what the people of the ages of magma, poison and trees share, and `src/city/land-view.ts` how their land is drawn. `diggers.ts`, `glaziers.ts` and `wardens.ts`, and `magma-view.ts`, `polluted-view.ts` and `green-view.ts`, add only what's different.
 - `src/city/bar.ts` is the message bar.
 - `src/city/camera.ts` decides what the picture shows.
