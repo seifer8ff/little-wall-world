@@ -12,7 +12,7 @@ import { rough as wild, stain } from './perils'
 import { Sailors, plankKey, isleKey, type Boat, type Sailor } from './sailors'
 import { bared, begins, blow, galing, planOf } from './sea'
 import { LINE, type Isle, type SeaPlan } from './sea-plan'
-import { NONE, ICE, LAND } from './snow-view'
+import { NONE, ICE, LAND, warmth } from './snow-view'
 import { DAY, hunger, living, progress, snow, type Valley } from './sim'
 import type { View } from './view'
 
@@ -250,7 +250,8 @@ export class SeaView {
     const cold = snow(v) > 0.55
     const days = this.grown(v, n)
     const bloom = days > 1.6 && dry < 0.5
-    const key = `${marks.join('')}${dry}${cold}${bloom}`
+    const fires = cold ? this.view.snows.fires(o.x, o.y, o.rx) : []
+    const key = `${marks.join('')}${dry}${cold}${bloom}${fires.join('f')}`
     const had = this.isles[n]
     if (had?.key === key) return had.pic
     const [rx, ry] = [o.rx * 16, o.ry * 16]
@@ -275,7 +276,7 @@ export class SeaView {
     oval(-1, 0, 2, (x, y, e) => {
       const s = noise('grass', n, x + 99, y + 99)
       const green = e > 0.86 ? [66, 98, 48] : [84, 122, 56]
-      const c = mark(x, y) < 3 ? [92, 60, 42] : cold && noise('white', x + 99, (y + 99) >> 2) < 0.7 ? [206, 212, 236] : mix(green, [112, 106, 54], dry)
+      const c = mark(x, y) < 3 ? [92, 60, 42] : cold && noise('white', x + 99, (y + 99) >> 2) < 0.7 && warmth(fires, o.x + x / 16, o.y + y / 16) < 0 ? [206, 212, 236] : mix(green, [112, 106, 54], dry)
       return rgb(c, s < 0.12 ? 0.86 : s > 0.9 ? 1.16 : 1)
     })
     if (bloom && !cold && o.kind !== 'kitchen') {
@@ -692,7 +693,7 @@ export class SeaView {
     const beat = Math.floor(view.last / 260)
     this.plan.spans.forEach((s, n) => {
       if (crew.span(n) < 1 || Math.hypot(s.a[0] - s.b[0], s.a[1] - s.b[1]) < 1.8 || v.phase === 'after') return
-      for (const [x, y] of [s.a, s.b]) { view.lamp(x * 16, y * 16 - 8, 40, 0.95); queue.push({ y: y * 16 + 1, draw: () => g.drawImage(pic(`A${(beat + n) % 2},19`), Math.round(x * 16) - 8, Math.round(y * 16) - 16) }) }
+      for (const [x, y] of [s.a, s.b]) { view.fire(x * 16, y * 16 - 8, 40, 0.95); queue.push({ y: y * 16 + 1, draw: () => g.drawImage(pic(`A${(beat + n) % 2},19`), Math.round(x * 16) - 8, Math.round(y * 16) - 16) }) }
     })
   }
 

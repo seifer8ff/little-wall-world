@@ -469,7 +469,10 @@ export class View {
     this.dunes.ground(v, now, dt, slow)
     if (v.sand) this.dunes.plants(this.tall)
     this.prints.draw(v, now / 1000)
-    this.snows.ground(v, now, (i) => (this.ruin.cover.has(i) && !this.crew.now.has(clearKey(i)) ? ROUGH : this.crew.now.pond(i) || wet(v, i) || (this.canal.has(i) && this.crew.now.has(canalKey(...this.canal.get(i)!))) ? ICE : LAND))
+    const crew = this.crew.now
+    // The golden city is paved right over some of the old canals and the edge of the lake.
+    const water = (i: number) => wet(v, i) || (crew.golden(i) ? /moat|pool/.test(this.fine.tiles[i] ?? '') : crew.pond(i) || (this.canal.has(i) && crew.has(canalKey(...this.canal.get(i)!))))
+    this.snows.ground(v, now, (i) => (this.ruin.cover.has(i) && !crew.has(clearKey(i)) ? ROUGH : water(i) ? ICE : LAND))
     if (cover(v) > 0.05) for (const [i, art] of this.tall) g.drawImage(pic(art), (i % W) * 16, Math.floor(i / W) * 16)
     this.flames.ground(v, dt)
     const built = progress(v)
@@ -588,7 +591,7 @@ export class View {
     if (starving > 0.6) { put('T4,28@BgbakabarrRr', x * 16 - 4, y * 16 - 10, 24); return }
     if (!lit) return
     put(`A${frame},19`, x * 16, y * 16)
-    this.lamp(x * 16 + 8, y * 16 + 6, 62, 1)
+    this.fire(x * 16 + 8, y * 16 + 6, 62, 1, 1.8)
   }
 
   /** Graves, each dug by somebody. New ones are bare earth and a cross, and old ones stone and weeds. */
@@ -906,7 +909,7 @@ export class View {
         if (fresh < 1) { add('T6,28', x, y + 16); add('T7,28', x + 16, y + 16); add('T6,28', x + 32, y + 16) }
         else queue.push({ y: y + 31, draw: () => this.sink(v, tile, x, y, 48, 32, () => { for (let b = 0; b < 2; b++) for (let a = 0; a < 3; a++) g.drawImage(pic(`T${6 + a},${14 + b}`), x + a * 16, y + b * 16) }) })
       } else if (o.what === 'gate') return
-      else if (o.what === 'lamp') { this.lamp(x + 8, y + 6, 40, 0.95); add(`A${(frame + o.x) % 2},19`, x, y) }
+      else if (o.what === 'lamp') { this.fire(x + 8, y + 6, 40, 0.95); add(`A${(frame + o.x) % 2},19`, x, y) }
       else add(o.what === 'wall' ? 'T7,5@BYbO' : o.what === 'tree' ? 'T4,21' : o.what === 'fir' ? 'T4,20' : o.what === 'palm' ? 'T0,18' : `A${(frame + o.x) % 2},19`, x, y)
     })
     void put
@@ -988,6 +991,11 @@ export class View {
     }
   }
 
+  /** A fire on the ground or on planks. Like any other, it lights the dark, and no snow stays around it: `melts` is how far, in tiles. */
+  fire(x: number, y: number, far: number, bright: number, melts = 1.35) {
+    this.snows.warm(x / 16, y / 16 + 0.1, melts)
+    this.lamp(x, y, far, bright)
+  }
   lamp(x: number, y: number, far: number, bright: number) {
     if (this.dark < 0.02) return
     // Water puts out whatever it reaches, but the rafts float.

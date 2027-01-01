@@ -33,6 +33,9 @@ const LAMPS: RGB[] = [[255, 208, 96], [250, 120, 110], [130, 226, 240], [190, 24
 const HUNG = [[-4, -36], [5, -33], [-9, -25], [1, -27], [9, -22], [-13, -14], [-4, -16], [5, -14], [12, -14]]
 /** How far down a wonder's picture it meets the ground, or the ice. */
 const footOf = (v: Valley, o: Valley['site']) => (v.sea && o === v.standing[0] ? LINE : SIZE[o.kind][1] * 16)
+type Fire = [x: number, y: number, far: number]
+/** How warm it is here: above 0, no snow stays. */
+export const warmth = (fires: Fire[], x: number, y: number) => fires.reduce((m, [a, b, far]) => Math.max(m, far - Math.hypot(a - x, (b - y) * 1.1)), -9)
 const rgb = (c: RGB) => `rgb(${c.map(Math.round).join()})`
 /** Tiles redrawn in one frame at most, so that a slow tablet never stalls. */
 const BUDGET = 70
@@ -57,6 +60,13 @@ export class SnowView {
   private looked = -9
   private on = false
   private next = 0
+  /** Every fire there is, whatever it's for: where it burns, and how far it melts the snow, in tiles. */
+  private heat: Fire[] = []
+  private lit: Fire[] = []
+  /** Something burns here in this frame. */
+  warm(x: number, y: number, far: number) { this.lit.push([x, y, far]) }
+  /** The fires whose warmth gets this close to a place. */
+  fires(x: number, y: number, close: number) { return this.heat.filter(([a, b, far]) => Math.hypot(a - x, b - y) < far + close) }
   constructor(private view: View) {
     [this.low, this.g2] = canvas(GW, GH);
     [this.etched, this.eg] = canvas(PW, PH)
@@ -87,6 +97,8 @@ export class SnowView {
    * is, and `hot` which blocks of two pixels nothing can settle on.
    */
   ground(v: Valley, now: number, surface: (i: number) => Surface, hot?: (k: number) => boolean) {
+    this.heat = this.lit
+    this.lit = []
     const folk = this.view.hands(v).snowfolk
     const level = folk.white
     if (level < 0.02 && !folk.piles.size) { if (this.on) { this.on = false; this.keys = []; this.g2.clearRect(0, 0, GW, GH); this.eg.clearRect(0, 0, PW, PH) } return }
@@ -94,7 +106,7 @@ export class SnowView {
     this.on = true
     if (now - this.looked > 900 || first) { this.looked = now; for (let i = TOP * W; i < N; i++) this.kinds[i] = surface(i) }
     const deep = Math.round(level * 14) / 14
-    const { piles, fires } = folk
+    const { piles } = folk
     // Whatever has burnt since it snowed is as bare as if it had been shoveled.
     const bare = Float32Array.from(folk.bare)
     for (const [i, hour] of v.scorch ?? []) if (v.winter && hour >= v.winter.from) bare[i] = 1
@@ -106,18 +118,19 @@ export class SnowView {
       const [x, y] = [i % W, Math.floor(i / W)]
       const kind = this.kinds[i]
       let key = `${kind}`
+      const fires = kind > 0 && kind < ICE ? this.fires(x + 0.5, y + 0.5, 1.6) : []
       const shelf = kind === ICE && y > TOP && this.kinds[i - W] > 0 && this.kinds[i - W] < ICE
       if (shelf) key += 's'
       if (kind) {
         key += `|${deep}|`
         for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const j = at(Math.max(0, Math.min(W - 1, x + a)), Math.max(TOP, Math.min(H - 1, y + b))); key += `${Math.round(bare[j] * 4)}${piles.has(j) ? `p${Math.round(piles.get(j)! * 6)}` : ''}` }
-        for (const j of fires.keys()) if (Math.hypot((j % W) - x, Math.floor(j / W) - y) < WARM + 2) key += `f${j}`
+        for (const f of fires) key += `f${f}`
         if (hot && this.near(i, hot)) key += `h${Math.floor(now / 3000)}`
       }
       if (key === this.keys[i]) continue
       this.keys[i] = key
       left--
-      this.tile(x, y, kind, deep, bare, piles, [...fires.keys()], wonder.map((o) => [o.x, o.y, o.x + SIZE[o.kind][0], o.y + footOf(v, o) / 16]).filter((_, k) => k > 0 || v.stones > 0), shelf ? (v.sea ? 2 : 1) : 0, hot)
+      this.tile(x, y, kind, deep, bare, piles, fires, wonder.map((o) => [o.x, o.y, o.x + SIZE[o.kind][0], o.y + footOf(v, o) / 16]).filter((_, k) => k > 0 || v.stones > 0), shelf ? (v.sea ? 2 : 1) : 0, hot)
       this.g2.putImageData(this.image, 0, 0, x * 8, y * 8, 8, 8)
       // Whatever has been shoveled takes the prints with it.
       if (this.tramped[i] && kind && kind < ICE) for (let b = y * 8; b < y * 8 + 8; b++) for (let a = x * 8; a < x * 8 + 8; a++) if (this.paint[b * GW + a] >>> 24 < 255) this.eg.clearRect(a * 2, b * 2, 2, 2)
@@ -153,7 +166,7 @@ export class SnowView {
     for (let b = -1; b <= 8; b += 3) for (let a = -4; a <= 12; a += 4) { const [p, q] = [x * 8 + a, y * 8 + b]; if (p >= 0 && p < GW && q >= 0 && q < GH && hot(q * GW + p)) return true }
     return false
   }
-  private tile(tx: number, ty: number, kind: Surface, level: number, bare: Float32Array, piles: Map<number, number>, fires: number[], walls: number[][], shelf: number, hot?: (k: number) => boolean) {
+  private tile(tx: number, ty: number, kind: Surface, level: number, bare: Float32Array, piles: Map<number, number>, fires: Fire[], walls: number[][], shelf: number, hot?: (k: number) => boolean) {
     const clear = (x: number, y: number) => bare[at(Math.max(0, Math.min(W - 1, x)), Math.max(TOP, Math.min(H - 1, y)))]
     const blend = (x: number, y: number) => { const [p, q] = [x - 0.5, y - 0.5]; const [i, j] = [Math.floor(p), Math.floor(q)]; const [u, w] = [p - i, q - j]; return (clear(i, j) * (1 - u) + clear(i + 1, j) * u) * (1 - w) + (clear(i, j + 1) * (1 - u) + clear(i + 1, j + 1) * u) * w }
     const heaps: [number, number, number][] = []
@@ -165,8 +178,6 @@ export class SnowView {
       for (const [a, b, c, d] of walls) { const e = Math.hypot(Math.max(a - x, 0, x - c), Math.max(b - y, 0, y - d)) + (smooth('de', x, y, 1.3) - 0.35) * 1.5; if (e < 2.1) h += Math.min(1, 1 - e / 2.1) * (0.5 + smooth('dw', x, y, 1.4) * 1.1) }
       return h
     }
-    const warm = (x: number, y: number) => fires.reduce((m, i) => Math.max(m, WARM - Math.hypot((i % W) + 0.5 - x, (Math.floor(i / W) + 0.6 - y) * 1.1)), -9)
-    const near = fires.some((i) => Math.hypot((i % W) - tx, Math.floor(i / W) - ty) < WARM + 1.6)
     const tall = heaps.length > 0 || walls.some(([a, b, c, d]) => Math.hypot(Math.max(a - tx - 0.5, 0, tx + 0.5 - c), Math.max(b - ty - 0.5, 0, ty + 0.5 - d)) < 2.4)
     for (let b = ty * 8; b < ty * 8 + 8; b++) for (let a = tx * 8; a < tx * 8 + 8; a++) {
       const k = b * GW + a
@@ -188,8 +199,8 @@ export class SnowView {
       if (rag * 0.98 >= level * 1.3 * kind + h * 0.8) continue
       if (hot) { let l = false; for (const [p, q] of [[0, 0], [5, 0], [-5, 0], [0, 4], [0, -4]]) { const [c, d] = [a + p, b + q]; if (c >= 0 && c < GW && d >= 0 && d < GH && hot(d * GW + c)) { l = true; break } } if (l) continue }
       let rim = false
-      if (near) {
-        const w = warm(x, y) + (smooth('ml', x, y, 0.8) - 0.5) * 0.9
+      if (fires.length) {
+        const w = warmth(fires, x, y) + (smooth('ml', x, y, 0.8) - 0.5) * 0.9
         if (w > 0) { if (w < 0.2) this.paint[k] = (150 << 24) | (74 << 16) | (78 << 8) | 96; continue }
       }
       const q = blend(x, y) + (smooth('cl', x, y, 0.7) - 0.5) * 0.45 - h * 0.6
@@ -222,7 +233,7 @@ export class SnowView {
     for (const [i, fed] of folk.fires) {
       const [x, y] = [(i % W) * 16 + 8, Math.floor(i / W) * 16 + 13]
       const size = Math.round((32 - Math.min(11, Math.max(0, v.hour - fed) * 0.9)) * Math.min(1, cover(v) * 2))
-      view.lamp(x, y - 8, 66, 1)
+      view.fire(x, y - 3, 66, 1, WARM)
       queue.push({ y: y + 1, draw: () => {
         // On planks it's kept in a pot.
         if (v.sea) g.drawImage(pic('T5,28'), x - 9, y - 12, 18, 18)

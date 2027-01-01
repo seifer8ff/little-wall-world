@@ -92,7 +92,7 @@ export class Spectacle {
     if (!f) return
     crew.beacons.forEach(([x, y], k) => {
       if (!crew.has(`f${f.from}:${k}`) || !crew.planks.has(at(x, y)) || v.hour > f.to + 8) return
-      this.view.lamp(x * 16 + 8, y * 16 + 4, 90, 1)
+      this.view.fire(x * 16 + 8, y * 16 + 4, 90, 1)
       queue.push({ y: y * 16 + 14, draw: () => { this.view.g.drawImage(pic(`A${(frame + k) % 2},19`), x * 16 - 2, y * 16 - 6, 20, 20) } })
     })
   }

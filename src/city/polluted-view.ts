@@ -632,7 +632,7 @@ export class PollutedView extends LandView<Glaziers> {
       if (pooled(v, x, y)) return
       const p = pic(`=kiln${lit ? '' : '@OkSkRkWk'}`)
       queue.push({ y: y * 16 + 14, draw: () => { g.fillStyle = 'rgba(4,3,3,.3)'; g.fillRect(x * 16 - 1, y * 16 + 11, 20, 4); g.drawImage(p, x * 16 - 3, y * 16 - 8, 22, 22) } })
-      if (lit) { this.view.lamp(x * 16 + 8, y * 16 + 6, 46, 0.9); queue.push({ y: 980, draw: () => smoke(x * 16 + 9, y * 16 - 6) }) }
+      if (lit) { this.view.fire(x * 16 + 8, y * 16 + 6, 46, 0.9); queue.push({ y: 980, draw: () => smoke(x * 16 + 9, y * 16 - 6) }) }
     }
     if (v.fell !== null) return
     // The old furnace never went out. Poison runs from its door.
