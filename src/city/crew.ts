@@ -1,29 +1,29 @@
 import { noise } from './rng'
 import { H, SIZE, TOP, W, at, inLake, ring, type Cell, HOUSE, SIDES, inside } from './land'
-import { door, given, rafts, type Golden } from './layout'
+import { door, given, type Golden } from './layout'
 import { raging } from './blaze'
 import type { Ways } from './brigade'
 import { Folk, PACE, cellsWhere, farFrom, nearest, under, type Body, type Errand, type Post } from './folk'
 import { lotOf } from './golden'
 import { growth, lineAt, potAt, storeAt } from './home'
 import { canalKey, clearKey, digKey, downKey, fenceKey, fieldKey, graveKey, houseKey, laneKey, palmKey, patchKey, raiseKey, relayKey, rescueKey, roadKey, spanKey, tornKey } from './keys'
+import { Refuge, type Refugee } from './refuge'
 import { OPEN as GROUND, PATH, way } from './steps'
 import { Footing, laying } from './trails'
-import { DAY, STONES, cleared, depth, famished, harsh, hauling, hunger, living, stormy, wet, type Valley } from './sim'
+import { DAY, LASTS, STONES, cleared, depth, drowning, famished, harsh, hauling, hunger, living, stormy, wet, type Valley } from './sim'
 
 /** The people of the first age, among the dunes. */
 export interface Worker extends Body {
   job: Job | null
-  /** On the wonder's steps, or on a raft: a place of their own, in tiles, off the ground. */
-  aloft?: boolean
-  /** Which place on the steps is theirs, in the last flood. */
-  perch?: number
+  /** On the wonder's steps, or on a raft: places of their own, off the ground. */
+  aloft?: Refugee
+  /** On the run from the last flood. */
+  fled?: boolean
   /** Buried up to the arm, until somebody digs them out. */
   held?: boolean
-  /** Which raft they're lashing together. */
-  raft?: number
 }
 export type What = 'reap' | 'cut' | 'stack' | 'mason' | 'mine' | 'dig' | 'fence' | 'palm' | 'rescue' | 'dump' | 'level' | 'strip' | 'clear' | 'grave' | 'lay' | 'raise' | 'road' | 'canal' | 'field' | 'house' | 'patch' | 'path' | 'bridge' | 'tend' | 'forage' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit'
+  | 'stash' | 'stoke' | 'lash' | 'haul' | 'slip' | 'climb' | 'reach' | 'cook' | 'look' | 'angle' | 'bail' | 'row' | 'stroll' | 'warm' | 'visit' | 'pack' | 'mop' | 'chop'
 export interface Job extends Errand { what: What; /** Tiles of one long job, done one after another. */ cells?: Cell[]; /** When it was decided, for digging. */ hour?: number }
 
 /** Work that nobody gets dusty from. */
@@ -48,8 +48,8 @@ export class Crew extends Folk<Worker> {
   pond(i: number) { return inLake(i % W, Math.floor(i / W)) || this.water.has(i) }
   /** Tiles of the golden city that somebody has laid. */
   private laid = new Set<number>()
-  /** Rafts finished so far, in the order rafts() gives. */
-  lashed = new Set<number>()
+  /** The last of them, above the water. */
+  readonly refuge = new Refuge(() => this.workers)
   /** How far up the sand ramp goes, in the same measure as the pyramid. Every basket of it is carried there. */
   ramp = 0
   /** Which tile somebody lies buried under, and whether the last one has been dug out. */
@@ -155,6 +155,8 @@ export class Crew extends Folk<Worker> {
 
   catchUp(v: Valley, golden: Golden | null = null) {
     this.reset(v)
+    this.refuge.reset()
+    this.marooned = drowning(v) && v.water > 0.4
     this.ramp = v.phase === 'build' ? v.stones / STONES : 0
     this.setDown = []
     if (hunger(v) > 0.3) { const wild = this.wild(v); for (const c of wild.slice(0, Math.round(wild.length * hunger(v) * 0.6))) this.picked.add(at(...c)) }
@@ -292,7 +294,7 @@ export class Crew extends Folk<Worker> {
       // Whoever is still up sits by the fire.
       const [px, py] = potAt(v)
       const seats = [[-1, 0], [1, 1], [0, 1], [2, 0], [-1, 1], [2, 1]].map(([a, b]): Cell => [px + a, py + b]).filter(([x, y]) => inside(x, y) && !inLake(x, y))
-      if (seats.length) { this.about(w, 'queue', seats, 12 + luck * 30); return }
+      if (this.evening(v, w, seats, luck)) return
     }
     if (this.man(v, w) || this.carry(v, w)) return
     if (this.work(v, w)) {
@@ -346,7 +348,7 @@ export class Crew extends Folk<Worker> {
     if (this.city) for (const i of this.laid) if (this.city.tiles[i] === 'moat' || this.city.tiles[i] === 'pool') this.water.add(i)
   }
   protected clearing() { return DRY }
-  protected drift(v: Valley) { this.unearth(v) }
+  protected drift(v: Valley, dt: number) { this.unearth(v); if (drowning(v)) { this.refuge.slow = this.slow; this.refuge.update(v, dt) } }
 
   /** Somebody caught by a storm lies where they fell until enough hands have dug there. */
   private unearth(v: Valley) {
@@ -370,11 +372,14 @@ export class Crew extends Folk<Worker> {
     }
   }
 
+  /** Has the world jumped to where they're already up there? */
+  private marooned = false
   protected match(v: Valley) {
     if (!drowning(v)) { super.match(v); return }
     // Nobody new comes out now. Those who reach the top are out first.
     for (const id of v.saved) if (!this.workers.some((w) => w.who === id) && living(v).some((p) => p.id === id)) this.enter(v, id, false)
     for (const w of this.workers) w.leaving = false
+    if (this.marooned) { this.marooned = false; this.climbed = true; this.refuge.resume(v, this.workers) }
   }
 
   /** Someone steps out of a door, or walks in from the left, above or below the lake. */
@@ -402,9 +407,18 @@ export class Crew extends Folk<Worker> {
     if (j.cells) for (const c of j.cells) this.tread(j, c)
   }
 
+  /** They go on with their day until the water is nearly at the door, and then they drop everything and take what they can carry. */
+  private warned(v: Valley, w: Worker) {
+    if (v.phase === 'flood' && (v.hour - v.since) / (LASTS.flood! * DAY) < 0.1 + noise('flee', w.who) * 0.12 + (v.saved.includes(w.who) ? 0 : 0.12)) return false
+    this.drop(w)
+    w.chore = w.timber = w.bucket = undefined
+    w.fled = true
+    w.load = w.who % 3 ? 'home' : 'log'
+    w.sacks = 1
+    return true
+  }
   /** The last flood. They run for the wonder, climb it, and lash rafts together at the waterline. */
   private flee(v: Valley, w: Worker, dt: number) {
-    const f = v.phase === 'flood' ? (v.hour - v.since) / (4 * DAY) : 1
     const pace = PACE * dt * 1.9
     const [sx, sy] = [v.site.x, v.site.y]
     w.hidden = false
@@ -417,43 +431,15 @@ export class Crew extends Folk<Worker> {
       w.y += ((y - w.y) / far) * pace
       return false
     }
-    if (w.aloft) {
-      const order = rafts(v.site)
-      // Rafts are lashed on one after another, each from the one before.
-      const due = f < 0.8 ? 0 : v.phase === 'flood' ? Math.ceil((f - 0.8) * 30) : 7 + (v.hour - v.since) / 6
-      if (w.raft === undefined && this.lashed.size < due) {
-        const next = order.findIndex((_, k) => !this.lashed.has(k) && !this.workers.some((o) => o.raft === k))
-        // Whoever stands lowest goes, so the top stays full.
-        if (next >= 0 && next < due && (next === 0 || this.lashed.has(next - 1) || next < 3) && !this.workers.some((o) => o.aloft && o.raft === undefined && o.y > w.y + 0.01 && !o.leaving)) { w.raft = next; w.busy = 1.1; w.working = false }
-      }
-      if (w.raft !== undefined) {
-        const [x, y] = order[w.raft]
-        // They work from the raft beside it, or from the lowest dry step.
-        const from = order.findIndex(([a, b], k) => this.lashed.has(k) && Math.abs(a - x) + Math.abs(b - y) === 1)
-        const [u, b] = this.lashed.has(w.raft) ? [x, y] : from >= 0 ? order[from] : [sx + 3.5, sy + 4.1]
-        if (!go(u, b - 0.15)) { w.working = false; w.path = [[Math.round(u), Math.round(b)]]; return }
-        w.path = []
-        if (this.lashed.has(w.raft)) { w.working = false; return }
-        w.working = true
-        w.busy -= dt
-        if (w.busy <= 0) { this.lashed.add(w.raft); w.working = false }
-        return
-      }
-      const [x, y] = PERCH[(w.perch ??= rank < 0 ? PERCH.length - 1 : rank % PERCH.length)]
-      w.path = go(sx + x, sy + y) ? [] : [[sx, sy]]
-      return
-    }
+    if (w.aloft) { this.refuge.act(v, w, dt, pace / (this.slow > 1 ? 1.9 : 1)); return }
     // The water has them.
     const here = at(Math.round(w.x), Math.min(H - 1, Math.round(w.y)))
     if (rank < 0 && depth(v, here) > 0.75) { this.onLoss(w, 'swept'); this.gone.add(w); return }
-    if (f < 0.1 + noise('flee', w.who) * 0.12 + (rank < 0 ? 0.12 : 0)) return
     if (!w.path.length) {
       // To the foot of the nearest side, and then up.
       const feet = [[sx + 3, sy + 8], [sx + 4, sy + 8], [sx - 1, sy + 7], [sx + 8, sy + 7], [sx - 1, sy + 5], [sx + 8, sy + 5]].filter(([x, y]) => inside(x, y) && !v.standing.some((o) => ring(o, x, y) === 0)) as Cell[]
       const near = nearest(feet, w)
-      if (Math.hypot(near[0] - w.x, near[1] - w.y) < 0.1) { if (rank >= 0) { w.aloft = true; w.path = [[sx, sy]]; this.climbed = true } return }
-      w.job = null
-      w.working = false
+      if (Math.hypot(near[0] - w.x, near[1] - w.y) < 0.1) { if (rank >= 0) { this.refuge.welcome(v, w); this.climbed = true } return }
       if (!this.walk(v, w, near) && !this.walk(v, w, near, true)) w.path = [near]
       if (!w.path.length) w.path = [near]
     }
@@ -464,7 +450,7 @@ export class Crew extends Folk<Worker> {
   climbed = false
 
   protected act(v: Valley, w: Worker, dt: number) {
-    if (drowning(v)) { this.flee(v, w, dt); return }
+    if (w.fled || (drowning(v) && this.warned(v, w))) { this.flee(v, w, dt); return }
     if (w.held) return
     if (w.soaked && !inLake(w.x, w.y)) w.soaked = false
     if ((v.blaze || w.ablaze !== undefined || w.bucket) && this.brigade.act(v, w, dt)) return
@@ -516,13 +502,6 @@ const walled = (v: Valley, x: number, y: number) => v.standing.some((o) => ring(
 const deep = (v: Valley, x: number, y: number) => (v.high !== null || v.water > 0) && depth(v, at(Math.round(x), Math.max(TOP, Math.min(H - 1, Math.round(y))))) > 0.3
 const DRY: Cell[] = cellsWhere((_, x, y) => inside(x, y) && !inLake(x, y))
 const LAKE: Cell[] = cellsWhere((_, x, y) => inside(x, y) && inLake(x, y))
-const drowning = (v: Valley) => v.phase === 'flood' || v.phase === 'after'
-/** Dry places on the steps, from the top down, in tiles from the wonder's corner. The water stops well below the last. */
-export const PERCH: Cell[] = [8, 19, 30, 41, 52, 62].flatMap((y) => {
-  const half = y * 0.5 - 4
-  const n = Math.max(1, Math.floor((half * 2) / 10) + 1)
-  return Array.from({ length: n }, (_, k): Cell => [3.5 + (n === 1 ? 0 : (k / (n - 1) - 0.5) * half * 2) / 16, (y - 12) / 16])
-})
 
 /** How many times over they dig at the ramp before it's gone. */
 const LAYERS = 10

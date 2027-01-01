@@ -1,7 +1,9 @@
+import type { Pastime } from './pastimes'
+import { clampX } from './folk'
 import { doorOf, lotOf } from './golden'
 import { raging } from './blaze'
 import { noise } from './rng'
-import { H, TOP, W, at, ring, type Cell, HOUSE, N } from './land'
+import { SIDES, H, TOP, W, at, ring, type Cell, HOUSE, N } from './land'
 import { clearKey, fieldKey, graveKey, houseKey, patchKey, roadKey } from './keys'
 import { FESTIVAL, LETS, ashen, ashy, capAt, lava, planOf } from './magma'
 import type { MagmaPlan } from './magma-plan'
@@ -65,8 +67,26 @@ export class Diggers extends Walkers {
     this.poured = poured
     return true
   }
-  protected finished(_v: Valley, w: Walker, j: Task) {
+  protected finished(v: Valley, w: Walker, j: Task) {
     if (j.what === 'lantern') { w.load = undefined; this.released++; this.onLantern(w.x, w.y, w.tint ?? 0) }
+    const i = at(j.x, j.y)
+    if (j.what === 'dust') for (const [a, b] of [[0, 0], ...SIDES]) this.brushed.set(at(clampX(j.x + a), Math.min(H - 1, j.y + b)), this.soft)
+    else if (j.what === 'roof') { for (const h of this.built(v)) if (at(...this.step(v, h.plot)) === i) this.brushed.set(-1 - h.plot, this.soft) } else return
+    this.onDig(j.x, j.y)
+  }
+  /** Ground, and then roofs, where the last ash has been swept off, and when. It goes on falling. */
+  private brushed = new Map<number, number>()
+  /** How clean it still is there, from 0 to 1. */
+  clean(i: number) { const t = this.brushed.get(i); return t === undefined ? 0 : Math.max(0, 1 - (this.soft - t) / 8) }
+  cleanRoof(plot: number) { return this.clean(-1 - plot) }
+  /** The ash goes on falling, and they go on sweeping, for as long as they're here. */
+  protected pastimes(v: Valley, w: Walker): Pastime[] {
+    const some = Math.ceil(this.workers.length / 3)
+    return [
+      this.spell(w, 'dust', some, this.swept(v, v.magma!.gloom).filter((i) => this.clean(i) < 0.3).map((i): Cell => [i % W, Math.floor(i / W)]), 20),
+      this.spell(w, 'roof', some, this.built(v).filter((h) => this.cleanRoof(h.plot) < 0.4).map((h) => this.step(v, h.plot)), 24),
+      ...super.pastimes(v, w),
+    ]
   }
 
   // ---- The map as it is now ------------------------------------------------
@@ -136,11 +156,11 @@ export class Diggers extends Walkers {
   }
   dug(n: number) { return this.plan.ducts[n].cells.every((_, k) => this.done.has(digKey(n, k))) }
   /** The ground around the houses, where ash is swept up. */
-  private swept(v: Valley): number[] {
+  private swept(v: Valley, level?: number): number[] {
     const out: number[] = []
     for (let i = TOP * W; i < N; i++) {
       const [x, y] = [i % W, Math.floor(i / W)]
-      if (this.foot[i] && ashy(v, i) && (v.houses.some((h) => { const p = v.plots[h.plot]; return x >= p.x - 1 && x <= p.x + 2 && y >= p.y - 1 && y <= p.y + 3 }) || v.farms.some((f) => f.opened !== null && f.cells.some((c) => c[0] === x && c[1] === y)))) out.push(i)
+      if (this.foot[i] && ashy(v, i, level) && (v.houses.some((h) => { const p = v.plots[h.plot]; return x >= p.x - 1 && x <= p.x + 2 && y >= p.y - 1 && y <= p.y + 3 }) || v.farms.some((f) => f.opened !== null && f.cells.some((c) => c[0] === x && c[1] === y)))) out.push(i)
     }
     return out
   }

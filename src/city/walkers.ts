@@ -21,6 +21,7 @@ export interface Walker extends Body {
 export type What = 'reap' | 'mason' | 'house' | 'patch' | 'path' | 'road' | 'field' | 'grave' | 'dike' | 'fill' | 'sweep' | 'clear' | 'strip' | 'dig' | 'bridge' | 'raise'
   | 'tend' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit' | 'stroll' | 'warm' | 'cut' | 'melt' | 'stack' | 'lantern' | 'open' | 'brick' | 'pane' | 'join' | 'kiln' | 'mend' | 'raft' | 'scrub' | 'plant' | 'draw' | 'water' | 'rest' | 'lost'
   | 'pave' | 'fence' | 'pry' | 'statue' | 'watering' | 'stake' | 'retake' | 'fell' | 'chop' | 'hack' | 'rid' | 'hunt' | 'raid' | 'stunned' | 'cheer'
+  | 'stoke' | 'visit' | 'pack' | 'roof' | 'dust' | 'angle' | 'bail' | 'douse'
 export interface Task extends Errand { what: What; cap?: number; /** Up a ladder, in pixels on the map. */ perch?: [number, number] }
 
 /** How much sooner some work is taken on, in tiles it's worth walking for it. */
@@ -180,7 +181,7 @@ export abstract class Walkers extends Folk<Walker> {
   /** What to do when it's dark: sit by the fire, or stay in. Only work that can't wait goes on. */
   protected night(v: Valley, w: Walker, luck: number): boolean {
     if (this.dark <= 0.6 || this.jobs.some((j) => this.urgent(j.what) && !this.taken.has(j.key))) return false
-    if (v.phase !== 'gold') { const seats = this.line(v).slice(0, 6); if (seats.length && this.task(w, 'queue', this.pick(seats, w, 'seat'), 12 + luck * 30, true)) return true }
+    if (v.phase !== 'gold') { const seats = this.line(v).slice(0, 6); if (this.evening(v, w, seats, luck)) return true }
     w.busy = 4 + luck * 8
     return true
   }

@@ -27,7 +27,7 @@ import { People } from './people-view'
 import { STORE, lakeside, potAt, shrub, storeAt, storeTiles } from './home'
 import { canalKey, clearKey, fenceKey, fieldKey, graveKey, houseKey, laneKey, patchKey, raiseKey, relayKey, roadKey, spanKey } from './keys'
 import { door, golden, rafts, type Golden } from './layout'
-import { ageOf, DAY, LASTS, LONG, SAND, depth, famished, hunger, living, night, progress, blizzard, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
+import { drowning, waterline, ageOf, DAY, LASTS, LONG, SAND, depth, famished, hunger, living, night, progress, blizzard, sickHome, snow, stormy, wet, type House, type Valley } from './sim'
 
 const PW = W * 16
 const PH = H * 16
@@ -154,6 +154,7 @@ export class View {
     if (v.rings) this.pave(v)
     this.crew.now = new Crew()
     this.crew.now.onLoss = (w: Worker, how) => this.losses.push({ x: w.x * 16, y: w.y * 16 - 3, t: 0, look: `C${how === 'dies' ? 5 : 1},${w.look}`, big: 1, how })
+    this.crew.now.refuge.onSplash = (x, y) => this.splashes.push({ x: Math.round(x), y: Math.round(y), t: 0 })
     this.crew.now.onDig = (x, y) => this.puff(x * 16 + 8, y * 16 + 14, 0.4, Math.floor(x * 31 + y * 7 + this.last))
     this.crew.now.dark = this.dark
     this.crew.now.catchUp(v, v.rings ? this.fine : null)
@@ -222,7 +223,7 @@ export class View {
     if (what === 'dug') return !v.sand?.dug.some((o) => o.hour <= Number(n) + 26 && o.cells.some((c) => this.dunes.waits(at(...c))))
     if (what === 'clogged' || what === 'runs') return v.canals.some((_, k) => this.dunes.shut(v, k) < 999) === (what === 'clogged')
     if (what === 'rubble') return this.ruin.settled
-    if (what === 'raft') return crew.lashed.size > 0
+    if (what === 'raft') return crew.refuge.lashed.size > 0
     if (what === 'ring') {
       const r = n === 'last' ? this.fine.last - 2 : Number(n)
       const all = this.fine.strips.filter((s) => (n === 'last' ? s.ring <= r : s.ring === r)).flatMap((s) => s.cells)
@@ -497,9 +498,10 @@ export class View {
     this.crew.now.workers.forEach((w, n) => {
       if (w.hidden) return
       const spot = under(w)
-      const swim = !w.aloft && !w.chore && (inLake(spot % W, Math.floor(spot / W)) || depth(v, spot) > 0.12)
-      const { x, y, up } = people.place(w, dt)
-      const art = people.art(w, n, frame, t)
+      const swim = w.aloft ? w.aloft.how === 'swim' : !w.chore && (inLake(spot % W, Math.floor(spot / W)) || depth(v, spot) > 0.12)
+      const { x, y: ground, up } = people.place(w, dt)
+      const y = ground - (w.aloft?.lift ?? 0)
+      const art = people.art(w, n, frame, t, w.aloft?.how === 'slip' && !w.working)
       people.chips(w, t, dt)
       queue.push({ y: w.aloft ? 930 + w.y : up ? Math.max(y + 16, (v.site.y + SIZE[v.site.kind][1]) * 16) : y + 15, draw: () => {
         if (swim) people.wades(art, x, y, (frame + n) % 2)
@@ -793,11 +795,8 @@ export class View {
 
   /** Water rising up the walls. */
   private sunk(v: Valley, w: Wonder, now: number) {
-    if (!v.water) return
     const [cols, rows] = SIZE[w.kind]
-    const own = v.height[at(Math.min(W - 1, w.x + (cols >> 1)), Math.min(H - 1, w.y + rows - 1))]
-    const deep = Math.max(0, Math.min(1, (v.water - own * 0.9) / 0.22)) * (w === v.site ? 0.42 : 0.55)
-    const n = Math.round(rows * deep * 4) * 4
+    const n = rows * 16 - waterline(v, w)
     if (!n) return
     const g = this.g
     const base = (w.y + rows) * 16
@@ -828,7 +827,7 @@ export class View {
     if (v.phase === 'gold' && v.rings <= 14) this.lamp(left + w * 8, top - 6, 56, 0.9)
     if (v.phase === 'gold') put(v.rings > 14 ? 'C1,11' : `A${frame},20`, left + (w * 16) / 2 - 8, top - 12)
     // Rafts, each there from the moment somebody has lashed it on. Later ones carry a fire or a hut.
-    const { lashed } = this.crew.now
+    const { lashed } = this.crew.now.refuge
     if (lashed.size) rafts(v.site).forEach(([a, b], n) => {
       if (!lashed.has(n)) return
       const [x, y] = [a * 16, b * 16]
@@ -838,9 +837,27 @@ export class View {
       else if (n % 7 === 3 && grown > 2) queue.push({ y: 929 + b, draw: () => g.drawImage(pic(`A${frame},19`), x, y - 2) })
       if (n % 5 !== 2 && n % 7 === 3 && grown > 2) this.lamp(x + 8, y + 4, 52, 1)
     })
-    void now
-    void top
-    void left
+    if (drowning(v)) this.refuge(v, queue, frame, now / 1000)
+  }
+
+  /** What the last of them have with them on the pyramid: their bundles, the wood they've hauled in, the fire at the top, and a little raft. */
+  private refuge(v: Valley, queue: Queue, frame: number, t: number) {
+    const g = this.g
+    const { bundles, drift, wood, fuel, skiff } = this.crew.now.refuge
+    const [left, top] = [v.site.x * 16, v.site.y * 16]
+    const thing = (name: string, x: number, y: number, size: number, z = 930 + y / 16) => queue.push({ y: z, draw: () => g.drawImage(pic(name), Math.round(x), Math.round(y), size, size) })
+    for (const b of bundles) thing(b.side % 2 ? '=crate' : '=sack', b.x * 16 + 2, b.y * 16 + 1, 12, 929.9 + b.y)
+    for (let k = 0; k < wood; k++) thing('T8,28', left + 60 + (k % 4) * 5 - (k >> 2) * 2, top + 29 - (k >> 2) * 4, 10, 929 + v.site.y)
+    drift.forEach((o, k) => {
+      const y = o.y * 16 + 4 + Math.round(Math.sin(t * 1.4 + k * 2))
+      queue.push({ y: 905 + o.y, draw: () => { g.drawImage(pic('T8,28'), Math.round(o.x * 16), y, 14, 14); g.fillStyle = 'rgba(249,245,239,.6)'; g.fillRect(Math.round(o.x * 16) - 1, y + 12, 15, 1) } })
+    })
+    if (skiff) thing('T4,26', skiff.x * 16, skiff.y * 16 + 3 + Math.round(Math.sin(t * 1.2)), 16, 920)
+    if (fuel > 0) {
+      const size = fuel > 0.6 ? 16 : fuel > 0.25 ? 12 : 8
+      thing(`A${frame},19`, left + 64 - size / 2, top + 7 - size, size, 925)
+      this.lamp(left + 64, top, 24 + fuel * 40, 0.5 + fuel * 0.5)
+    }
   }
 
   /** The store: a wooden floor with as many sacks and baskets on it as there's food for. */

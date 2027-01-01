@@ -1,9 +1,10 @@
+import type { Pastime } from './pastimes'
 import { noise } from './rng'
 import { H, TOP, W, at, ring, type Cell, HOUSE, N, SIDES, cellOf } from './land'
 import { doorOf, lotOf } from './golden'
 import { raging } from './blaze'
 import type { Ways } from './brigade'
-import { Folk, PACE, cellsWhere, lookOf, nearest, under, type Body, type Errand } from './folk'
+import { Folk, PACE, cellsWhere, lookOf, farFrom, nearest, under, type Body, type Errand } from './folk'
 import { fieldKey, graveKey, houseKey, patchKey, tornKey } from './keys'
 import { alarmed, front, mist, rough, spoutAt } from './perils'
 import { bared, blow, ebbing, galing, lifts, planOf, plucked } from './sea'
@@ -21,6 +22,8 @@ export interface Sailor extends Body {
   /** How each step of the path is made. */
   how: Way[]
   job: Task | null
+  /** The boat they're dragging along. */
+  tow?: Boat
   boat: Boat | null
   swims: boolean
   /** Can't find the way home in the fog. */
@@ -34,7 +37,7 @@ export interface Sailor extends Body {
   dips?: number
 }
 type Way = 'foot' | 'boat' | 'swim'
-type What = 'reap' | 'mason' | 'plank' | 'house' | 'patch' | 'field' | 'grave' | 'boat' | 'weave' | 'soil' | 'plant' | 'span' | 'raise' | 'strip' | 'lift' | 'pull' | 'cut' | 'stack' | 'tend' | 'fish' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit' | 'stroll' | 'beacon' | 'glean' | 'swim' | 'salvage' | 'stash' | 'scrap'
+type What = 'reap' | 'mason' | 'plank' | 'house' | 'patch' | 'field' | 'grave' | 'boat' | 'weave' | 'soil' | 'plant' | 'span' | 'raise' | 'strip' | 'lift' | 'pull' | 'cut' | 'stack' | 'tend' | 'fish' | 'gather' | 'store' | 'fetch' | 'eat' | 'pick' | 'queue' | 'sit' | 'stroll' | 'beacon' | 'glean' | 'swim' | 'salvage' | 'stash' | 'scrap' | 'stoke' | 'visit' | 'pack' | 'drag' | 'launch' | 'grub'
 /** A tree trunk, adrift from somewhere. */
 export interface Drift { x: number; y: number; id: number; /** Whoever is on their way to it. */ who: number | null }
 interface Task extends Errand { what: What }
@@ -160,6 +163,27 @@ export class Sailors extends Folk<Sailor> {
       const far = Math.hypot(x - b.x, y - b.y)
       const pace = dt * (b.thrown ? 5 : 1.2)
       if (far <= pace) { [b.x, b.y] = b.to; b.to = undefined; b.thrown = false } else { b.x += ((x - b.x) / far) * pace; b.y += ((y - b.y) / far) * pace }
+    }
+  }
+  /** The sea is going, and the boats won't be any use where they lie. They're dragged down to what's left of it. */
+  protected pastimes(v: Valley, w: Sailor): Pastime[] {
+    const out = super.pastimes(v, w)
+    if (w.ill) return out
+    const beds = this.beds.filter((c) => farFrom(w, c) < 14)
+    // What's buried in the mud is worth digging for too.
+    const mud = ebbing(v) ? cellsWhere((i, x, y) => this.foot[i] === 1 && !this.planks.has(i) && bared(v, i) && farFrom(w, [x, y]) < 8) : []
+    const pools = cellsWhere((i) => this.float[i] === 1 && !this.boats.some((b) => under(b) === i))
+    const stuck = pools.length ? this.boats.filter((b) => b.aground && b.who === null && !b.to && !this.workers.some((o) => o.tow === b)) : []
+    return [this.spell(w, 'glean', 3, beds, 50), this.spell(w, 'grub', 6, mud, 24), ...(stuck.length ? [{ what: 'drag', most: 2, go: () => { const b = nearest(stuck.map((o): Cell => [o.x, o.y]), w); return this.task(w, 'drag', [Math.round(b[0]), Math.round(b[1])], 2) } }] : []), ...out]
+  }
+  /** Whoever has hold of a boat pulls it along behind them. */
+  private towing() {
+    for (const w of this.workers) {
+      const b = w.tow
+      if (!b) continue
+      if (w.job?.what !== 'launch' || w.hidden) { w.tow = undefined; continue }
+      const far = Math.hypot(w.x - b.x, w.y - b.y)
+      if (far > 0.9) { b.x += ((w.x - b.x) / far) * (far - 0.9); b.y += ((w.y - b.y) / far) * (far - 0.9) }
     }
   }
   /** Can somebody step into a boat here? */
@@ -430,7 +454,7 @@ export class Sailors extends Folk<Sailor> {
   }
   private choose(v: Valley, w: Sailor, luck: number) {
     if (this.dark > 0.6) {
-      if (v.phase !== 'gold') { const seats = this.line().slice(0, 6); if (seats.length && this.task(w, 'queue', this.pick(seats, w, 'seat'), 12 + luck * 30, true)) return }
+      if (v.phase !== 'gold') { const seats = this.line().slice(0, 6); if (this.evening(v, w, seats, luck)) return }
       w.busy = 4 + luck * 8
       return
     }
@@ -447,7 +471,7 @@ export class Sailors extends Folk<Sailor> {
       else if (!this.peril(w) && !this.workers.some((o) => o !== w && this.rafting(o) && Math.hypot(o.x - w.x, o.y - w.y) < 5) && this.raft(w)) return
     }
     // The sea bed lies bare, with fish all over it. Nobody asks why.
-    if (v.sea!.wave && !w.ill && !alarmed(v) && this.beds.length && luck < 0.8) { const [x, y] = this.pick(this.beds, w, 'bed'); if (Math.hypot(x - w.x, y - w.y) < 12 && this.task(w, 'glean', [x, y], 0.8, true)) return }
+    if (ebbing(v) && !w.ill && !alarmed(v) && this.beds.length && luck < 0.8) { const [x, y] = this.pick(this.beds, w, 'bed'); if (Math.hypot(x - w.x, y - w.y) < 12 && this.task(w, 'glean', [x, y], 0.8, true)) return }
     if (this.scrape(v, w, luck)) return
     // Stone comes by boat, from the foot of the mountains.
     if (hauling(v) && this.fair(v) && snow(v) < 0.4 && this.cart(w, this.plan.quarry, Math.min(6, Math.ceil(living(v).length / 14)))) return
@@ -560,11 +584,12 @@ export class Sailors extends Folk<Sailor> {
 
   protected look(v: Valley) {
     if (this.changed || v.blaze || ebbing(v) || rough(v) || galing(v) || v.fell === null || this.sank !== v.fell || this.torn !== v.sea!.planks.length) { this.survey(v); this.changed = false; this.torn = v.sea!.planks.length }
+    this.beds = ebbing(v) && !alarmed(v) ? cellsWhere((i) => this.foot[i] === 1 && !this.planks.has(i) && !this.gleaned.has(i) && bared(v, i) && stranded(v, i)) : []
     this.jobs = v.empty === null && v.phase !== 'after' ? [...this.wanted(v), ...this.launch(v)] : []
   }
   protected falling(v: Valley) { return (x: number, y: number) => struck(v.old!, x, y) }
   protected seasons(v: Valley, dt: number) { this.weather(v); super.seasons(v, dt) }
-  protected drift(v: Valley, dt: number) { this.current(v, dt); this.haulOut(v, dt) }
+  protected drift(v: Valley, dt: number) { this.current(v, dt); this.haulOut(v, dt); this.towing() }
   // ---- Fog, waterspouts and the great wave ---------------------------------
   /** Tiles the wave or the waterspout has been seen to reach. */
   hits = new Set<number>()
@@ -622,7 +647,7 @@ export class Sailors extends Folk<Sailor> {
       }
       if (v.hour > s.fog.to) for (const w of this.workers) if (w.lost && here(v, w.who)) { w.lost = false; this.drop(w) }
     } else { this.gave.clear(); this.strayed = false }
-    if (!rough(v)) { this.hits.clear(); this.gleaned.clear(); this.beds = []; this.swept = 0; return }
+    if (!rough(v)) { this.hits.clear(); this.swept = 0; if (!s.dry) this.gleaned.clear(); return }
     const c = spoutAt(v, this.soft)
     const f = front(v, this.soft)
     const wide = this.hits.size
@@ -636,7 +661,6 @@ export class Sailors extends Folk<Sailor> {
     if (this.hits.size !== wide) this.survey(v)
     if (s.wave) {
       for (const o of s.wave.swept.slice(this.swept)) { const p = v.plots[o.plot]; if (!this.passed(v, p.x + 1)) break; this.swept++; if (!this.workers.some((w) => w.who === o.id && !w.hidden)) this.onSwept(o.id, p.x + 0.5, p.y + 1.2) }
-      if (!alarmed(v)) { this.beds = []; for (let i = TOP * W; i < N; i++) if (this.foot[i] && !this.planks.has(i) && bared(v, i) && !this.gleaned.has(i) && stranded(s.wave.from, i)) this.beds.push([i % W, Math.floor(i / W)]) }
     }
     // Boats in its way are thrown about.
     for (const b of this.boats) {
@@ -820,6 +844,22 @@ export class Sailors extends Folk<Sailor> {
   protected finished(_v: Valley, w: Sailor, j: Task) {
     switch (j.what) {
       case 'house': if (!this.done.has(j.key) && !this.foot[under(w)]) { this.drop(w); return false } break
+      case 'drag': {
+        const b = this.boats.find((o) => o.aground && o.who === null && !o.to && farFrom(w, [o.x, o.y]) < 2)
+        const pools = cellsWhere((i) => this.float[i] === 1 && !this.boats.some((o) => under(o) === i))
+        this.letGo(w)
+        w.job = null
+        w.working = false
+        if (b && pools.length && this.task(w, 'launch', nearest(pools, w), 2)) { w.tow = b; return false }
+        return
+      }
+      case 'launch': {
+        const b = w.tow
+        const pool = b && cellsWhere((i) => this.float[i] === 1).filter((c) => farFrom(w, c) < 1.6)[0]
+        if (pool) { [b.x, b.y] = pool; this.onSplash(pool[0], pool[1], true) }
+        w.tow = undefined
+        break
+      }
       case 'glean': this.gleaned.add(at(j.x, j.y)); w.load = 'in'; w.sacks = 1; break
       case 'salvage': { const o = this.drifts.find((d) => d.who === w.who); if (o) { this.drifts = this.drifts.filter((d) => d !== o); w.load = 'log' } break }
       case 'stash': w.load = undefined; this.woodfolk.stock = Math.min(STACK, this.woodfolk.stock + 3); break
@@ -833,4 +873,4 @@ const BACK = new Int16Array(N * 2)
 const OPEN = new Int16Array(N * 2)
 const here = (v: Valley, id: number) => living(v).some((p) => p.id === id)
 /** Does a fish lie here when the sea draws back? */
-export const stranded = (from: number, i: number) => noise(from, 'fish', i) < 0.2
+export const stranded = (v: Valley, i: number) => noise(v.sea!.wave?.from ?? v.seed, 'fish', i) < 0.2

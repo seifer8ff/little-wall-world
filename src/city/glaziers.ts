@@ -429,7 +429,7 @@ export class Glaziers extends Walkers {
       // Onto the rafts, before the water gets there.
       const dry = this.rafts.filter((_, k) => this.done.has(raftKey(k)))
       if (this.work(v, w)) return
-      if (dry.length && this.task(w, 'queue', this.pick(dry, w, 'raft'), 8 + luck * 20, true)) return
+      if (this.pass(w, [this.spell(w, 'queue', 99, dry, 18), this.spell(w, 'angle', 4, dry, 30), this.spell(w, 'bail', 4, dry, 14), this.spell(w, 'stroll', 5, dry, 4)])) return
       w.busy = 2
       return
     }

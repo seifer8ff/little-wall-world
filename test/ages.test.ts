@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { fromText, toText } from '../src/city/real'
 import { stateOf } from '../src/city/side'
 import { DAY, TROUBLE, living, over, step, threat } from '../src/city/sim'
-import { AGES, run } from './ages'
+import { AGES, crewOf, run } from './ages'
 
 /** Each button for trouble on the page, and the ages it's there for. */
 const buttons = [...readFileSync('index.html', 'utf8').matchAll(/data-trouble="(\w+)"(?: data-only="([\w ]+)")?/g)].map(([, id, only]) => ({ id, only: only?.split(' ') }))
@@ -32,4 +32,22 @@ describe('in every age', () => {
       }
     }, 120_000)
   }
+})
+
+describe('waiting for the end of an age', () => {
+  for (const age of Object.keys(AGES) as (keyof typeof AGES)[]) it(`nobody in the age of ${age} just stands there`, () => {
+    const v = run(AGES[age](2), (o) => o.phase === 'after')
+    const crew = crewOf(v)
+    crew.slow = 202
+    let [idle, all] = [0, 0]
+    // An hour on the wall, looked at now and then.
+    for (let n = 0, part = 0; n < 7200; n++) {
+      for (part += 0.5 / 225; part >= 1; part--) step(v)
+      crew.update(v, 0.5)
+      if (n % 20) continue
+      for (const w of crew.workers) if (!w.hidden) { all++; if (!w.path.length && !w.working && !w.chore && !w.timber) idle++ }
+    }
+    expect(all).toBeGreaterThan(0)
+    expect(idle / all).toBeLessThan(0.1)
+  }, 60_000)
 })

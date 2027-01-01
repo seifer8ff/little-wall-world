@@ -1,3 +1,4 @@
+import { pole as stick, rod } from './tools'
 import { hash, noise } from './rng'
 import { H, SIZE, TOP, W, at, N } from './land'
 import { canvas, pic, type Pic } from './art'
@@ -354,14 +355,14 @@ export class SnowView {
     const g = this.view.g
     const [X, Y] = [Math.round(x), Math.round(y)]
     const put = (col: string, a: number, b: number, p: number, q: number) => { g.fillStyle = col; g.fillRect(X + a, Y + b, p, q) }
-    const pole = (a: number, b: number, p: number, q: number, col = 'rgb(120,78,52)') => { const n = Math.max(Math.abs(p - a), Math.abs(q - b)); for (let k = 0; k <= n; k++) put(col, Math.round(a + ((p - a) * k) / n), Math.round(b + ((q - b) * k) / n), 1, 1) }
+    const pole = (...to: [number, number, number, number]) => stick(g, X, Y, ...to)
     queue.push({ y: y + 16.4, draw: () => {
       if (c.what === 'shovel' || c.what === 'dump') {
         const up = c.what === 'dump' ? !c.there || c.left > 0.4 : c.there && Math.floor(t * 1.6 + w.who) % 2 === 1
         if (up) { pole(11, 11, 1, 4); put('rgb(74,78,104)', -4, 1, 7, 4); put('rgb(255,255,255)', -4, -2, 7, 3); put(rgb(WHITE[1]), -3, -3, 4, 1) } else { pole(11, 7, 3, 14); put('rgb(74,78,104)', -3, 13, 6, 4) }
       } else if (c.what === 'light' && !c.there && !this.view.hands(this.view.valley!).woodfolk.empty(w)) g.drawImage(pic('T8,28'), X + 2, Y - 8, 12, 12)
       else if (c.what === 'fir' && !c.there) { g.save(); g.translate(X + 8, Y - 2); g.rotate(-Math.PI / 2); g.drawImage(pic('T4,20'), -14, -14, 28, 28); g.restore() } else if (c.what === 'hang') { put(INK, 12, c.there ? -4 : 6, 5, 6); put(rgb(LAMPS[w.who % 5]), 13, c.there ? -3 : 7, 3, 4) } else if (c.what === 'skate') { put('rgb(255,255,255)', 3, 16, 5, 1); put('rgb(255,255,255)', 9, 16, 5, 1) } else if (c.what === 'fish') {
-        if (w.working) { pole(4, 8, -5, 1); pole(-5, 1, -5, 12, 'rgba(255,255,255,.9)'); g.drawImage(pic('=pail'), X + 13, Y + 7, 9, 9) } else pole(11, 12, 15, 0)
+        if (w.working) rod(g, X, Y); else pole(11, 12, 15, 0)
       }
     } })
   }

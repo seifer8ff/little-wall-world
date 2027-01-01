@@ -132,7 +132,7 @@ describe('the people of the age of water', () => {
         for (const w of c.workers) {
           if (w.hidden) continue
           const p = was.get(w)
-          if (p) expect(Math.hypot(w.x - p[0], w.y - p[1]), `seed ${seed}`).toBeLessThan(w.tossed ? 1 : 0.6)
+          if (p) expect(Math.hypot(w.x - p[0], w.y - p[1]), `seed ${seed}`).toBeLessThan(w.tossed || w.whirled !== undefined ? 1 : 0.6)
           was.set(w, [w.x, w.y])
           all++
           if (w.swims) swim++

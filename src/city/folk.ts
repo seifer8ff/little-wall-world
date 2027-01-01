@@ -1,4 +1,5 @@
 import { noise } from './rng'
+import { pass, type Pastime } from './pastimes'
 import { H, TOP, W, at, ring, type Cell, N, SIDES, cellOf } from './land'
 import { Brigade, type Hand, type Ways } from './brigade'
 import { STORE, abed, stores } from './home'
@@ -26,6 +27,8 @@ export interface Body extends Hand {
   sacks?: number
   /** Leaving this place for good. */
   going?: boolean
+  /** How they last passed the time. */
+  lately?: string
 }
 export interface Errand {
   /** Empty for whatever isn't work that has been decided on. */
@@ -382,8 +385,40 @@ export abstract class Folk<T extends Body> {
       w.job = null
       w.working = false
     }
-    if (this.idle(v)) w.busy = 3 + noise('wait', w.who, this.clock) * 5
-    else if (!w.leaving) this.next(v, w)
+    if (w.leaving) return
+    if (this.idle(v)) { if (!this.larder(v, w) && !this.pass(w, this.pastimes(v, w))) w.busy = 3 + noise('wait', w.who, this.clock) * 5 } else this.next(v, w)
+  }
+
+  // ---- Passing the time --------------------------------------------------------
+  protected pass(w: T, list: Pastime[]) { return pass(w, this.workers, list, this.clock) }
+  /** Something done for a while at any one of these places. */
+  protected spell(w: T, what: string, most: number, cells: Cell[], takes: number): Pastime {
+    const long = this.slow > 1 ? takes * (0.7 + noise('spell', this.clock, w.who) * 0.6) : Math.min(2, takes / 6)
+    return { what, most, go: () => cells.length > 0 && this.task(w, what as Work<T>['what'], this.pick(cells, w, what), long, true) }
+  }
+  /** What there is to do in any age while it ends. Each age adds its own. */
+  protected pastimes(v: Valley, w: T): Pastime[] {
+    const doors = this.doors(v)
+    const some = Math.ceil(this.workers.length / 3)
+    const near = this.workers.filter((o) => o !== w && !o.hidden && o.job && !o.job.key && /^(sit|pack)$/.test(o.lately ?? '') && !o.path.length).map((o): Cell => [clampX(Math.round(o.x) + (o.who % 2 ? 1 : -1)), Math.round(o.y)])
+    return [
+      this.spell(w, 'sit', Math.ceil(some / 2), [this.stoop(v, w)], 22),
+      this.spell(w, 'stroll', some, doors, 5),
+      this.spell(w, 'visit', some, near, 14),
+      // Whatever they own goes into a bundle, and whatever food is left is shared out.
+      this.spell(w, 'pack', some, doors, 24),
+      ...(this.stock > 0 && !w.ill ? [this.spell(w, 'fetch', 2, [this.front(v, w)].filter((c) => c !== null), 2)] : []),
+    ]
+  }
+  /** An evening by the fire. Most of them sit there, but now and then somebody gets up. */
+  protected evening(v: Valley, w: T, seats: Cell[], luck: number): boolean {
+    const settle = { what: 'queue', most: 99, go: () => this.task(w, 'queue', this.pick(seats, w, 'seat'), 12 + luck * 30, true) }
+    return seats.length > 0 && (this.pass(w, [
+      settle,
+      this.spell(w, 'stoke', 1, seats, 6),
+      this.spell(w, 'stroll', 3, this.doors(v), 7),
+      this.spell(w, 'visit', 2, [this.stoop(v, w)], 12),
+    ]) || settle.go())
   }
 
   // ---- Everyday life ----------------------------------------------------------
@@ -461,11 +496,12 @@ export abstract class Folk<T extends Body> {
 
   /** Food is carried to the store as it comes in, and home again as it's eaten. */
   protected larder(v: Valley, w: T): boolean {
-    if (w.ill || w.leaving || !v.houses.length || !this.feeds(v)) return false
+    if (w.ill || w.leaving || !v.houses.length) return false
     const front = this.front(v, w)
     if (!front) return false
     if (w.load === 'in') return this.task(w, 'store', front, 0.4)
     if (w.load === 'home') return this.task(w, 'eat', this.table(v, w), 0.3)
+    if (!this.feeds(v)) return false
     const want = stores(v)
     const count = (some: (o: T) => boolean) => this.workers.reduce((n, o) => n + (o !== w && some(o) ? 1 : 0), 0)
     const coming = count((o) => o.job?.what === 'gather' || o.job?.what === 'fish' || o.load === 'in')

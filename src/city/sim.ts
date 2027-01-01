@@ -2,7 +2,7 @@ import { hash, noise, span } from './rng'
 import { tread, type Trail } from './trails'
 import type { Store } from './hearth'
 import { fell, timber, type Wood } from './wood'
-import { H, TOP, W, at, heights, type Cell, type Field, type Plot, HOUSE } from './land'
+import { SIZE, H, TOP, W, at, heights, type Cell, type Field, type Plot, HOUSE } from './land'
 import { BRISK, blow, castaways, deck, gale, galing, leave, newSea, parting, regarden, storm, trials, wreck, type Sea } from './sea'
 import { struck } from './sea-plan'
 import { ashen, ashfall, breakout, buildable, bursting, dim, geyser, glow, newMagma, quake, redraw, shards, stir, stragglers, volley, wander, watery, type Magma } from './magma'
@@ -341,6 +341,15 @@ export function depth(v: Valley, i: number): number {
   const flood = v.water > 0 ? (v.water - v.height[i]) / 0.13 : 0
   const high = strength(v, v.high)
   return Math.max(0, flood, high ? (1.05 + high * (v.reach - 1.05) - edge(i)) / 0.9 : 0)
+}
+/** Is the first age ending under water? */
+export const drowning = (v: Valley) => v.phase === 'flood' || v.phase === 'after'
+/** How far down a wonder's picture the water has come up to, in pixels. */
+export function waterline(v: Valley, w: Valley['site']): number {
+  const [cols, rows] = SIZE[w.kind]
+  const own = v.height[at(Math.min(W - 1, w.x + (cols >> 1)), Math.min(H - 1, w.y + rows - 1))]
+  const deep = v.water ? Math.max(0, Math.min(1, (v.water - own * 0.9) / 0.22)) * (w === v.site ? 0.42 : 0.55) : 0
+  return rows * 16 - Math.round(rows * deep * 4) * 4
 }
 export const sickHome = (v: Valley, h: House | undefined) => !!h && h.sick !== undefined && v.hour < h.sick
 export function isSick(v: Valley, p: Person) { return sickHome(v, v.houses.find((h) => h.plot === p.home)) }

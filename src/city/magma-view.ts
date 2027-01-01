@@ -228,8 +228,10 @@ export class MagmaView extends LandView<Diggers> {
     for (let i = FOOT * W; i < N; i++) {
       const [x, y] = [i % W, Math.floor(i / W)]
       const sea = smooth('bed', x, y, 5) * 0.75 + noise('bd', x, y) * 0.25 < bed
-      const ash = (level > 0 && ashy(v, i, level) && !(m.ash && crew.has(sweepKey(m.ash.from, i)))) || (drift > 0 && ashy(v, i, drift * 1.15))
-      const gritty = Math.round(Math.max(m.ash && crew.has(sweepKey(m.ash.from, i)) ? level * 0.12 : level, drift) * 12) / 12
+      const swept = m.ash && crew.has(sweepKey(m.ash.from, i))
+      const fell = drift && drift * (1 - crew.clean(i) * 0.85)
+      const ash = (level > 0 && ashy(v, i, level) && !swept) || (fell > 0 && ashy(v, i, fell * 1.15))
+      const gritty = Math.round(Math.max(swept ? level * 0.12 : level, fell) * 12) / 12
       const key = `${sea ? 's' : 'r'}${gritty || ''}|${word[i]}${this.husk.length && husks < 26 ? `u${husks}` : ''}`
       if (key !== this.keys[i]) { this.keys[i] = key; any = true; this.tile(x, y, sea, gritty, flows.get(i) ?? [], soil, steps, moss, crack, husks, dark) }
       this.mark(v, i, ash)
@@ -488,7 +490,7 @@ export class MagmaView extends LandView<Diggers> {
       this.view.lamp(x + 16, y + 14, 80, 1)
       for (const [a, b, z, k] of [[-4, -14, 22, 18], [12, -18, 24, 18], [3, -22, 22, 20], [-5, 8, 18, 18], [18, 7, 18, 18]]) queue.push({ y: y + 32.5, draw: () => { const tall = z * (0.86 + 0.14 * Math.sin(t * 1.7 + a)); g.drawImage(pic(`A${Math.floor(t * 3.2 + a / 5 + 9) % 2},${k}`), x + a, Math.round(y + b + z - tall), z, Math.round(tall)) } })
     }
-    const ash = Math.max(dusted(v), this.gloom * 0.9)
+    const ash = Math.max(dusted(v), this.gloom * 0.9) * (1 - this.crew.cleanRoof(h.plot))
     if (ash > 0.15 && snow(v) < 0.3) queue.push({ y: y + 31.6, draw: () => { g.fillStyle = `rgba(150,146,158,${Math.min(0.8, ash)})`; for (let k = 0; k < 13; k++) g.fillRect(x + 3 + k * 2, y + 5 + Math.floor(noise('ra', h.plot, k) * 4) * 2 - (k > 3 && k < 10 ? 4 : 0), 2, 2 + (k % 2)) } })
   }
   private bridges(v: Valley, g: CanvasRenderingContext2D) {

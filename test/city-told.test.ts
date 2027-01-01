@@ -3,7 +3,7 @@ import { H, TOP, W, at, inLake } from '../src/city/land'
 import { Crew } from '../src/city/crew'
 import { fieldKey, graveKey, houseKey } from '../src/city/keys'
 import { golden } from '../src/city/layout'
-import { DAY, TROUBLE, depth, living, newValley, over, step, threat, wet, type Valley } from '../src/city/sim'
+import { DAY, TROUBLE, depth, living, newValley, over, step, threat, wet, type Valley, waterline } from '../src/city/sim'
 import { run, seedsTo } from './ages'
 
 const seeds = seedsTo(40)
@@ -89,15 +89,17 @@ describe('what is told', () => {
           // Nobody jumps from one place to another.
           if (p && !w.hidden) expect(Math.hypot(w.x - p[0], w.y - p[1]), `seed ${seed}`).toBeLessThan(0.6)
           was.set(w.who, [w.x, w.y])
-          // The water reaches 58% of the way down from the top.
-          if (w.aloft && w.raft === undefined && !w.path.length) expect(w.y - v.site.y, `seed ${seed}`).toBeLessThan(4)
+          // Nobody stands in the water, unless they've just slid into it, or there's a raft under them.
+          if (w.aloft && w.working && !w.aloft.how && crew.refuge.lashed.size === 0) expect((w.y - v.site.y) * 16 + 12, `seed ${seed}`).toBeLessThan(waterline(v, v.site) + 3)
         }
         up = Math.max(up, crew.workers.filter((w) => w.aloft).length)
       }
       expect(v.saved.length).toBe(16)
       expect(up, `seed ${seed}`).toBe(16)
       expect(living(v).length).toBe(16)
-      expect(crew.lashed.size, `seed ${seed}`).toBeGreaterThan(9)
+      expect(crew.refuge.lashed.size, `seed ${seed}`).toBeGreaterThan(9)
+      expect(crew.refuge.slips, `seed ${seed}`).toBeGreaterThan(0)
+      expect(crew.refuge.skiff, `seed ${seed}`).not.toBeNull()
     }
   }, 240_000)
 

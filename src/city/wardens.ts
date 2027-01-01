@@ -527,7 +527,11 @@ export class Wardens extends Walkers {
   /** They watch it burn, from a safe way off, or look at what's left of the lake. */
   private watch(v: Valley, w: Walker, luck: number) {
     const { heart } = this.plan
-    if (v.wild!.end === 'fire') { if (this.around(w, [heart[0], heart[1]], 7 + (w.who % 3), 'cheer', 6 + luck * 14)) return } else {
+    if (v.wild!.end === 'fire') { 
+      // Some of them cheer, and the rest see that no spark takes a house.
+      const cheer = { what: 'cheer', most: Math.ceil(this.workers.length * 0.35), go: () => this.around(w, [heart[0], heart[1]], 7 + (w.who % 3), 'cheer', 6 + luck * 14) }
+      if (this.larder(v, w) || this.pass(w, [cheer, this.spell(w, 'douse', Math.ceil(this.workers.length / 5), this.doors(v), 9), ...this.pastimes(v, w).filter((p) => p.what !== 'pack')])) return
+    } else {
       const banks = Array.from({ length: N }, (_, i) => i).filter((i) => this.foot[i] && SIDES.some(([a, b]) => { const [x, y] = [(i % W) + a, Math.floor(i / W) + b]; return x >= 0 && x < W && y >= TOP && y < H && this.pool[at(x, y)] }))
       if (banks.length && luck < 0.7) { const i = this.pick(banks, w, 'bank'); if (this.task(w, 'draw', [i % W, Math.floor(i / W)], 2 + luck * 4, true)) return }
     }

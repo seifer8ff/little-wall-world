@@ -1,6 +1,7 @@
 import { W, type Cell } from './land'
 import { pic } from './art'
 import { under, type Body } from './folk'
+import { TOOLS } from './tools'
 import type { Queue } from './land-view'
 import type { Valley } from './sim'
 import type { View } from './view'
@@ -13,11 +14,11 @@ const BRING: Record<string, string> = {
   lay: STONE, brick: STONE, kiln: STONE, dike: STONE, fill: STONE, mason: STONE, pane: GLASS, mend: GLASS,
   field: '=sack', plant: '=sack', soil: '=sack', lantern: '=sack', scrub: '=pail',
 }
-const LOADS: Record<string, string> = { pail: '=pail', stone: 'T0,30@BgbhIW', sand: 'T2,3', glass: GLASS, log: WOOD }
+const LOADS: Record<string, string> = { pail: '=pail', stone: 'T0,30@BgbhIW', sand: 'T2,3', fish: '=fish', glass: GLASS, log: WOOD }
 /** Nobody swings a tool at these. */
-const REST = /^(stack|queue|stroll|lantern|sit)$/
+const REST = /^(stack|queue|stroll|lantern|sit|visit|look|hop|warm)$/
 /** Work without an end that is still hard work. */
-const HARD = /^(cut|tend|mason|mine|dump)$/
+const HARD = /^(cut|tend|mason|mine|dump|lash|haul|bail|roof|dust|mop|chop|pack|stoke|cook|douse|drag|launch|grub)$/
 const GREEN = '@SZWZBZOZYZRzrzbzkz'
 
 /** People, drawn the same way in every age. Each age only adds what's its own. */
@@ -30,9 +31,11 @@ export class People {
   slope: { rise: number; at: (up: number) => [number, number] } | null = null
   /** How high up the ramp each carrier is, in pixels. */
   private readonly climbers = new Map<number, number>()
+  private time = 0
   constructor(private view: View) {}
 
   art(w: Body, n: number, frame: number, t: number, tossed = false) {
+    this.time = t
     const beat = (frame + n) % 2
     const what = w.job?.what ?? ''
     // Some work is done on the move.
@@ -70,6 +73,7 @@ export class People {
     const what = w.job?.what ?? ''
     const way = w.path.length && !w.working && what !== w.load && !woodfolk.empty(w)
     const thing = (w.load && LOADS[w.load]) || (way && BRING[what]) || (w.going && '=sack')
+    if (w.working) TOOLS[what]?.(g, X, Y, Math.floor(this.time * 1.6 + w.who) % 2)
     if (thing) g.drawImage(pic(thing), X + 3, Y - 7, 11, 11)
     const sacks = w.sacks ?? 1
     if (w.load === 'in' || w.load === 'home') for (let k = 0; k < sacks; k++) g.drawImage(pic(w.load === 'in' ? '=crate' : '=sack'), X + 2 + [0, -4, 4][k], Y - 9 - (!k && sacks > 1 ? 5 : 0), 12, 12)

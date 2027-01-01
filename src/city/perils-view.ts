@@ -68,14 +68,14 @@ export class Spectacle {
         this.bellies++
       }
     }
-    if (s.wave) {
+    if (s.wave || s.dry) {
       this.bare = 0
       const f = front(v, crew.soft)
       const beds = new Set(v.farms.flatMap((o) => (o.opened === null ? [] : o.cells.map((c) => at(...c)))))
       for (let i = TOP * W; i < W * H; i++) {
         if (!bared(v, i)) continue
         this.bare++
-        if (crew.planks.has(i) || beds.has(i) || crew.gleaned.has(i) || !stranded(s.wave.from, i) || (f !== null && Math.abs((i % W) - f) < 1)) continue
+        if (crew.planks.has(i) || beds.has(i) || crew.gleaned.has(i) || !stranded(v, i) || (f !== null && Math.abs((i % W) - f) < 1)) continue
         const n = hash('flop', i)
         // They flop about, now and then.
         const flop = Math.max(0, Math.sin(t * 5 + n)) * (Math.sin(t * 0.7 + n) > 0.2 ? 5 : 0)
