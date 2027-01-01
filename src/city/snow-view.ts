@@ -5,6 +5,7 @@ import { canvas, pic, type Pic } from './art'
 import { flames } from './blaze'
 import type { Hand } from './brigade'
 import { GH, GW, PH, PW, mix, pack, smooth, type Queue, type RGB } from './land-view'
+import { LINE } from './sea-plan'
 import { shoe } from './prints'
 import type { Valley } from './sim'
 import { LANTERNS, type Kid, type Snowman } from './snowfolk'
@@ -30,6 +31,8 @@ const COATS: RGB[] = [[206, 66, 66], [232, 160, 60], [84, 150, 84], [90, 96, 190
 const LAMPS: RGB[] = [[255, 208, 96], [250, 120, 110], [130, 226, 240], [190, 240, 130], [250, 160, 220]]
 /** Where lanterns hang on the tree, from its foot, lowest last. */
 const HUNG = [[-4, -36], [5, -33], [-9, -25], [1, -27], [9, -22], [-13, -14], [-4, -16], [5, -14], [12, -14]]
+/** How far down a wonder's picture it meets the ground, or the ice. */
+const footOf = (v: Valley, o: Valley['site']) => (v.sea && o === v.standing[0] ? LINE : SIZE[o.kind][1] * 16)
 const rgb = (c: RGB) => `rgb(${c.map(Math.round).join()})`
 /** Tiles redrawn in one frame at most, so that a slow tablet never stalls. */
 const BUDGET = 70
@@ -114,7 +117,7 @@ export class SnowView {
       if (key === this.keys[i]) continue
       this.keys[i] = key
       left--
-      this.tile(x, y, kind, deep, bare, piles, [...fires.keys()], wonder, v.stones, shelf ? (v.sea ? 2 : 1) : 0, hot)
+      this.tile(x, y, kind, deep, bare, piles, [...fires.keys()], wonder.map((o) => [o.x, o.y, o.x + SIZE[o.kind][0], o.y + footOf(v, o) / 16]).filter((_, k) => k > 0 || v.stones > 0), shelf ? (v.sea ? 2 : 1) : 0, hot)
       this.g2.putImageData(this.image, 0, 0, x * 8, y * 8, 8, 8)
       // Whatever has been shoveled takes the prints with it.
       if (this.tramped[i] && kind && kind < ICE) for (let b = y * 8; b < y * 8 + 8; b++) for (let a = x * 8; a < x * 8 + 8; a++) if (this.paint[b * GW + a] >>> 24 < 255) this.eg.clearRect(a * 2, b * 2, 2, 2)
@@ -150,12 +153,11 @@ export class SnowView {
     for (let b = -1; b <= 8; b += 3) for (let a = -4; a <= 12; a += 4) { const [p, q] = [x * 8 + a, y * 8 + b]; if (p >= 0 && p < GW && q >= 0 && q < GH && hot(q * GW + p)) return true }
     return false
   }
-  private tile(tx: number, ty: number, kind: Surface, level: number, bare: Float32Array, piles: Map<number, number>, fires: number[], wonders: Valley['standing'], stones: number, shelf: number, hot?: (k: number) => boolean) {
+  private tile(tx: number, ty: number, kind: Surface, level: number, bare: Float32Array, piles: Map<number, number>, fires: number[], walls: number[][], shelf: number, hot?: (k: number) => boolean) {
     const clear = (x: number, y: number) => bare[at(Math.max(0, Math.min(W - 1, x)), Math.max(TOP, Math.min(H - 1, y)))]
     const blend = (x: number, y: number) => { const [p, q] = [x - 0.5, y - 0.5]; const [i, j] = [Math.floor(p), Math.floor(q)]; const [u, w] = [p - i, q - j]; return (clear(i, j) * (1 - u) + clear(i + 1, j) * u) * (1 - w) + (clear(i, j + 1) * (1 - u) + clear(i + 1, j + 1) * u) * w }
     const heaps: [number, number, number][] = []
     for (const [j, h] of piles) if (Math.abs((j % W) - tx) < 4 && Math.abs(Math.floor(j / W) - ty) < 3) heaps.push([(j % W) + 0.5, Math.floor(j / W) + 0.5, h])
-    const walls = wonders.filter((_, k) => k > 0 || stones > 0).map((o) => [o.x, o.y, o.x + SIZE[o.kind][0], o.y + SIZE[o.kind][1]])
     /** How high the snow lies above the rest of it: thrown there, or drifted against a wonder. */
     const high = (x: number, y: number) => {
       let h = 0
@@ -215,7 +217,7 @@ export class SnowView {
     const { view } = this
     const g = view.g
     const folk = view.hands(v).snowfolk
-    for (const o of [v.site, ...v.standing]) if (folk.white > 0.1 && (o !== v.site || v.stones > 60) && /pyramid|tree/.test(o.kind) && !(v.wild && o === v.site)) this.banked(o, folk.white, queue)
+    for (const o of [v.site, ...v.standing]) if (folk.white > 0.1 && (o !== v.site || v.stones > 60) && /pyramid|tree/.test(o.kind) && !(v.wild && o === v.site)) this.banked(o, footOf(v, o), folk.white, queue)
     if (folk.idle && !folk.fires.size) return
     for (const [i, fed] of folk.fires) {
       const [x, y] = [(i % W) * 16 + 8, Math.floor(i / W) * 16 + 13]
@@ -244,11 +246,14 @@ export class SnowView {
     }
   }
   /** Snow heaped up against the foot of a pyramid or a great tree. */
-  private banked(o: Valley['site'], level: number, queue: Queue) {
-    const [w, h] = SIZE[o.kind]
+  private banked(o: Valley['site'], foot: number, level: number, queue: Queue) {
+    const [w] = SIZE[o.kind]
     const wide = w * 16
+    const y = o.y * 16 + foot + 3
+    // In the sea it lies on the ice, and the walkways beside it are kept clear.
+    const open = (a: number) => foot !== LINE || this.kinds[at(Math.max(0, Math.min(W - 1, Math.floor(o.x + w / 2 + a / 16))), Math.floor((y - 4) / 16))] === ICE
     // Deepest at the corners, and trodden down in front of the door.
-    this.heap((o.x + w / 2) * 16, (o.y + h) * 16 + 1, wide + 28, (a) => level * Math.min(1, (wide / 2 + 14 - Math.abs(a)) / 12) * (5 + 17 * Math.min(1, Math.abs(a / wide) * 2) ** 1.5) * (0.65 + smooth('bank', o.x + a / 16, o.y, 1.1) * 0.7), queue)
+    this.heap((o.x + w / 2) * 16, y, wide + 28, (a) => (open(a) ? level : 0) * Math.min(1, (wide / 2 + 14 - Math.abs(a)) / 12) * (5 + 17 * Math.min(1, Math.abs(a / wide) * 2) ** 1.5) * (0.65 + smooth('bank', o.x + a / 16, o.y, 1.1) * 0.7), queue)
   }
   /** Snow piled up in one place. Its foot is the same snow as all around it, so it grows out of the ground instead of standing on it. */
   private heap(x: number, y: number, wide: number, high: (a: number) => number, queue: Queue) {

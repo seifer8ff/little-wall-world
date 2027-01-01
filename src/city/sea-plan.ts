@@ -46,6 +46,8 @@ const MID = 12.8
 const inSea = (x: number, y: number) => x >= 0 && y >= TOP + 1 && x < W && y < H
 const GOODS = ['=rack', 'T4,28', '=crate', 'T8,28', '=sack', '=rack', 'T4,28', 'T8,28']
 
+/** How far down its picture the old pyramid stands out of the water, in pixels. */
+export const LINE = 74
 /** The part of the old pyramid that stands out of the water. */
 export const tip = (o: Wonder, x: number, y: number) => x >= o.x + 1 && x <= o.x + 6 && y >= o.y && y <= o.y + 4
 /** Everything the old pyramid takes with it when it goes down. */

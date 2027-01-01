@@ -11,7 +11,7 @@ import { Spectacle } from './perils-view'
 import { rough as wild, stain } from './perils'
 import { Sailors, plankKey, isleKey, type Boat, type Sailor } from './sailors'
 import { bared, begins, blow, galing, planOf } from './sea'
-import { type Isle, type SeaPlan } from './sea-plan'
+import { LINE, type Isle, type SeaPlan } from './sea-plan'
 import { NONE, ICE, LAND } from './snow-view'
 import { DAY, hunger, living, progress, snow, type Valley } from './sim'
 import type { View } from './view'
@@ -31,8 +31,6 @@ const BARE: Record<string, RGB> = { avenue: [176, 150, 110], plaza: [160, 134, 1
 /** The pack's five trees, and the flowers that go with them. */
 const TREES = ['T0,21', 'T1,21', 'T2,21', 'T3,21', 'T4,21']
 const BLOOM = ['W', 'Y', 'O', 'B', 'S']
-/** Pixels of the old pyramid that stand out of the water. */
-const LINE = 74
 /** Steps in how much of something there is, so pictures are only made again now and then. */
 const step = (n: number, of: number) => Math.round(n * of) / of
 
@@ -599,12 +597,16 @@ export class SeaView {
       g.save()
       g.beginPath()
       g.rect(X - 20, Y - 20, 168, LINE + 20)
-      g.clip()
+      // Walkways run up against it, and not under it.
+      if (!sunk) for (const i of this.crew.planks) { const [x, y] = [(i % W) * 16, Math.floor(i / W) * 16]; if (x > X - 16 && x < X + 128 && y > Y - 16 && y < Y + LINE) g.rect(x, y, 16, Math.min(16, Y + LINE - y)) }
+      g.clip('evenodd')
       g.translate(X + 64, Y + LINE)
       if (sunk) g.rotate(v.way * Math.min(0.32, sunk * 0.006))
       g.translate(-X - 64, -Y - LINE + Math.round(sunk))
       this.pyramid!.draw(g)
       g.restore()
+      // Foam, until it freezes.
+      if (view.hands(v).snowfolk.white > 0.5) return
       g.fillStyle = css('W')
       const wide = Math.max(0, 74 - sunk * 0.2)
       for (let k = 0; k < wide; k += 7) g.fillRect(X + 64 - wide / 2 + k + (k % 3), Y + LINE - 1 + (k % 2), 5, 1)
