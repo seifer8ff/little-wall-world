@@ -12,7 +12,7 @@ import { rough as wild, stain } from './perils'
 import { Sailors, plankKey, isleKey, type Boat, type Sailor } from './sailors'
 import { bared, begins, blow, galing, planOf } from './sea'
 import { LINE, type Isle, type SeaPlan } from './sea-plan'
-import { NONE, ICE, LAND, warmth } from './snow-view'
+import { FRAMED, NONE, ICE, LAND, warmth } from './snow-view'
 import { DAY, hunger, living, progress, snow, type Valley } from './sim'
 import type { View } from './view'
 
@@ -468,7 +468,7 @@ export class SeaView {
     this.floats(v, false)
     this.show.under(v, t)
     view.prints.draw(v, now / 1000)
-    view.snows.ground(v, now, (i) => (bared(v, i) ? NONE : crew.planks.has(i) || crew.bears(v, i) ? LAND : ICE))
+    view.snows.ground(v, now, (i) => (bared(v, i) ? NONE : crew.planks.has(i) ? LAND : crew.bears(v, i) ? FRAMED : ICE))
     this.floats(v, true)
     view.flames.ground(v, dt)
     this.overlay(v)

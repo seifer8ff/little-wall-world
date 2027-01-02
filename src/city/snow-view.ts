@@ -1,6 +1,6 @@
 import { pole as stick, rod } from './tools'
 import { hash, noise } from './rng'
-import { H, SIZE, TOP, W, at, N } from './land'
+import { H, SIZE, TOP, W, at, N, type Cell } from './land'
 import { canvas, pic, type Pic } from './art'
 import { flames } from './blaze'
 import type { Hand } from './brigade'
@@ -18,6 +18,8 @@ export const NONE: Surface = 0
 export const LAND: Surface = 1
 /** Rubble, and the tree's ground: it pokes out through the snow. */
 export const ROUGH: Surface = 0.52
+/** A bed or an island with a wooden edge of its own, where the snow ends just as neatly. */
+export const FRAMED: Surface = 0.999
 export const ICE: Surface = 2
 
 const WHITE: RGB[] = [[200, 208, 236], [226, 231, 248], [250, 252, 255]]
@@ -118,11 +120,12 @@ export class SnowView {
       const [x, y] = [i % W, Math.floor(i / W)]
       const kind = this.kinds[i]
       let key = `${kind}`
-      const fires = kind > 0 && kind < ICE ? this.fires(x + 0.5, y + 0.5, 1.6) : []
+      const beside = this.beside(x, y, kind)
+      const fires = kind > 0 && (kind < ICE || beside.length) ? this.fires(x + 0.5, y + 0.5, 1.6) : []
       const shelf = kind === ICE && y > TOP && this.kinds[i - W] > 0 && this.kinds[i - W] < ICE
       if (shelf) key += 's'
       if (kind) {
-        key += `|${deep}|`
+        key += `|${deep}|${beside.join(';')}|`
         for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const j = at(Math.max(0, Math.min(W - 1, x + a)), Math.max(TOP, Math.min(H - 1, y + b))); key += `${Math.round(bare[j] * 4)}${piles.has(j) ? `p${Math.round(piles.get(j)! * 6)}` : ''}` }
         for (const f of fires) key += `f${f}`
         if (hot && this.near(i, hot)) key += `h${Math.floor(now / 3000)}`
@@ -130,7 +133,7 @@ export class SnowView {
       if (key === this.keys[i]) continue
       this.keys[i] = key
       left--
-      this.tile(x, y, kind, deep, bare, piles, fires, wonder.map((o) => [o.x, o.y, o.x + SIZE[o.kind][0], o.y + footOf(v, o) / 16]).filter((_, k) => k > 0 || v.stones > 0), shelf ? (v.sea ? 2 : 1) : 0, hot)
+      this.tile(x, y, kind, deep, bare, piles, fires, beside, wonder.map((o) => [o.x, o.y, o.x + SIZE[o.kind][0], o.y + footOf(v, o) / 16]).filter((_, k) => k > 0 || v.stones > 0), shelf ? (v.sea ? 2 : 1) : 0, hot)
       this.g2.putImageData(this.image, 0, 0, x * 8, y * 8, 8, 8)
       // Whatever has been shoveled takes the prints with it.
       if (this.tramped[i] && kind && kind < ICE) for (let b = y * 8; b < y * 8 + 8; b++) for (let a = x * 8; a < x * 8 + 8; a++) if (this.paint[b * GW + a] >>> 24 < 255) this.eg.clearRect(a * 2, b * 2, 2, 2)
@@ -166,7 +169,17 @@ export class SnowView {
     for (let b = -1; b <= 8; b += 3) for (let a = -4; a <= 12; a += 4) { const [p, q] = [x * 8 + a, y * 8 + b]; if (p >= 0 && p < GW && q >= 0 && q < GH && hot(q * GW + p)) return true }
     return false
   }
-  private tile(tx: number, ty: number, kind: Surface, level: number, bare: Float32Array, piles: Map<number, number>, fires: Fire[], walls: number[][], shelf: number, hot?: (k: number) => boolean) {
+  /** Tiles around this one where snow on land would spill onto water, or the other way about. Whatever has a frame keeps its edge. */
+  private beside(x: number, y: number, kind: Surface): Cell[] {
+    if (!kind || kind === FRAMED) return []
+    const out: Cell[] = []
+    for (let b = Math.max(TOP, y - 1); b <= Math.min(H - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(W - 1, x + 1); a++) {
+      const o = this.kinds[at(a, b)]
+      if (kind === ICE ? o > 0 && o < ICE && o !== FRAMED : o === ICE || !o) out.push([a, b])
+    }
+    return out
+  }
+  private tile(tx: number, ty: number, kind: Surface, level: number, bare: Float32Array, piles: Map<number, number>, fires: Fire[], beside: Cell[], walls: number[][], shelf: number, hot?: (k: number) => boolean) {
     const clear = (x: number, y: number) => bare[at(Math.max(0, Math.min(W - 1, x)), Math.max(TOP, Math.min(H - 1, y)))]
     const blend = (x: number, y: number) => { const [p, q] = [x - 0.5, y - 0.5]; const [i, j] = [Math.floor(p), Math.floor(q)]; const [u, w] = [p - i, q - j]; return (clear(i, j) * (1 - u) + clear(i + 1, j) * u) * (1 - w) + (clear(i, j + 1) * (1 - u) + clear(i + 1, j + 1) * u) * w }
     const heaps: [number, number, number][] = []
@@ -185,18 +198,28 @@ export class SnowView {
       this.paint[k] = 0
       if (!kind) continue
       // Rough ground shows in whole patches, not in specks.
-      const fine = kind < 1 ? 0.1 : 0.38
+      const fine = kind <= ROUGH ? 0.1 : 0.38
       const rag = smooth('fall', x, y, 2.2) * (1 - fine) + noise('flake', a >> 1, b >> 1) * fine
       const speck = hash('sp', a, b) % 40
-      if (kind === ICE) {
+      // How far it is to the edge of the snow, in tiles. The edge wanders: here it hangs over, and there a bit of the ground looks out.
+      let spill = 9
+      let from = 0
+      for (const [p, q] of beside) { const d = Math.hypot(Math.max(p - x, 0, x - p - 1), Math.max(q - y, 0, y - q - 1)); if (d < spill) { spill = d; from = at(p, q) } }
+      const lip = spill < 9 ? (smooth('lip', x, y, 0.7) * 0.6 + smooth('lump', x, y, 0.32) * 0.4 - 0.55) * 1.25 : 0
+      if (kind < ICE && spill < lip) continue
+      const over = kind === ICE && spill < -lip && bare[from] < 0.5
+      if (kind === ICE && !over) {
         // What stands above the ice has a side to it.
-        if (shelf && b < ty * 8 + shelf && level > 0.4) { this.paint[k] = pack(b === ty * 8 && shelf > 1 ? [98, 62, 60] : [118, 132, 190]); continue }
+        if (shelf && b < ty * 8 + shelf && level > 0.4 && (shelf > 1 || smooth('lump', x, y, 0.32) < 0.5)) { this.paint[k] = pack(b === ty * 8 && shelf > 1 ? [98, 62, 60] : [118, 132, 190]); continue }
         if (rag * 0.92 < (level - 0.25) * 1.5) this.paint[k] = pack(noise('crk', x * 2 | 0, y * 3 | 0) < 0.03 && (a + b) % 5 === 0 ? [236, 240, 252] : mix(FROZEN[0], FROZEN[1], Math.round(smooth('ib', x, y, 1.7) * 3) / 3), speck < 2 ? 1.12 : 1)
+        else continue
+        // Loose snow blows out over the ice, and lies there in patches.
+        if (spill < 1.2 && bare[from] < 0.5 && warmth(fires, x, y) < 0 && smooth('blown', x + y * 0.4, y * 1.6, 0.8) > 0.56 + spill * 0.3 + (1 - level) * 0.4) this.paint[k] = pack(spill < 0.5 ? WHITE[1] : WHITE[0])
         continue
       }
       const h = tall ? high(x, y) : 0
       // It lies longest where it's deepest.
-      if (rag * 0.98 >= level * 1.3 * kind + h * 0.8) continue
+      if (rag * 0.98 >= level * 1.3 * (over ? 1 : kind) + h * 0.8) continue
       if (hot) { let l = false; for (const [p, q] of [[0, 0], [5, 0], [-5, 0], [0, 4], [0, -4]]) { const [c, d] = [a + p, b + q]; if (c >= 0 && c < GW && d >= 0 && d < GH && hot(d * GW + c)) { l = true; break } } if (l) continue }
       let rim = false
       if (fires.length) {
@@ -204,7 +227,7 @@ export class SnowView {
         if (w > 0) { if (w < 0.2) this.paint[k] = (150 << 24) | (74 << 16) | (78 << 8) | 96; continue }
       }
       const q = blend(x, y) + (smooth('cl', x, y, 0.7) - 0.5) * 0.45 - h * 0.6
-      if (q > 0.46) {
+      if (q > 0.46 && !over) {
         // Cleared by hand, in the shadow of the bank above it.
         if (blend(x, y - 0.3) + (smooth('cl', x, y - 0.3, 0.7) - 0.5) * 0.45 <= 0.46) this.paint[k] = (120 << 24) | (80 << 16) | (34 << 8) | 40
         continue
@@ -219,6 +242,8 @@ export class SnowView {
         c = slope > 0.16 ? WHITE[2] : slope > -0.12 ? mix(c, WHITE[2], Math.min(1, h * 1.4)) : slope > -0.5 ? mix(WHITE[0], c, 0.25) : mix(SHADE, WHITE[0], 0.35)
       }
       if (rim) c = WHITE[2]
+      // The underside of what hangs over.
+      if (over && spill > -lip - 0.12) c = SHADE
       this.paint[k] = pack(c, speck < 2 ? 0.96 : 1)
     }
   }
